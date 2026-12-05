@@ -193,9 +193,11 @@ The code is public, so security must never depend on it being secret.
 - **Authorisation is the security boundary**: every rule is enforced server-side. Every milestone's e2e adds
   cross-org (another org's id → 404) and permission-denied (toggle off → 403/404) cases for its endpoints.
   Admin routes need TOTP. Login, ingest and geocoding are rate-limited. Ids are uuidv7, never sequential.
-- **Dependencies**: permissive licences only (MIT, BSD, Apache-2.0, ISC, MPL-2.0 file-level, OFL for fonts).
-  No GPL/AGPL/LGPL-static/SSPL/BSL code, because they clash with the closed licence. Add a licence check to CI
-  in M0 (`go-licenses` for Go, a pubspec licence scan for Flutter).
+- **Dependencies** (because the app is closed-source and shipped through app stores, *not* because the repo is
+  public): code linked or bundled into our binaries/app must be permissive (MIT, BSD, Apache-2.0, ISC, Zlib,
+  MPL-2.0, OFL for fonts). No GPL/AGPL/SSPL/BSL libraries inside our code. Separate programs we only run
+  (Postgres, Caddy, ChirpStack, CI tools, any GPL server tool in its own container) are fine under any
+  open licence. Add a licence check to CI in M0 (`go-licenses` for Go, a pubspec licence scan for Flutter).
 - **Attribution** (Settings → About → Licences, plus the weather card): OpenWeather data (CC BY-SA 4.0),
   data.gov.in/Agmarknet (GODL-India), CIB&RC lists (public government data), Noto fonts (OFL, registered via
   `LicenseRegistry`).

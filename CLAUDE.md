@@ -3,6 +3,11 @@
 Monorepo: Go API (`backend/`), Flutter web+mobile (`frontend/`), Docker/Caddy infra (`infra/`).
 App-specific facts live in `docs/APP.md` (created by `/new-app`). Keep this file short.
 
+## "Start M<n>" (one milestone per session, after `/clear`)
+Read `docs/APP.md` (Build plan + Progress), then only the `docs/app/DATA_MODEL.md` / `RULES.md` sections that milestone
+touches. Use `/add-entity` per entity. Implement → run the milestone's check + `task test` + `task lint` → fix →
+update `docs/APP.md` Progress (done / next / open TODOs) and touched docs → commit (no push) → summarise in 3 lines.
+
 ## Where things are (open only what the task needs)
 | Task | Read |
 |---|---|
