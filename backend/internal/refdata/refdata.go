@@ -47,7 +47,8 @@ func (m *Module) send(c fiber.Ctx, sql string, args ...any) error {
 	sum := sha256.Sum256(body)
 	etag := `"` + hex.EncodeToString(sum[:12]) + `"`
 	c.Set(fiber.HeaderETag, etag)
-	c.Set(fiber.HeaderCacheControl, "private, max-age=3600")
+	// no-cache = keep a copy but revalidate every time (ETag → cheap 304), so edits show at once.
+	c.Set(fiber.HeaderCacheControl, "private, no-cache")
 	if c.Get(fiber.HeaderIfNoneMatch) == etag {
 		return c.SendStatus(304)
 	}

@@ -91,7 +91,7 @@ jobs:
           flutter pub get
           "$CHROMEWEBDRIVER/chromedriver" --port=4444 &
           flutter drive --driver=test_driver/integration_test.dart --target=integration_test/e2e_flow_test.dart \
-            -d web-server --browser-name=chrome --web-port 5000 --headless \
+            -d chrome --web-port 5000 --web-browser-flag=--headless=new \
             --dart-define=ENV=dev --dart-define=E2E_ADMIN_USER=e2eadmin \
             --dart-define=E2E_ADMIN_PASSWORD="$E2E_ADMIN_PASSWORD" --dart-define=E2E_TOTP_SECRET="$E2E_TOTP_SECRET"
       - if: failure()

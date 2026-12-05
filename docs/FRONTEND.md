@@ -37,9 +37,16 @@ Amounts, dates, times and areas go through `orgFormatProvider` (`lib/core/format
 `GET /v1/org` → `format` (country defaults with the owner's overrides). Areas are stored in m² and shown in the org's
 unit (`to_base` from `/v1/ref/units`). Never hard-code ₹, dd/MM or acres.
 
+## Browser e2e (integration_test)
+`integration_test/e2e_flow_test.dart` drives the real app in Chrome against a running API (see its header for the
+command). Lessons that cost hours: restore `FlutterError.onError`/`PlatformDispatcher.onError` after `bootstrap()`
+(else failures hang instead of reporting); tap a field before `enterText` (web focus); never `pumpAndSettle` (spinners);
+wait out snackbars before tapping bottom buttons; respect the 10/min login rate limit (retry on 429).
+
 ## Admin panel
 `/admin` (`lib/features/admin`, deferred): Farms (enrol, plan, expiry, suspend, reset owner password), Catalogue
-(review queue, approve/reject/merge, registration status), Lookups (add, rename, deactivate, merge), Plans.
+(review queue, approve/reject/merge, registration status), Lookups (filter + list chips; add, rename, deactivate,
+merge), Plans. Long pickers (36 states) are type-to-filter `DropdownMenu`s.
 Platform staff land there after sign-in; farmers are redirected away. Tabs follow the platform role; the server
 enforces it. Staff-only screens are English-only (farmer-facing strings stay in en + hi).
 

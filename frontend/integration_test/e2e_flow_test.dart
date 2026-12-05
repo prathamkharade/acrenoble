@@ -6,9 +6,11 @@
 // Needs: Postgres + `task api` (CORS_ORIGINS must include http://localhost:5000), a super admin
 // made with `app create-admin` (its otpauth URI holds the TOTP secret), chromedriver on 4444:
 //   flutter drive --driver=test_driver/integration_test.dart --target=integration_test/e2e_flow_test.dart \
-//     -d web-server --browser-name=chrome --web-port 5000 \
+//     -d chrome --web-port 5000 --web-browser-flag=--headless=new \
 //     --dart-define=E2E_ADMIN_USER=e2eadmin --dart-define=E2E_ADMIN_PASSWORD=... --dart-define=E2E_TOTP_SECRET=...
 // CI runs exactly this (.github/workflows/ci.yml, job e2e-web).
+import 'dart:ui' show PlatformDispatcher;
+
 import 'package:app/app/app.dart';
 import 'package:app/bootstrap.dart';
 import 'package:app/core/config/env.dart';
@@ -29,7 +31,82 @@ Future<void> pumpUntil(WidgetTester t, Finder f, {Duration timeout = const Durat
     await t.pump(const Duration(milliseconds: 200));
     if (f.evaluate().isNotEmpty) return;
   }
-  throw TestFailure('Timed out waiting for $f');
+  // Describe the screen so a failed run explains itself (no screenshot needed).
+  final inputs = find
+      .byType(EditableText)
+      .evaluate()
+      .map((e) => '"${(e.widget as EditableText).controller.text}"')
+      .join(', ');
+  final menu = find
+      .byType(MenuItemButton)
+      .evaluate()
+      .map((e) => (e.widget as MenuItemButton).child)
+      .whereType<Text>()
+      .map((t) => t.data)
+      .join(', ');
+  final pickers = find.byType(DropdownMenu<String>).evaluate().map((e) {
+    final d = e.widget as DropdownMenu<String>;
+    return '${d.dropdownMenuEntries.length} entries (${d.dropdownMenuEntries.take(8).map((x) => x.label).join('/')})';
+  }).join('; ');
+  final focus = FocusManager.instance.primaryFocus?.toString() ?? 'none';
+  throw TestFailure(
+    'Timed out waiting for $f\n  inputs: [$inputs]\n  menu items: [$menu]\n  pickers: [$pickers]\n  focus: $focus',
+  );
+}
+
+/// Fixed pumps instead of pumpAndSettle, which never returns while a progress spinner animates.
+Future<void> settle(WidgetTester t) async {
+  for (var i = 0; i < 10; i++) {
+    await t.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// Last step reached; included in the failure message (on web, prints stay in the browser console).
+var _reached = 'start';
+
+/// Debugging aid: --dart-define=E2E_STOP_AFTER=STEP_NAME ends the flow (as a pass) when that step starts.
+const _stopAfter = String.fromEnvironment('E2E_STOP_AFTER');
+
+class _Stop implements Exception {}
+
+/// Debugging aid: --dart-define=E2E_FAIL_AFTER=STEP_NAME fails there (checks that failures are reported).
+const _failAfter = String.fromEnvironment('E2E_FAIL_AFTER');
+
+/// In the browser, enterText does not reliably move focus first; tap the field, then type.
+Future<void> typeInto(WidgetTester t, Finder field, String text) async {
+  await t.tap(field);
+  await t.pump(const Duration(milliseconds: 200));
+  await t.enterText(field, text);
+  await t.pump(const Duration(milliseconds: 200));
+}
+
+/// Picks [label] from a filterable DropdownMenu: type a filter, reopen the menu if the browser closed it, tap.
+Future<void> pickFromMenu(WidgetTester t, String filter, String label) async {
+  final picker = find.byType(DropdownMenu<String>);
+  final item = find.widgetWithText(MenuItemButton, label);
+  await typeInto(t, picker, filter);
+  if (item.evaluate().isEmpty) {
+    await t.tap(picker);
+    await settle(t);
+  }
+  await pumpUntil(t, item);
+  await t.tap(item);
+  await settle(t);
+}
+
+/// Waits until no snackbar is showing (they sit over bottom-right buttons for ~4 s).
+Future<void> noSnackBar(WidgetTester t) async {
+  final end = DateTime.now().add(const Duration(seconds: 15));
+  while (find.byType(SnackBar).evaluate().isNotEmpty && DateTime.now().isBefore(end)) {
+    await t.pump(const Duration(milliseconds: 250));
+  }
+}
+
+void step(String s) {
+  if (s == _stopAfter) throw _Stop();
+  if (s == _failAfter) throw TestFailure('forced failure at "$s"');
+  _reached = s;
+  debugPrint('E2E STEP: $s');
 }
 
 // ---- TOTP (RFC 6238, SHA-1, 30 s, 6 digits) — the server rejects a code used twice,
@@ -71,15 +148,32 @@ class Api {
   final String token;
   static final _dio = Dio(BaseOptions(baseUrl: Env.apiBaseUrl, validateStatus: (_) => true));
 
+  /// The API allows 10 sign-in requests per minute per IP (a security control the test respects):
+  /// on 429, wait and retry like a patient user.
+  static Future<Response<Map<String, dynamic>>> _patient(Future<Response<Map<String, dynamic>>> Function() send) async {
+    for (var i = 0; ; i++) {
+      final r = await send();
+      if (r.statusCode != 429 || i == 8) return r;
+      await Future<void>.delayed(const Duration(seconds: 15));
+    }
+  }
+
   static Future<Api> login(String username, String password) async {
-    final r = await _dio.post<Map<String, dynamic>>('/v1/auth/login', data: {'username': username, 'password': password});
+    final r = await _patient(
+      () => _dio.post<Map<String, dynamic>>('/v1/auth/login', data: {'username': username, 'password': password}),
+    );
     expect(r.statusCode, 200, reason: 'login $username: ${r.data}');
     return Api._(r.data!['access_token'] as String);
   }
 
   Future<(int, Map<String, dynamic>)> call(String method, String path, [Object? body]) async {
-    final r = await _dio.request<Map<String, dynamic>>(path,
-        data: body, options: Options(method: method, headers: {'Authorization': 'Bearer $token'}));
+    final r = await _patient(
+      () => _dio.request<Map<String, dynamic>>(
+        path,
+        data: body,
+        options: Options(method: method, headers: {'Authorization': 'Bearer $token'}),
+      ),
+    );
     return (r.statusCode!, r.data ?? const <String, dynamic>{});
   }
 }
@@ -87,13 +181,35 @@ class Api {
 // ---- UI steps
 Future<void> signIn(WidgetTester t, String username, String password, {bool totp = false}) async {
   await pumpUntil(t, find.widgetWithText(TextField, 'Username'));
-  await t.enterText(find.widgetWithText(TextField, 'Username'), username);
-  await t.enterText(find.widgetWithText(TextField, 'Password'), password);
-  await t.tap(find.widgetWithText(FilledButton, 'Sign in'));
+  await typeInto(t, find.widgetWithText(TextField, 'Username'), username);
+  await typeInto(t, find.widgetWithText(TextField, 'Password'), password);
+  await _tapSignIn(t);
   if (totp) {
     await pumpUntil(t, find.widgetWithText(TextField, '6-digit code'));
-    await t.enterText(find.widgetWithText(TextField, '6-digit code'), await freshTotp());
+    await typeInto(t, find.widgetWithText(TextField, '6-digit code'), await freshTotp());
+    await _tapSignIn(t, refreshTotp: true);
+  }
+}
+
+/// After sign-in the app returns to the previous page (e.g. Settings, which links to the panel).
+Future<void> openAdminPanel(WidgetTester t) async {
+  await pumpUntil(t, find.text('Admin panel'));
+  if (find.text('Farms').evaluate().isEmpty) {
+    await t.tap(find.text('Admin panel').first);
+    await pumpUntil(t, find.text('Farms'));
+  }
+}
+
+/// Taps "Sign in"; if the server rate-limits (10/min per IP), waits and tries again.
+Future<void> _tapSignIn(WidgetTester t, {bool refreshTotp = false}) async {
+  for (var i = 0; i < 8; i++) {
     await t.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await settle(t);
+    await t.pump(const Duration(seconds: 1));
+    if (find.textContaining('Too many requests').evaluate().isEmpty) return;
+    await Future<void>.delayed(const Duration(seconds: 15));
+    await t.pump(const Duration(seconds: 5)); // let the snackbar go
+    if (refreshTotp) await typeInto(t, find.widgetWithText(TextField, '6-digit code'), await freshTotp());
   }
 }
 
@@ -105,7 +221,12 @@ Future<void> signOutFromSettings(WidgetTester t) async {
 
 Future<void> tapMenu(WidgetTester t, String rowText, String tooltip, String action) async {
   final row = find.ancestor(of: find.textContaining(rowText), matching: find.byType(ListTile)).first;
-  await t.tap(find.descendant(of: row, matching: find.byTooltip(tooltip)));
+  // The list may still be moving (tab slide, refresh): if the menu did not open, tap again.
+  for (var i = 0; i < 3 && find.text(action).evaluate().isEmpty; i++) {
+    await settle(t);
+    await t.tap(find.descendant(of: row, matching: find.byTooltip(tooltip)));
+    await settle(t);
+  }
   await pumpUntil(t, find.text(action));
   await t.tap(find.text(action).last);
 }
@@ -114,22 +235,23 @@ Future<void> tapMenu(WidgetTester t, String rowText, String tooltip, String acti
 Future<(String, String)> enrolViaUi(WidgetTester t, String code) async {
   await t.tap(find.text('Enrol farm'));
   await pumpUntil(t, find.widgetWithText(TextField, 'Farm code (username prefix)'));
-  await t.enterText(find.widgetWithText(TextField, 'Farm code (username prefix)'), code);
-  await t.enterText(find.widgetWithText(TextField, 'Farm name'), 'E2E farm $code');
-  await t.tap(find.text('State'));
-  await pumpUntil(t, find.text('Maharashtra'));
-  await t.tap(find.text('Maharashtra').last);
-  await t.pumpAndSettle();
-  await t.enterText(find.widgetWithText(TextField, 'Owner name'), 'Owner $code');
-  await t.enterText(find.widgetWithText(TextField, 'Owner login (after the dot)'), 'owner');
+  await typeInto(t, find.widgetWithText(TextField, 'Farm code (username prefix)'), code);
+  await typeInto(t, find.widgetWithText(TextField, 'Farm name'), 'E2E farm $code');
+  step('enrol: pick state');
+  await pickFromMenu(t, 'Mahar', 'Maharashtra');
+  step('enrol: owner fields');
+  await typeInto(t, find.widgetWithText(TextField, 'Owner name'), 'Owner $code');
+  await typeInto(t, find.widgetWithText(TextField, 'Owner login (after the dot)'), 'owner');
   await t.tap(find.text('The owner is 18 or older'));
+  step('enrol: submit');
   await t.tap(find.widgetWithText(FilledButton, 'Enrol'));
   await pumpUntil(t, find.text('Temporary password'));
+  step('enrol: read password');
   final text = t.widget<SelectableText>(find.byType(SelectableText)).data!;
   final user = RegExp(r'Username: (\S+)').firstMatch(text)!.group(1)!;
   final pw = RegExp(r'Password: (\S+)').firstMatch(text)!.group(1)!;
   await t.tap(find.text('Done'));
-  await pumpUntil(t, find.textContaining('· $code'));
+  await pumpUntil(t, find.textContaining(code));
   return (user, pw);
 }
 
@@ -137,17 +259,40 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('M0 + M1: enrol, forced password change, permissions, catalogue approval, lookup rename', (t) async {
+    try {
+      await _flow(t);
+    } on _Stop {
+      return;
+    } on TestFailure catch (e) {
+      // Debugging aid: --dart-define=E2E_HOLD_ON_FAIL=SECONDS keeps the page open for a DevTools screenshot.
+      const hold = int.fromEnvironment('E2E_HOLD_ON_FAIL');
+      if (hold > 0) await Future<void>.delayed(const Duration(seconds: hold));
+      throw TestFailure('E2E failed after step "$_reached": ${e.message}');
+    }
+  });
+}
+
+Future<void> _flow(WidgetTester t) async {
+  {
     expect(_totpSecret, isNotEmpty, reason: 'pass --dart-define=E2E_TOTP_SECRET');
     final run = DateTime.now().millisecondsSinceEpoch % 100000000;
     final codeA = 'e2ea$run', codeB = 'e2eb$run';
     final pesticide = 'E2E Neem $run';
 
+    // bootstrap() installs the app's crash handlers; give error handling back to the test framework,
+    // otherwise a failing expectation hangs the run instead of being reported.
+    final onError = FlutterError.onError;
+    final onPlatformError = PlatformDispatcher.instance.onError;
     await bootstrap(() => const App());
+    FlutterError.onError = onError;
+    PlatformDispatcher.instance.onError = onPlatformError;
 
+    step('admin sign-in');
     // ===== M0: admin signs in with password + TOTP and lands in the admin panel
     await signIn(t, _adminUser, _adminPassword, totp: true);
-    await pumpUntil(t, find.text('Admin panel'));
+    await openAdminPanel(t);
 
+    step('enrol two farms');
     // M0: admin enrols two farms (UI) and gets each owner's temporary password
     final (ownerA, tempA) = await enrolViaUi(t, codeA);
     expect(ownerA, '$codeA.owner');
@@ -155,28 +300,39 @@ void main() {
     await t.tap(find.byTooltip('Settings'));
     await signOutFromSettings(t);
 
+    step('owner forced password change');
     // M0: owner A must replace the temporary password before anything else (UI)
     await signIn(t, ownerA, tempA);
     await pumpUntil(t, find.text('Set your own password'));
-    await t.enterText(find.widgetWithText(TextField, 'Temporary or current password'), tempA);
-    await t.enterText(find.widgetWithText(TextField, 'New password'), _newPassword);
-    await t.enterText(find.widgetWithText(TextField, 'Repeat new password'), _newPassword);
+    await typeInto(t, find.widgetWithText(TextField, 'Temporary or current password'), tempA);
+    await typeInto(t, find.widgetWithText(TextField, 'New password'), _newPassword);
+    await typeInto(t, find.widgetWithText(TextField, 'Repeat new password'), _newPassword);
     await t.tap(find.text('Save password'));
     await pumpUntil(t, find.text('Settings'));
     expect(find.text('Set your own password'), findsNothing);
     expect(find.text('Admin panel'), findsNothing, reason: 'farmers never reach the admin panel');
 
+    step('API role/member permissions');
     // [API] M0: role without money/member rights → member is denied; other org's ids → 404
     final a = await Api.login(ownerA, _newPassword);
     var (st, role) = await a.call('POST', '/v1/org/roles', {
-      'name': 'Helper', 'permissions': ['crops.view', 'catalog.view'], 'see_money': false});
+      'name': 'Helper',
+      'permissions': ['crops.view', 'catalog.view'],
+      'see_money': false,
+    });
     expect(st, 201, reason: '$role');
-    final (st2, mem) = await a.call('POST', '/v1/org/members',
-        {'name': 'Ravi', 'login': 'ravi', 'role_id': role['id'], 'age_confirmed': true});
+    final (st2, mem) = await a.call('POST', '/v1/org/members', {
+      'name': 'Ravi',
+      'login': 'ravi',
+      'role_id': role['id'],
+      'age_confirmed': true,
+    });
     expect(st2, 201, reason: '$mem');
     final memTemp = await Api.login('$codeA.ravi', mem['temporary_password'] as String);
-    (st, _) = await memTemp.call('POST', '/v1/auth/password/change',
-        {'current_password': mem['temporary_password'], 'new_password': _newPassword});
+    (st, _) = await memTemp.call('POST', '/v1/auth/password/change', {
+      'current_password': mem['temporary_password'],
+      'new_password': _newPassword,
+    });
     expect(st, 204);
     final ravi = await Api.login('$codeA.ravi', _newPassword);
     final (_, acc) = await ravi.call('GET', '/v1/org/access');
@@ -185,57 +341,78 @@ void main() {
     expect(st, 404, reason: 'a module without .view does not exist for the member');
 
     final bTemp = await Api.login(ownerB, tempB);
-    (st, _) = await bTemp.call('POST', '/v1/auth/password/change', {'current_password': tempB, 'new_password': _newPassword});
+    (st, _) = await bTemp.call('POST', '/v1/auth/password/change', {
+      'current_password': tempB,
+      'new_password': _newPassword,
+    });
     expect(st, 204);
     final b = await Api.login(ownerB, _newPassword);
     (st, _) = await b.call('GET', '/v1/org/roles/${role['id']}');
     expect(st, 404, reason: "another org's ids answer 404");
 
+    step('API farmer adds pesticide');
     // [API] M1: farmer A adds a pesticide → only org A sees it
     final (st3, item) = await a.call('POST', '/v1/catalog', {
-      'kind': 'pesticide', 'name': pesticide, 'attrs': {'active_ingredient': 'Azadirachtin', 'phi_days': 3}});
+      'kind': 'pesticide',
+      'name': pesticide,
+      'attrs': {'active_ingredient': 'Azadirachtin', 'phi_days': 3},
+    });
     expect(st3, 201, reason: '$item');
     expect(item['status'], 'pending');
     bool sees(Map<String, dynamic> page) => (page['items'] as List).any((x) => (x as Map)['id'] == item['id']);
     expect(sees((await a.call('GET', '/v1/catalog?q=${Uri.encodeQueryComponent(pesticide)}')).$2), isTrue);
     expect(sees((await b.call('GET', '/v1/catalog?q=${Uri.encodeQueryComponent(pesticide)}')).$2), isFalse);
 
+    step('admin approves in catalogue UI');
     // M1: admin approves it in the Catalogue review queue (UI)
     await t.tap(find.text('Settings').last);
     await signOutFromSettings(t);
     await signIn(t, _adminUser, _adminPassword, totp: true);
-    await pumpUntil(t, find.text('Admin panel'));
+    await openAdminPanel(t);
     await t.tap(find.text('Catalogue'));
+    await settle(t); // let the tab slide in before tapping inside it
     await pumpUntil(t, find.textContaining(pesticide));
     await tapMenu(t, pesticide, 'Actions', 'Approve');
     await pumpUntil(t, find.text('Approved'));
 
+    step('API second org sees item');
     // [API] M1: now the second org sees it
     expect(sees((await b.call('GET', '/v1/catalog?q=${Uri.encodeQueryComponent(pesticide)}')).$2), isTrue);
 
+    step('lookup add + rename UI');
     // M1: add and rename a lookup value (UI); the new label is what every client receives
     await t.tap(find.text('Lookups'));
-    await pumpUntil(t, find.text('List'));
-    await t.tap(find.byType(DropdownButtonFormField<String>));
-    await pumpUntil(t, find.text('Soil type'));
-    await t.tap(find.text('Soil type').last);
-    await t.pumpAndSettle();
+    await settle(t); // let the tab slide in before tapping inside it
+    await pumpUntil(t, find.text('Choose a list to see and edit its values'));
+    await pumpUntil(t, find.widgetWithText(ChoiceChip, 'Soil type'));
+    await t.tap(find.widgetWithText(ChoiceChip, 'Soil type'));
+    await settle(t);
+    await noSnackBar(t); // the outer page's snackbar covers this tab's add button
     await t.tap(find.byTooltip('Add value'));
     await pumpUntil(t, find.widgetWithText(TextField, 'Code (never changes)'));
-    await t.enterText(find.widgetWithText(TextField, 'Code (never changes)'), 'e2e$run');
-    await t.enterText(find.widgetWithText(TextField, 'English label'), 'E2E soil $run');
+    await typeInto(t, find.widgetWithText(TextField, 'Code (never changes)'), 'e2e$run');
+    await typeInto(t, find.widgetWithText(TextField, 'English label'), 'E2E soil $run');
     await t.tap(find.text('Save'));
+    // New values go to the end of the list; earlier runs make it longer than the screen, so scroll to it.
+    await pumpUntil(t, find.textContaining('Loam')); // list reloaded (a seeded soil type)
+    for (var i = 0; i < 30 && find.textContaining('E2E soil $run').evaluate().isEmpty; i++) {
+      await t.drag(find.byType(ListView).last, const Offset(0, -300));
+      await settle(t);
+    }
+    await t.drag(find.byType(ListView).last, const Offset(0, -300)); // past the add button (list has bottom padding)
+    await settle(t);
     await pumpUntil(t, find.textContaining('E2E soil $run'));
     final row = find.ancestor(of: find.textContaining('E2E soil $run'), matching: find.byType(ListTile)).first;
     await t.tap(find.descendant(of: row, matching: find.byType(PopupMenuButton<String>)));
     await pumpUntil(t, find.text('Rename'));
     await t.tap(find.text('Rename'));
     await pumpUntil(t, find.widgetWithText(TextField, 'English label'));
-    await t.enterText(find.widgetWithText(TextField, 'English label'), 'E2E renamed $run');
+    await typeInto(t, find.widgetWithText(TextField, 'English label'), 'E2E renamed $run');
     await t.tap(find.text('Save'));
     await pumpUntil(t, find.text('Renamed everywhere'));
     final (_, soil) = await a.call('GET', '/v1/ref/lookups/soil_type');
     final v = (soil['items'] as List).cast<Map<String, dynamic>>().firstWhere((x) => x['code'] == 'e2e$run');
     expect((v['labels'] as Map)['en'], 'E2E renamed $run');
-  });
+    step('ALL DONE');
+  }
 }

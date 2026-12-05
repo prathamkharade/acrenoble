@@ -36,7 +36,7 @@ Mobile clients send `X-Client: mobile` to receive `refresh_token` in bodies; web
 | GET/DELETE | /v1/me/sessions[/:id] | ✓ | list / revoke all / revoke one |
 | GET/POST | /v1/notes | ✓ | list (filters: archived, tags, created_at · sorts: updated_at, created_at, title · q) / create |
 | GET/PATCH/DELETE | /v1/notes/:id | ✓ | PATCH requires `version` → 409 with `current` on conflict |
-| GET | /v1/ref/countries · /regions?country=&level=&parent= · /units?country= · /lookups · /lookups/:key | ✓ | reference data with ETag (304 on If-None-Match) |
+| GET | /v1/ref/countries · /regions?country=&level=&parent= · /units?country= · /lookups · /lookups/:key | ✓ | reference data with ETag (304 on If-None-Match); `Cache-Control: private, no-cache` so clients revalidate every time and admin edits show at once |
 | GET/POST | /v1/admin/orgs | super_admin, support | list (q, filters: status, country_code, plan_id, plan_expires_at · sorts: created_at, name) / enrol {code,name,country_code,region_id,district_id?,language?,plan_id? (default free),owner:{name,login},age_confirmed:true} → 201 {org, owner:{id,username,temporary_password}} · 409 org_code_taken |
 | GET/PATCH | /v1/admin/orgs/:id | super_admin, support | metadata / {name?,approval_enabled?,version}; plan_id?, plan_expires_at?, clear_plan_expiry?, status? are super_admin only (403) |
 | GET/POST/PATCH | /v1/admin/plans · /:id | super_admin, support (GET) · super_admin (writes) | {code,name,max_members?,max_area_m2?,max_plants?,storage_mb?,max_sensors?,features[],active?}; PATCH needs `version`, `unlimited:[field…]` clears a limit; code immutable |

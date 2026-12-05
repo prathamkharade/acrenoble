@@ -26,7 +26,11 @@ class AdminPage extends ConsumerWidget {
       if (ops) (const Tab(icon: Icon(Icons.agriculture), text: 'Farms'), _FarmsTab(superAdmin: role == 'super_admin')),
       if (catalog) (const Tab(icon: Icon(Icons.inventory_2_outlined), text: 'Catalogue'), const _CatalogTab()),
       if (catalog) (const Tab(icon: Icon(Icons.list_alt), text: 'Lookups'), const _LookupsTab()),
-      if (ops) (const Tab(icon: Icon(Icons.workspace_premium_outlined), text: 'Plans'), _PlansTab(superAdmin: role == 'super_admin')),
+      if (ops)
+        (
+          const Tab(icon: Icon(Icons.workspace_premium_outlined), text: 'Plans'),
+          _PlansTab(superAdmin: role == 'super_admin'),
+        ),
     ];
     if (tabs.isEmpty) return const Scaffold(body: Center(child: Text('Platform staff only')));
     return DefaultTabController(
@@ -34,7 +38,13 @@ class AdminPage extends ConsumerWidget {
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Admin panel'),
-          actions: [IconButton(tooltip: 'Settings', icon: const Icon(Icons.settings_outlined), onPressed: () => context.go('/settings'))],
+          actions: [
+            IconButton(
+              tooltip: 'Settings',
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: () => context.go('/settings'),
+            ),
+          ],
           bottom: TabBar(isScrollable: true, tabs: [for (final t in tabs) t.$1]),
         ),
         body: TabBarView(children: [for (final t in tabs) t.$2]),
@@ -63,12 +73,12 @@ class _SearchField extends StatefulWidget {
 class _SearchFieldState extends State<_SearchField> {
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.all(Tokens.sm),
-        child: TextField(
-          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search'),
-          onSubmitted: widget.onChanged,
-        ),
-      );
+    padding: const EdgeInsets.all(Tokens.sm),
+    child: TextField(
+      decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search'),
+      onSubmitted: widget.onChanged,
+    ),
+  );
 }
 
 // ============================================================ Farms
@@ -89,28 +99,32 @@ class _FarmsTab extends ConsumerWidget {
         icon: const Icon(Icons.add),
         label: const Text('Enrol farm'),
       ),
-      body: Column(children: [
-        _SearchField(onChanged: (q) => n.setQuery(s.query.copyWith(q: q))),
-        Expanded(
-          child: PagedListView<AdminOrg>(
-            state: s,
-            onRefresh: n.refresh,
-            onLoadMore: n.loadMore,
-            empty: const EmptyState(icon: Icons.agriculture, title: 'No farms yet'),
-            itemBuilder: (context, o) => ListTile(
-              title: Text('${o.name}  ·  ${o.code}'),
-              subtitle: Text('${planName(o.planId)} · ${o.members} members · ${o.status}'
-                  '${o.planExpiresAt == null ? '' : ' · expires ${o.planExpiresAt!.toLocal().toString().substring(0, 10)}'}'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                builder: (_) => _FarmSheet(org: o, plans: plans, superAdmin: superAdmin),
+      body: Column(
+        children: [
+          _SearchField(onChanged: (q) => n.setQuery(s.query.copyWith(q: q))),
+          Expanded(
+            child: PagedListView<AdminOrg>(
+              state: s,
+              onRefresh: n.refresh,
+              onLoadMore: n.loadMore,
+              empty: const EmptyState(icon: Icons.agriculture, title: 'No farms yet'),
+              itemBuilder: (context, o) => ListTile(
+                title: Text('${o.name}  ·  ${o.code}'),
+                subtitle: Text(
+                  '${planName(o.planId)} · ${o.members} members · ${o.status}'
+                  '${o.planExpiresAt == null ? '' : ' · expires ${o.planExpiresAt!.toLocal().toString().substring(0, 10)}'}',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (_) => _FarmSheet(org: o, plans: plans, superAdmin: superAdmin),
+                ),
               ),
             ),
           ),
-        ),
-      ]),
+        ],
+      ),
     );
   }
 
@@ -118,7 +132,10 @@ class _FarmsTab extends ConsumerWidget {
     final repo = ref.read(adminRepositoryProvider);
     final states = await repo.states();
     if (!context.mounted) return;
-    final code = TextEditingController(), name = TextEditingController(), owner = TextEditingController(), login = TextEditingController();
+    final code = TextEditingController(),
+        name = TextEditingController(),
+        owner = TextEditingController(),
+        login = TextEditingController();
     String? state;
     var adult = false;
     final ok = await showDialog<bool>(
@@ -127,22 +144,44 @@ class _FarmsTab extends ConsumerWidget {
         builder: (ctx, set) => AlertDialog(
           title: const Text('Enrol a farm'),
           content: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              TextField(controller: code, decoration: const InputDecoration(labelText: 'Farm code (username prefix)')),
-              TextField(controller: name, decoration: const InputDecoration(labelText: 'Farm name')),
-              DropdownButtonFormField<String>(
-                decoration: const InputDecoration(labelText: 'State'),
-                items: [for (final r in states) DropdownMenuItem(value: r['id'] as String, child: Text(r['name'] as String))],
-                onChanged: (v) => state = v,
-              ),
-              TextField(controller: owner, decoration: const InputDecoration(labelText: 'Owner name')),
-              TextField(controller: login, decoration: const InputDecoration(labelText: 'Owner login (after the dot)')),
-              CheckboxListTile(
-                value: adult,
-                onChanged: (v) => set(() => adult = v ?? false),
-                title: const Text('The owner is 18 or older'),
-              ),
-            ]),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: code,
+                  decoration: const InputDecoration(labelText: 'Farm code (username prefix)'),
+                ),
+                TextField(
+                  controller: name,
+                  decoration: const InputDecoration(labelText: 'Farm name'),
+                ),
+                // 36 states/UTs: type to filter instead of scrolling a long menu.
+                DropdownMenu<String>(
+                  label: const Text('State'),
+                  expandedInsets: EdgeInsets.zero,
+                  enableFilter: true,
+                  requestFocusOnTap: true,
+                  menuHeight: 300,
+                  dropdownMenuEntries: [
+                    for (final r in states) DropdownMenuEntry(value: r['id'] as String, label: r['name'] as String),
+                  ],
+                  onSelected: (v) => state = v,
+                ),
+                TextField(
+                  controller: owner,
+                  decoration: const InputDecoration(labelText: 'Owner name'),
+                ),
+                TextField(
+                  controller: login,
+                  decoration: const InputDecoration(labelText: 'Owner login (after the dot)'),
+                ),
+                CheckboxListTile(
+                  value: adult,
+                  onChanged: (v) => set(() => adult = v ?? false),
+                  title: const Text('The owner is 18 or older'),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
@@ -154,8 +193,12 @@ class _FarmsTab extends ConsumerWidget {
     if (ok != true || !context.mounted) return;
     await _guard(context, () async {
       final out = await repo.enrol({
-        'code': code.text, 'name': name.text, 'country_code': 'IN', 'region_id': state,
-        'owner': {'name': owner.text, 'login': login.text}, 'age_confirmed': adult,
+        'code': code.text,
+        'name': name.text,
+        'country_code': 'IN',
+        'region_id': state,
+        'owner': {'name': owner.text, 'login': login.text},
+        'age_confirmed': adult,
       });
       await ref.read(adminOrgsProvider.notifier).refresh();
       final o = (out['owner'] as Map).cast<String, dynamic>();
@@ -165,20 +208,22 @@ class _FarmsTab extends ConsumerWidget {
 }
 
 Future<void> _showSecret(BuildContext context, String username, String password) => showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Temporary password'),
-        content: SelectableText('Username: $username\nPassword: $password\n\n'
-            'Share it privately. It is shown only once and must be changed at first sign-in.'),
-        actions: [
-          TextButton(
-            onPressed: () => Clipboard.setData(ClipboardData(text: password)),
-            child: const Text('Copy password'),
-          ),
-          FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done')),
-        ],
+  context: context,
+  builder: (ctx) => AlertDialog(
+    title: const Text('Temporary password'),
+    content: SelectableText(
+      'Username: $username\nPassword: $password\n\n'
+      'Share it privately. It is shown only once and must be changed at first sign-in.',
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Clipboard.setData(ClipboardData(text: password)),
+        child: const Text('Copy password'),
       ),
-    );
+      FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done')),
+    ],
+  ),
+);
 
 class _FarmSheet extends ConsumerWidget {
   const _FarmSheet({required this.org, required this.plans, required this.superAdmin});
@@ -192,64 +237,84 @@ class _FarmSheet extends ConsumerWidget {
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.all(Tokens.md),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(org.name, style: Theme.of(context).textTheme.titleLarge),
-          Text('Code ${org.code} · ${org.members} members'),
-          const SizedBox(height: Tokens.md),
-          if (superAdmin) ...[
-            DropdownButtonFormField<String>(
-              initialValue: org.planId,
-              decoration: const InputDecoration(labelText: 'Plan'),
-              items: [for (final p in plans.where((p) => p.active || p.id == org.planId)) DropdownMenuItem(value: p.id, child: Text(p.name))],
-              onChanged: (v) => _guard(context, () => n.update(org, {'plan_id': v}), done: 'Plan changed'),
-            ),
-            const SizedBox(height: Tokens.sm),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.event),
-              label: Text(org.planExpiresAt == null ? 'Set plan expiry' : 'Plan expires ${org.planExpiresAt!.toLocal().toString().substring(0, 10)}'),
-              onPressed: () async {
-                final d = await showDatePicker(
-                  context: context,
-                  firstDate: DateTime.now(),
-                  lastDate: DateTime.now().add(const Duration(days: 3650)),
-                  initialDate: org.planExpiresAt ?? DateTime.now().add(const Duration(days: 365)),
-                );
-                if (d != null && context.mounted) {
-                  await _guard(context, () => n.update(org, {'plan_expires_at': d.toUtc().toIso8601String()}), done: 'Expiry set');
-                }
-              },
-            ),
-            const SizedBox(height: Tokens.sm),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'active', label: Text('Active')),
-                ButtonSegment(value: 'suspended', label: Text('Suspended')),
-              ],
-              selected: {org.status == 'closed' ? 'suspended' : org.status},
-              onSelectionChanged: (s) => _guard(context, () => n.update(org, {'status': s.first}), done: 'Status changed'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(org.name, style: Theme.of(context).textTheme.titleLarge),
+            Text('Code ${org.code} · ${org.members} members'),
+            const SizedBox(height: Tokens.md),
+            if (superAdmin) ...[
+              DropdownButtonFormField<String>(
+                initialValue: org.planId,
+                decoration: const InputDecoration(labelText: 'Plan'),
+                items: [
+                  for (final p in plans.where((p) => p.active || p.id == org.planId))
+                    DropdownMenuItem(value: p.id, child: Text(p.name)),
+                ],
+                onChanged: (v) => _guard(context, () => n.update(org, {'plan_id': v}), done: 'Plan changed'),
+              ),
+              const SizedBox(height: Tokens.sm),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.event),
+                label: Text(
+                  org.planExpiresAt == null
+                      ? 'Set plan expiry'
+                      : 'Plan expires ${org.planExpiresAt!.toLocal().toString().substring(0, 10)}',
+                ),
+                onPressed: () async {
+                  final d = await showDatePicker(
+                    context: context,
+                    firstDate: DateTime.now(),
+                    lastDate: DateTime.now().add(const Duration(days: 3650)),
+                    initialDate: org.planExpiresAt ?? DateTime.now().add(const Duration(days: 365)),
+                  );
+                  if (d != null && context.mounted) {
+                    await _guard(
+                      context,
+                      () => n.update(org, {'plan_expires_at': d.toUtc().toIso8601String()}),
+                      done: 'Expiry set',
+                    );
+                  }
+                },
+              ),
+              const SizedBox(height: Tokens.sm),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'active', label: Text('Active')),
+                  ButtonSegment(value: 'suspended', label: Text('Suspended')),
+                ],
+                selected: {org.status == 'closed' ? 'suspended' : org.status},
+                onSelectionChanged: (s) =>
+                    _guard(context, () => n.update(org, {'status': s.first}), done: 'Status changed'),
+              ),
+            ],
+            const SizedBox(height: Tokens.md),
+            Text('Owners', style: Theme.of(context).textTheme.titleMedium),
+            FutureBuilder(
+              future: ref.read(adminRepositoryProvider).owners(org.id),
+              builder: (context, snap) => Column(
+                children: [
+                  if (!snap.hasData) const LinearProgressIndicator(),
+                  for (final o in snap.data ?? const <Map<String, dynamic>>[])
+                    ListTile(
+                      title: Text(o['name'] as String),
+                      subtitle: Text(o['username'] as String),
+                      trailing: TextButton(
+                        child: const Text('Reset password'),
+                        onPressed: () => _guard(context, () async {
+                          final pw = await ref
+                              .read(adminRepositoryProvider)
+                              .resetOwnerPassword(org.id, o['id'] as String);
+                          if (context.mounted) await _showSecret(context, o['username'] as String, pw);
+                        }),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ],
-          const SizedBox(height: Tokens.md),
-          Text('Owners', style: Theme.of(context).textTheme.titleMedium),
-          FutureBuilder(
-            future: ref.read(adminRepositoryProvider).owners(org.id),
-            builder: (context, snap) => Column(children: [
-              if (!snap.hasData) const LinearProgressIndicator(),
-              for (final o in snap.data ?? const <Map<String, dynamic>>[])
-                ListTile(
-                  title: Text(o['name'] as String),
-                  subtitle: Text(o['username'] as String),
-                  trailing: TextButton(
-                    child: const Text('Reset password'),
-                    onPressed: () => _guard(context, () async {
-                      final pw = await ref.read(adminRepositoryProvider).resetOwnerPassword(org.id, o['id'] as String);
-                      if (context.mounted) await _showSecret(context, o['username'] as String, pw);
-                    }),
-                  ),
-                ),
-            ]),
-          ),
-        ]),
+        ),
       ),
     );
   }
@@ -267,39 +332,45 @@ class _CatalogTab extends ConsumerWidget {
     final s = ref.watch(adminCatalogProvider);
     final n = ref.read(adminCatalogProvider.notifier);
     final status = s.query.filters['status'] ?? '';
-    return Column(children: [
-      _SearchField(onChanged: (q) => n.setQuery(s.query.copyWith(q: q))),
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: Tokens.sm),
-        child: Row(children: [
-          for (final st in _statuses)
-            Padding(
-              padding: const EdgeInsets.only(right: Tokens.xs),
-              child: ChoiceChip(
-                label: Text(st.isEmpty ? 'All' : st),
-                selected: status == st,
-                onSelected: (_) => n.setQuery(s.query.copyWith(filters: {...s.query.filters, 'status': st})),
-              ),
-            ),
-        ]),
-      ),
-      Expanded(
-        child: PagedListView<CatalogItem>(
-          state: s,
-          onRefresh: n.refresh,
-          onLoadMore: n.loadMore,
-          empty: const EmptyState(icon: Icons.inventory_2_outlined, title: 'Nothing here'),
-          itemBuilder: (context, x) => ListTile(
-            title: Text(x.brand.isEmpty ? x.name : '${x.name} · ${x.brand}'),
-            subtitle: Text('${x.kind} · ${x.status} · registration: ${x.regStatus}${x.fromFarm ? ' · added by a farm' : ''}'
-                '${x.attrs.isEmpty ? '' : '\n${x.attrs.entries.map((e) => '${e.key}: ${e.value}').join(', ')}'}'),
-            isThreeLine: x.attrs.isNotEmpty,
-            trailing: x.status == 'merged' ? null : _CatalogActions(item: x),
+    return Column(
+      children: [
+        _SearchField(onChanged: (q) => n.setQuery(s.query.copyWith(q: q))),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: Tokens.sm),
+          child: Row(
+            children: [
+              for (final st in _statuses)
+                Padding(
+                  padding: const EdgeInsets.only(right: Tokens.xs),
+                  child: ChoiceChip(
+                    label: Text(st.isEmpty ? 'All' : st),
+                    selected: status == st,
+                    onSelected: (_) => n.setQuery(s.query.copyWith(filters: {...s.query.filters, 'status': st})),
+                  ),
+                ),
+            ],
           ),
         ),
-      ),
-    ]);
+        Expanded(
+          child: PagedListView<CatalogItem>(
+            state: s,
+            onRefresh: n.refresh,
+            onLoadMore: n.loadMore,
+            empty: const EmptyState(icon: Icons.inventory_2_outlined, title: 'Nothing here'),
+            itemBuilder: (context, x) => ListTile(
+              title: Text(x.brand.isEmpty ? x.name : '${x.name} · ${x.brand}'),
+              subtitle: Text(
+                '${x.kind} · ${x.status} · registration: ${x.regStatus}${x.fromFarm ? ' · added by a farm' : ''}'
+                '${x.attrs.isEmpty ? '' : '\n${x.attrs.entries.map((e) => '${e.key}: ${e.value}').join(', ')}'}',
+              ),
+              isThreeLine: x.attrs.isNotEmpty,
+              trailing: x.status == 'merged' ? null : _CatalogActions(item: x),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -319,10 +390,17 @@ class _CatalogActions extends ConsumerWidget {
             await _guard(context, () => n.review(item, 'approve'), done: 'Approved');
           case 'reject':
             final note = await _prompt(context, 'Reason for rejecting');
-            if (note != null && context.mounted) await _guard(context, () => n.review(item, 'reject', note: note), done: 'Rejected');
+            if (note != null && context.mounted) {
+              await _guard(context, () => n.review(item, 'reject', note: note), done: 'Rejected');
+            }
           case 'merge':
-            final target = await showDialog<CatalogItem>(context: context, builder: (_) => _MergePicker(item: item));
-            if (target != null && context.mounted) await _guard(context, () => n.merge(item, target.id), done: 'Merged into ${target.name}');
+            final target = await showDialog<CatalogItem>(
+              context: context,
+              builder: (_) => _MergePicker(item: item),
+            );
+            if (target != null && context.mounted) {
+              await _guard(context, () => n.merge(item, target.id), done: 'Merged into ${target.name}');
+            }
           case final reg:
             await _guard(context, () async {
               await ref.read(adminRepositoryProvider).updateItem(item, {'reg_status': reg});
@@ -332,7 +410,8 @@ class _CatalogActions extends ConsumerWidget {
       },
       itemBuilder: (_) => [
         if (reviewable) const PopupMenuItem(value: 'approve', child: Text('Approve')),
-        if (item.status == 'pending' || item.status == 'private') const PopupMenuItem(value: 'reject', child: Text('Reject')),
+        if (item.status == 'pending' || item.status == 'private')
+          const PopupMenuItem(value: 'reject', child: Text('Reject')),
         const PopupMenuItem(value: 'merge', child: Text('Merge into…')),
         const PopupMenuDivider(),
         for (final r in ['registered', 'restricted', 'banned', 'unknown'])
@@ -354,7 +433,9 @@ class _MergePickerState extends ConsumerState<_MergePicker> {
   List<CatalogItem> _results = const [];
 
   Future<void> _search(String q) async {
-    final page = await ref.read(adminRepositoryProvider).catalog(
+    final page = await ref
+        .read(adminRepositoryProvider)
+        .catalog(
           ListQuery(q: q, filters: {'status': 'approved', 'kind': widget.item.kind}, sort: 'name', limit: 20),
           null,
         );
@@ -369,22 +450,29 @@ class _MergePickerState extends ConsumerState<_MergePicker> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: Text('Merge "${widget.item.name}" into'),
-        content: SizedBox(
-          width: 420,
-          height: 360,
-          child: Column(children: [
-            TextField(decoration: const InputDecoration(prefixIcon: Icon(Icons.search)), onSubmitted: _search),
-            Expanded(
-              child: ListView(children: [
+    title: Text('Merge "${widget.item.name}" into'),
+    content: SizedBox(
+      width: 420,
+      height: 360,
+      child: Column(
+        children: [
+          TextField(
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search)),
+            onSubmitted: _search,
+          ),
+          Expanded(
+            child: ListView(
+              children: [
                 for (final x in _results)
                   ListTile(title: Text(x.name), subtitle: Text(x.brand), onTap: () => Navigator.pop(context, x)),
-              ]),
+              ],
             ),
-          ]),
-        ),
-        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel'))],
-      );
+          ),
+        ],
+      ),
+    ),
+    actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel'))],
+  );
 }
 
 Future<String?> _prompt(BuildContext context, String title, {String initial = ''}) {
@@ -412,6 +500,7 @@ class _LookupsTab extends ConsumerStatefulWidget {
 
 class _LookupsTabState extends ConsumerState<_LookupsTab> {
   String? _key;
+  String _filter = '';
 
   @override
   Widget build(BuildContext context) {
@@ -420,22 +509,41 @@ class _LookupsTabState extends ConsumerState<_LookupsTab> {
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text(ApiException.from(e).message)),
       data: (ls) {
-        final key = _key ?? (ls.isEmpty ? null : ls.first['key'] as String);
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(
-            padding: const EdgeInsets.all(Tokens.sm),
-            child: DropdownButtonFormField<String>(
-              initialValue: key,
-              decoration: const InputDecoration(labelText: 'List'),
-              items: [
-                for (final l in ls)
-                  DropdownMenuItem(value: l['key'] as String, child: Text((l['names'] as Map)['en'] as String? ?? l['key'] as String)),
-              ],
-              onChanged: (v) => setState(() => _key = v),
+        String name(Map<String, dynamic> l) => (l['names'] as Map)['en'] as String? ?? l['key'] as String;
+        final shown = ls.where((l) => name(l).toLowerCase().contains(_filter.toLowerCase())).toList();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // ~60 lists in the full spec: filter box + chips (every list one tap away).
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Tokens.sm, Tokens.sm, Tokens.sm, 0),
+              child: TextField(
+                decoration: const InputDecoration(prefixIcon: Icon(Icons.filter_list), hintText: 'Filter lists'),
+                onChanged: (v) => setState(() => _filter = v.trim()),
+              ),
             ),
-          ),
-          if (key != null) Expanded(child: _LookupValues(listKey: key)),
-        ]);
+            Padding(
+              padding: const EdgeInsets.all(Tokens.sm),
+              child: Wrap(
+                spacing: Tokens.xs,
+                runSpacing: Tokens.xs,
+                children: [
+                  for (final l in shown)
+                    ChoiceChip(
+                      label: Text(name(l)),
+                      selected: _key == l['key'],
+                      onSelected: (_) => setState(() => _key = l['key'] as String),
+                    ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            if (_key != null)
+              Expanded(child: _LookupValues(listKey: _key!))
+            else
+              const Expanded(child: Center(child: Text('Choose a list to see and edit its values'))),
+          ],
+        );
       },
     );
   }
@@ -446,16 +554,31 @@ class _LookupValues extends ConsumerWidget {
   final String listKey;
 
   Future<Map<String, String>?> _labels(BuildContext context, {LookupValue? v, bool withCode = false}) async {
-    final code = TextEditingController(), en = TextEditingController(text: v?.labels['en']), hi = TextEditingController(text: v?.labels['hi']);
+    final code = TextEditingController(),
+        en = TextEditingController(text: v?.labels['en']),
+        hi = TextEditingController(text: v?.labels['hi']);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(v == null ? 'Add value' : 'Rename "${v.code}"'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          if (withCode) TextField(controller: code, decoration: const InputDecoration(labelText: 'Code (never changes)')),
-          TextField(controller: en, decoration: const InputDecoration(labelText: 'English label')),
-          TextField(controller: hi, decoration: const InputDecoration(labelText: 'Hindi label')),
-        ]),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (withCode)
+              TextField(
+                controller: code,
+                decoration: const InputDecoration(labelText: 'Code (never changes)'),
+              ),
+            TextField(
+              controller: en,
+              decoration: const InputDecoration(labelText: 'English label'),
+            ),
+            TextField(
+              controller: hi,
+              decoration: const InputDecoration(labelText: 'Hindi label'),
+            ),
+          ],
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
@@ -490,41 +613,59 @@ class _LookupValues extends ConsumerWidget {
         error: (e, _) => Center(child: Text(ApiException.from(e).message)),
         data: (vs) {
           String labelOf(String id) => vs.where((x) => x.id == id).firstOrNull?.label('en') ?? id;
-          return ListView(children: [
-            for (final v in vs)
-              ListTile(
-                title: Text('${v.label('en')}${v.labels['hi'] == null ? '' : '  ·  ${v.labels['hi']}'}'),
-                subtitle: Text(v.mergedInto != null ? '${v.code} · merged into ${labelOf(v.mergedInto!)}' : '${v.code}${v.active ? '' : ' · inactive'}'),
-                enabled: v.mergedInto == null,
-                trailing: v.mergedInto != null
-                    ? null
-                    : PopupMenuButton<String>(
-                        onSelected: (a) async {
-                          switch (a) {
-                            case 'rename':
-                              final l = await _labels(context, v: v);
-                              if (l != null && context.mounted) await _guard(context, () => n.rename(v, l), done: 'Renamed everywhere');
-                            case 'toggle':
-                              await _guard(context, () => n.setActive(v, !v.active));
-                            case 'merge':
-                              final into = await showDialog<LookupValue>(
-                                context: context,
-                                builder: (ctx) => SimpleDialog(title: Text('Merge "${v.label('en')}" into'), children: [
-                                  for (final t in vs.where((t) => t.id != v.id && t.mergedInto == null))
-                                    SimpleDialogOption(onPressed: () => Navigator.pop(ctx, t), child: Text(t.label('en'))),
-                                ]),
-                              );
-                              if (into != null && context.mounted) await _guard(context, () => n.merge(v, into.id), done: 'Merged');
-                          }
-                        },
-                        itemBuilder: (_) => [
-                          const PopupMenuItem(value: 'rename', child: Text('Rename')),
-                          PopupMenuItem(value: 'toggle', child: Text(v.active ? 'Deactivate' : 'Activate')),
-                          const PopupMenuItem(value: 'merge', child: Text('Merge into…')),
-                        ],
-                      ),
-              ),
-          ]);
+          return ListView(
+            padding: const EdgeInsets.only(bottom: 96),
+            children: [
+              // room so the add button never covers the last row
+              for (final v in vs)
+                ListTile(
+                  title: Text('${v.label('en')}${v.labels['hi'] == null ? '' : '  ·  ${v.labels['hi']}'}'),
+                  subtitle: Text(
+                    v.mergedInto != null
+                        ? '${v.code} · merged into ${labelOf(v.mergedInto!)}'
+                        : '${v.code}${v.active ? '' : ' · inactive'}',
+                  ),
+                  enabled: v.mergedInto == null,
+                  trailing: v.mergedInto != null
+                      ? null
+                      : PopupMenuButton<String>(
+                          onSelected: (a) async {
+                            switch (a) {
+                              case 'rename':
+                                final l = await _labels(context, v: v);
+                                if (l != null && context.mounted) {
+                                  await _guard(context, () => n.rename(v, l), done: 'Renamed everywhere');
+                                }
+                              case 'toggle':
+                                await _guard(context, () => n.setActive(v, !v.active));
+                              case 'merge':
+                                final into = await showDialog<LookupValue>(
+                                  context: context,
+                                  builder: (ctx) => SimpleDialog(
+                                    title: Text('Merge "${v.label('en')}" into'),
+                                    children: [
+                                      for (final t in vs.where((t) => t.id != v.id && t.mergedInto == null))
+                                        SimpleDialogOption(
+                                          onPressed: () => Navigator.pop(ctx, t),
+                                          child: Text(t.label('en')),
+                                        ),
+                                    ],
+                                  ),
+                                );
+                                if (into != null && context.mounted) {
+                                  await _guard(context, () => n.merge(v, into.id), done: 'Merged');
+                                }
+                            }
+                          },
+                          itemBuilder: (_) => [
+                            const PopupMenuItem(value: 'rename', child: Text('Rename')),
+                            PopupMenuItem(value: 'toggle', child: Text(v.active ? 'Deactivate' : 'Activate')),
+                            const PopupMenuItem(value: 'merge', child: Text('Merge into…')),
+                          ],
+                        ),
+                ),
+            ],
+          );
         },
       ),
     );
@@ -545,26 +686,46 @@ class _PlansTab extends ConsumerWidget {
     return plans.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text(ApiException.from(e).message)),
-      data: (ps) => ListView(children: [
-        for (final p in ps)
-          ListTile(
-            title: Text('${p.name}${p.active ? '' : ' (inactive)'}'),
-            subtitle: Text('Members ${_lim(p.maxMembers)} · Area ${p.maxAreaM2 == null ? 'unlimited' : '${(p.maxAreaM2! / 4046.8564224).toStringAsFixed(0)} acres'}'
-                ' · Plants ${_lim(p.maxPlants)} · Storage ${_lim(p.storageMb, ' MB')} · ${p.orgs} farms'),
-            trailing: superAdmin
-                ? IconButton(
-                    tooltip: 'Edit member limit',
-                    icon: const Icon(Icons.edit_outlined),
-                    onPressed: () async {
-                      final v = await _prompt(context, 'Max members (empty = unlimited)', initial: p.maxMembers?.toString() ?? '');
-                      if (v == null || !context.mounted) return;
-                      final n = int.tryParse(v);
-                      await _guard(context, () => ref.read(plansProvider.notifier).save(p, n == null ? {'unlimited': ['max_members']} : {'max_members': n}));
-                    },
-                  )
-                : null,
-          ),
-      ]),
+      data: (ps) => ListView(
+        children: [
+          for (final p in ps)
+            ListTile(
+              title: Text('${p.name}${p.active ? '' : ' (inactive)'}'),
+              subtitle: Text(
+                'Members ${_lim(p.maxMembers)} · Area ${p.maxAreaM2 == null ? 'unlimited' : '${(p.maxAreaM2! / 4046.8564224).toStringAsFixed(0)} acres'}'
+                ' · Plants ${_lim(p.maxPlants)} · Storage ${_lim(p.storageMb, ' MB')} · ${p.orgs} farms',
+              ),
+              trailing: superAdmin
+                  ? IconButton(
+                      tooltip: 'Edit member limit',
+                      icon: const Icon(Icons.edit_outlined),
+                      onPressed: () async {
+                        final v = await _prompt(
+                          context,
+                          'Max members (empty = unlimited)',
+                          initial: p.maxMembers?.toString() ?? '',
+                        );
+                        if (v == null || !context.mounted) return;
+                        final n = int.tryParse(v);
+                        await _guard(
+                          context,
+                          () => ref
+                              .read(plansProvider.notifier)
+                              .save(
+                                p,
+                                n == null
+                                    ? {
+                                        'unlimited': ['max_members'],
+                                      }
+                                    : {'max_members': n},
+                              ),
+                        );
+                      },
+                    )
+                  : null,
+            ),
+        ],
+      ),
     );
   }
 }
