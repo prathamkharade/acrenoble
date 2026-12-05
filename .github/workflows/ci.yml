@@ -50,6 +50,53 @@ jobs:
       - run: dart pub global run very_good_cli:very_good packages check licenses --allowed="MIT,BSD-2-Clause,BSD-3-Clause,Apache-2.0,ISC,Zlib,MPL-2.0,OFL-1.1"
       - run: flutter build web --release --wasm --no-web-resources-cdn --dart-define=ENV=prod
 
+  # Browser end-to-end (M0 + M1): real app in Chrome against the real API and Postgres.
+  e2e-web:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env: { POSTGRES_USER: app, POSTGRES_PASSWORD: app, POSTGRES_DB: app_e2e }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U app" --health-interval 5s --health-retries 10
+    env:
+      # Throwaway test-only values (same as the Go e2e tests); never used outside CI.
+      APP_ENV: dev
+      HTTP_ADDR: ":8080"
+      DATABASE_URL: "postgres://app:app@localhost:5432/app_e2e?sslmode=disable"
+      CORS_ORIGINS: "http://localhost:5000"
+      JWT_SECRET: "test-secret-test-secret-test-secret-123"
+      DATA_ENC_KEY: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+      DATA_INDEX_KEY: "ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA="
+      EMAIL_PROVIDER: console
+      S3_ACCESS_KEY: ""
+      E2E_ADMIN_PASSWORD: "e2e-admin-password-123"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: backend/go.mod, cache-dependency-path: backend/go.sum }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Start API and create a super admin
+        working-directory: backend
+        run: |
+          go build -o /tmp/app ./cmd/app
+          /tmp/app > /tmp/api.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf localhost:8080/v1/app/config >/dev/null && break; sleep 1; done
+          uri=$(printf '%s' "$E2E_ADMIN_PASSWORD" | /tmp/app create-admin e2eadmin super_admin | grep otpauth)
+          echo "E2E_TOTP_SECRET=$(echo "$uri" | sed -E 's/.*secret=([A-Z2-7]+).*/\1/')" >> "$GITHUB_ENV"
+      - name: Run browser test
+        working-directory: frontend
+        run: |
+          flutter pub get
+          "$CHROMEWEBDRIVER/chromedriver" --port=4444 &
+          flutter drive --driver=test_driver/integration_test.dart --target=integration_test/e2e_flow_test.dart \
+            -d web-server --browser-name=chrome --web-port 5000 --headless \
+            --dart-define=ENV=dev --dart-define=E2E_ADMIN_USER=e2eadmin \
+            --dart-define=E2E_ADMIN_PASSWORD="$E2E_ADMIN_PASSWORD" --dart-define=E2E_TOTP_SECRET="$E2E_TOTP_SECRET"
+      - if: failure()
+        run: tail -100 /tmp/api.log
+
   secrets-scan:
     runs-on: ubuntu-latest
     steps:
