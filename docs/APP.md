@@ -163,13 +163,11 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   (4) Kit self-signup endpoints (`/auth/register`, OTP signup) still exist; users without an org get 403
   `no_org` on org routes but can still use notes/media. Disable or gate them before M11.
   (5) Members/roles UI in Flutter still not built (API only); do it early in M2 or as its own step.
-  (6) No Flutter test has run on this machine: `flutter test` (also `--platform chrome`) builds hive_ce's
-  Windows C hook, which needs the VS C++ toolchain. Browser e2e for M0+M1 is `frontend/integration_test/
-  e2e_flow_test.dart` (UI: admin TOTP sign-in, enrol, forced password change, catalogue approve, lookup
-  add/rename; [API] steps where no screen exists yet: roles/members, farmer catalogue add). CI job `e2e-web` runs
-  it in headless Chrome; it has NOT passed yet anywhere (first CI run is its first run). Locally it needs
-  chromedriver matching Chrome (not installed). Replace the [API] steps with UI when the members/roles
-  screens and the farmer catalogue picker exist.
+  (6) Flutter unit/widget tests run locally now (VS Build Tools installed 2026-12-05): 12/12 pass. Browser e2e for
+  M0+M1 is `frontend/integration_test/e2e_flow_test.dart` (UI: admin TOTP sign-in, enrol, forced password change,
+  catalogue approve, lookup add/rename; [API] steps where no screen exists yet: roles/members, farmer catalogue
+  add). It has NOT run yet: locally it needs chromedriver (not installed); CI job `e2e-web` runs it headless
+  (backend steps of that job rehearsed locally and work). Replace [API] steps with UI when those screens exist.
   (7) record_history uses a DEFAULT partition; add a monthly-partition job before data grows (M8).
   (8) Pub licence check (very_good_cli) added to CI and `task licenses` but not yet run.
   (9) M1 check deviation: no org table references lookups yet, so "rename shows in old records" and lookup merge

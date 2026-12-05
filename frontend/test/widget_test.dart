@@ -1,6 +1,9 @@
 import 'package:app/features/auth/presentation/change_password_page.dart';
 import 'package:app/features/auth/presentation/sign_in_page.dart';
 import 'package:app/l10n/gen/app_localizations.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:form_builder_validators/form_builder_validators.dart';
@@ -9,9 +12,13 @@ import 'package:material_ui/material_ui.dart';
 Widget wrap(Widget child, {Locale locale = const Locale('en')}) => ProviderScope(
       child: MaterialApp(
         locale: locale,
+        // Same delegates as lib/app/app.dart, so Hindi gets Material's translations too.
         localizationsDelegates: const [
-          ...AppLocalizations.localizationsDelegates,
+          AppLocalizations.delegate,
           FormBuilderLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
         ],
         supportedLocales: AppLocalizations.supportedLocales,
         home: child,
@@ -19,6 +26,9 @@ Widget wrap(Widget child, {Locale locale = const Locale('en')}) => ProviderScope
     );
 
 void main() {
+  // bootstrap() loads env/<flavor>.env; widget tests skip bootstrap, so load the public dev values here.
+  setUpAll(() => dotenv.loadFromString(envString: 'APP_NAME=TestApp\nAPI_BASE_URL=http://localhost:8080'));
+
   testWidgets('sign-in requires username and password before calling the API', (tester) async {
     await tester.pumpWidget(wrap(const SignInPage()));
     expect(find.text('Username'), findsOneWidget);
