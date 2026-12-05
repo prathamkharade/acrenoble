@@ -178,3 +178,29 @@ Light theme default (better outdoors), dark theme available. Body text 16 sp min
 with tabular figures, 48 dp touch targets (56 dp for primary field actions). Font: Noto Sans + Noto Sans
 Devanagari, bundled. Contrast is checked in a widget test (AA minimum, AAA for body text). Before M11, run a
 short outdoor test with 3–5 farmers.
+
+## 15. Public repository (all rights reserved, see LICENSE)
+The code is public, so security must never depend on it being secret.
+- **Secrets**: only env vars (server) and GitHub `production` environment secrets (deploy). Every new secret
+  (OWM_API_KEY, FCM service account, CHIRPSTACK_API_KEY / webhook secret, DEMO_PASSWORD, device-token
+  pepper…) goes into `backend/.env.example` as empty or `DEV-ONLY…`, and into `config.validate()`'s
+  production guard with a test in `config_test.go`. Client env files are public by design. gitleaks runs in CI.
+- **No real data in git**: seeds, fixtures and demo data are synthetic (invented names, no real farms).
+  Demo/reviewer credentials, dumps, exports, DPIA and the incident register live outside the repo (`private/`
+  and `exports/` are gitignored). No server IPs, hostnames of internal services, or admin usernames in docs.
+- **No default accounts**: the first super_admin is created with `app create-admin` (password from stdin),
+  never by a migration or seed.
+- **Authorisation is the security boundary**: every rule is enforced server-side. Every milestone's e2e adds
+  cross-org (another org's id → 404) and permission-denied (toggle off → 403/404) cases for its endpoints.
+  Admin routes need TOTP. Login, ingest and geocoding are rate-limited. Ids are uuidv7, never sequential.
+- **Dependencies**: permissive licences only (MIT, BSD, Apache-2.0, ISC, MPL-2.0 file-level, OFL for fonts).
+  No GPL/AGPL/LGPL-static/SSPL/BSL code, because they clash with the closed licence. Add a licence check to CI
+  in M0 (`go-licenses` for Go, a pubspec licence scan for Flutter).
+- **Attribution** (Settings → About → Licences, plus the weather card): OpenWeather data (CC BY-SA 4.0),
+  data.gov.in/Agmarknet (GODL-India), CIB&RC lists (public government data), Noto fonts (OFL, registered via
+  `LicenseRegistry`).
+- **GitHub settings** (do once the remote exists): secret scanning + push protection, private vulnerability
+  reporting, Dependabot alerts, branch protection on `main` (CI required, no force-push), "require approval
+  for workflow runs from outside collaborators", `production` environment limited to `v*` tags with a
+  required reviewer. GHCR images contain no secrets (all config at runtime). They may be public.
+- Outside pull requests are not accepted (LICENSE). Issues may be disabled or limited to bug reports.

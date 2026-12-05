@@ -20,6 +20,7 @@ App-specific facts live in `docs/APP.md` (created by `/new-app`). Keep this file
 `task infra:up` (Postgres+Mailpit) · `task api` · `task web` · `task test` · `task test:api` (e2e, needs DB) · `task lint` · `task db:pii-report`
 
 ## Non-negotiable rules
+- PUBLIC repo, all rights reserved: no secrets, real data, credentials or internal hostnames in git; new secrets → `.env.example` (empty/`DEV-ONLY`) + prod guard in `config.validate()` + test; permissive-licence deps only (`docs/app/RULES.md` §15).
 - IMPORTANT: every new column holding personal data gets `COMMENT ON COLUMN … IS 'pii=… basis=… retention=…'` in its migration, is added to `users.export` (backend/internal/users/users.go) and to `docs/compliance/DATA_CATALOG.md`.
 - Migrations are forward-only: new file `backend/migrations/NNNN_name.sql`; never edit a shipped one.
 - SQL: parameters only (`$1`), never string-concatenate user input. Lists use `listquery` (whitelisted fields).

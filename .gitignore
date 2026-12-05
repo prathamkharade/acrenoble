@@ -33,3 +33,19 @@ Thumbs.db
 
 # claude code: local (personal) settings stay out of git; shared ones are committed
 .claude/settings.local.json
+
+# public repository: platform credentials and real data never enter git
+frontend/android/app/google-services.json
+frontend/ios/Runner/GoogleService-Info.plist
+frontend/ios/**/*.mobileprovision
+*.p8
+*.p12
+*.keystore
+*.jks
+service-account*.json
+# database dumps, farmer exports, demo credentials, private compliance records
+*.dump
+*.sql.gz
+exports/
+private/
+demo-credentials*

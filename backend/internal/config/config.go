@@ -175,8 +175,14 @@ func (c *Config) validate() error {
 		errs = append(errs, errors.New("DATA_ENC_KEY and DATA_INDEX_KEY must be base64 of 32 bytes (run: task secrets)"))
 	}
 	if c.IsProd() {
-		if strings.Contains(string(c.JWTSecret), devMarker) || strings.Contains(os.Getenv("DATA_ENC_KEY"), "REVWLU9OTFk") {
+		// The repository is public: every sample value in .env.example is known to everyone.
+		if strings.Contains(string(c.JWTSecret), devMarker) ||
+			strings.Contains(os.Getenv("DATA_ENC_KEY"), "REVWLU9OTFk") ||
+			strings.Contains(os.Getenv("DATA_INDEX_KEY"), "REVWLU9OTFk") {
 			errs = append(errs, errors.New("development secrets detected in production"))
+		}
+		if c.S3SecretKey == "minioadmin" || c.S3AccessKey == "minioadmin" {
+			errs = append(errs, errors.New("default S3 credentials are not allowed in production"))
 		}
 		if c.EmailProvider == "console" {
 			errs = append(errs, errors.New("EMAIL_PROVIDER=console is not allowed in production"))

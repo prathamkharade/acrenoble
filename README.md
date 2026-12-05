@@ -1,4 +1,11 @@
-# App Starter Kit — Flutter (web + mobile) · Go · PostgreSQL
+# AcreNoble — farm management (built on the App Starter Kit)
+
+> **Public, all rights reserved.** This code is published to be read, not reused: see [`LICENSE`](LICENSE).
+> Security issues: report privately as described in [`SECURITY.md`](SECURITY.md). App spec: [`docs/APP.md`](docs/APP.md).
+
+---
+
+## App Starter Kit — Flutter (web + mobile) · Go · PostgreSQL
 
 Put it in git, describe your idea to Claude Code, build. Everything common to most apps is done and
 replaceable: auth with email/SMS codes, privacy & compliance plumbing, search/filter/pagination, offline sync,

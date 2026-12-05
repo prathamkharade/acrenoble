@@ -114,10 +114,16 @@ smaller than 4 px. Nothing relies on colour alone.
   sector localisation rule. The price difference is ~₹500–1,000/month. R2 (APAC hint) for files and backups,
   Cloudflare in front.
 
+## Public repository
+Public on GitHub, **all rights reserved** (`LICENSE`, no reuse, no outside PRs). Security is never by obscurity:
+secrets only via env, production refuses known sample secrets, no real data or credentials in git, no
+default admin account, server-side authorisation tested per milestone, permissive dependencies only.
+Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private reporting).
+
 ## Build plan (one milestone per session: implement → check → commit → `/clear`)
 | # | Milestone | Runnable check |
 |---|---|---|
-| M0 | branding (AcreNoble, `brand.yaml` + `task brand`, theme RULES §14, Noto Sans + Devanagari); tenancy core: orgs, username login, memberships, roles + permission registry + scope middleware, platform roles + admin TOTP, provenance + record_history, countries/regions/units/lookups seed (IN), i18n en+hi scaffold; replace `owner_id` rule with `org_id` + `perm.Require` | e2e: admin enrols org → owner forced password change → creates role without `money.view` → member gets 404 on money, other org's ids 404 |
+| M0 | branding (AcreNoble, `brand.yaml` + `task brand`, theme RULES §14, Noto Sans + Devanagari); tenancy core: orgs, username login, memberships, roles + permission registry + scope middleware, platform roles + admin TOTP, provenance + record_history, countries/regions/units/lookups seed (IN), i18n en+hi scaffold; replace `owner_id` rule with `org_id` + `perm.Require`; `app create-admin` CLI; dependency licence check in CI | e2e: admin enrols org → owner forced password change → creates role without `money.view` → member gets 404 on money, other org's ids 404 |
 | M1 | Admin panel: farms/plans/limits, lookup lists CRUD + merge, shared catalogue with private→pending→approved flow + merge, country settings applied to formatting | e2e: farmer adds a pesticide → visible only to its org → admin approves → second org sees it; renaming a lookup value shows up in old records |
 | M2 | Farm structure: farms/blocks/fields/plots/features API + schematic map editor (auto treemap layout if nothing is drawn) + plot grid generator + plant registry + bulk mark (vacant/blocked/removed/replant) + sync pack | e2e + widget tests; perf test: 50k-plant plot renders and pans at ≥ 50 fps on a mid-range device profile |
 | M3 | Crop batches, activities/tasks (assignee, deadline, priority, status, recurrence), observations, offline outbox for them; drop `notes` module | e2e: offline-created activity syncs once, with Idempotency-Key; task overdue appears in Today |
