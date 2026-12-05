@@ -1,0 +1,180 @@
+# Rules & behaviour
+
+## 1. Permissions (Go registry → `GET /v1/permissions` → role editor toggles)
+Code = `<module>.<action>`; actions: view, create, edit, delete, approve, export (only those that make sense).
+Modules: structure, plants, crops, observations, activities, tasks_assign, harvest, stock, purchases, parties,
+sales, people, attendance, worker_money, expenses, payments, budgets, finance_records, assets, water, energy,
+weather, tests, documents, knowledge, waste, ecology, compliance, risks, reports, members, roles, approvals,
+settings, sensors. Extra flags: `see_money` (hide every amount/price/cost when off),
+`visibility=assigned` (only records assigned to or created by me), scope (farms/blocks/fields).
+Role editor UI: modules grouped (Farm, Work, Stock, Money, People, Assets, Records, Admin), each with an
+"all on/off" switch plus per-action switches. A preview shows "what this role sees". Owner role cannot be edited.
+Enforced server-side only (the UI just hides). Permissions are cached per (role_id, role.version) in memory.
+
+## 2. Approvals (org switch `approval_enabled`; off by default for single-owner orgs)
+Kinds: purchase, asset_purchase, payment, expense, worker_advance, chemical_application, sale_discount.
+Rule = kind + min_amount + approver (role or `reports_to` chain). Pending items can be saved and edited, but
+the money/stock effect is posted only after approval. Owners auto-approve their own. Every decision is logged.
+Chemical application approval also checks: product registered/approved status, dose within catalogue range,
+PPE confirmed, and no harvest planned inside PHI.
+
+## 3. Required data policy (what is compulsory)
+Only identity and links are required (marked `*` in DATA_MODEL). Defaults fill most of them (today's date, me as
+assignee, the place currently open, priority normal). Everything else is optional. A completeness meter per
+farm/field/batch shows which missing fields block which reports ("Add plot areas → unlocks yield per acre").
+Always required for safety/traceability: chemical application → product, qty, target, date, applicator;
+harvest → date, target, qty+unit; money → amount, date, person/party.
+**Optional modules never block anything.** If no livestock, energy, machinery, sensors etc. are recorded:
+the module simply has no rows. Every report, metric, alert and export works from whatever exists and
+labels absent parts ("Energy cost not included: no readings recorded") instead of failing or showing zero
+as if measured. Owners can switch whole modules off in Settings → "Things we do on this farm" (hides them
+from navigation, forms and reports for the whole org). Switching back on loses nothing. No form has a
+required field that belongs to another module.
+
+## 4. Update frequency (manual now; sensors replace rows marked S)
+| Frequency | Data | Reminder |
+|---|---|---|
+| Event (when it happens) | activities incl. irrigation, sprays, harvest, purchases, sales, expenses, money given/received, breakdowns, incidents, waste, weather events | — |
+| Daily | attendance; task status; harvest in season; rain gauge (S); irrigation water (S, flow meter) | evening nudge if empty |
+| 2–3× week in season | scouting observations per block (pest/disease/weed); fruit/flower counts on sample plants | schedule |
+| Weekly | crop stage per batch; stock spot-check of chemicals/fuel; pending approvals review | Monday task |
+| Monthly | electricity/solar meter readings (S); borewell water level (S); full stock count; plant measurements on a 5–10 % sample; budget vs actual | 1st of month |
+| Per season | plant census (dead/missing/replaced); field status; batch close-out with yield; targets | batch start/end |
+| Yearly / 2–3 y | soil test per field (yearly for orchards, ≤3 y otherwise); water quality test per source (yearly); insurance/certification renewals; asset valuation | from `next_due` / expiry |
+| Continuous (S, later) | soil moisture, weather station, tank levels, cold store temperature, pump energy | thresholds → alerts |
+
+## 5. Metrics & missing-data reasons
+Every metric endpoint returns `{value, unit, completeness, missing:[{code, entity, id, label, fix_path}]}`.
+Example: yield/acre for Field F2 = null, missing `[{code:"area_missing", entity:"plot", id:…, label:"Area of
+Plot P3 not entered", fix_path:"/farm/plot/…/edit"}]`. Partial values show "based on 7 of 9 plots".
+Core formulas (per batch/field/plot/plant, season or year; units normalised via `units.to_base`):
+- Cost of production = Σ input cost (FIFO) + labour cost + machine cost (fuel + hourly rate or depreciation) +
+  water/energy cost + directly allocated expenses + share of overheads (by area, configurable; off by default).
+- Cost per kg = cost ÷ harvested kg · Revenue per kg/plant/acre from sale lines through lots.
+- Water per kg, kWh per kg, fuel per acre, labour hours per tonne, N/P/K kg per acre (catalogue nutrient % × qty).
+- Survival % = alive ÷ planted; plant yield = Σ lot_sources at plant level.
+- YoY: the same entity, same season, years N…N-4, side by side; plants keep their position history
+  (replacement chain), so comparisons stay correct after replanting.
+
+## 6. Anomaly flags & alerts (nightly job + on write where cheap; thresholds editable per org)
+- Plant yield ≥ 40 % below its own 3-season average (needs ≥ 2 seasons), or below the plot's 10th percentile.
+- Plot/field yield per plant or per acre ≥ 25 % below last year or below peers of the same crop and variety.
+- Input use per acre > 150 % of the batch median or the catalogue maximum dose; repeated disease on the same plant (≥ 3 seasons).
+- Harvest scheduled inside the PHI window after a spray; re-entry before REI.
+- Stock below minimum, expiry within 30 days, negative stock; budget > 90 % / > 100 %.
+- Task overdue; no attendance recorded by 6 pm; worker balance owed > N days' wage.
+- Maintenance due (hours/days); warranty/insurance/certificate/document expiry within 30 days; soil/water test due.
+- Readings out of range (soil moisture, cold store temperature, tank level); sensor silent > 6 h; solar
+  generation < 70 % of the 7-day median on clear days.
+- Outstanding customer payment beyond credit days.
+Each alert links to the evidence (chart) and suggests an action (create task). Delivery: in-app always,
+FCM push for high severity, daily digest. No SMS.
+
+## 7. Farm map & plot grid (bookmyshow-style)
+- Schematic, not geographic: each farm has its own canvas (no coordinates). Shapes are polygons snapped to a
+  grid. If nothing is drawn, blocks → fields → plots auto-layout as a treemap sized by area. Distant lands =
+  separate farms in the same org.
+- Editor: add/move/resize/vertex-edit shapes, place feature icons (well, borewell, building, tank, gate…),
+  undo/redo. Saves as one versioned layout document per farm (conflict → server wins, user is told).
+- Plot grid: create with `rows × plants per row` (+ spacing, stagger, numbering start/direction). Irregular
+  shapes: per-row length, or paint cells as vacant/blocked (path, building, well, rock, outside boundary).
+  Select by tap, drag-rectangle, whole row/column, or filter ("all sick", "variety X"). Bulk actions: mark
+  vacant/blocked/dead/removed, replant (new plant at the same position, history linked), set variety/
+  planted date, record observation, create activity or harvest for the selection.
+- Rendering: one CustomPainter per plot with viewport culling. Labels hidden below 12 px per cell. Heat-map
+  level of detail below 4 px. Colour-by switch (status, health, yield vs average, variety, last activity, flag)
+  always has a legend, and the colours are backed by shapes/icons. Large plots are not loaded until opened.
+
+## 8. Offline & sync
+Offline: Today, tasks, activities, observations, harvest lots, attendance, worker ledger, expenses, readings,
+plant marking, and reading any farm/plot opened before. Client-generated uuidv7 ids allow references
+between offline records. `GET /v1/sync?since=` returns changed reference rows + tombstones per org (scope-filtered).
+Plants come as packed per-plot arrays with an ETag. Writes go through `Outbox` (Idempotency-Key). The ledger
+tables (activities, worker_ledger, stock_moves, readings) are append-mostly, so conflicts are rare. Edits use `version` → 409.
+
+## 9. Shared catalogue & lookups
+Lookups: admins add, rename, reorder, deactivate or merge values. Records store ids, so renames show
+everywhere. A merge re-points references in a background job. Catalogue: a farmer types → typeahead over
+approved + own-org private items → picks one, and its attrs prefill the form (price, supplier stay per org on
+`items`). "Add new" creates a private item usable at once and queued `pending` for admins. Admins edit,
+approve, reject or merge duplicates (references re-pointed). Attr schemas per kind are defined in code and
+validated. Seeds: crops/varieties for top Indian crops, common fertilisers (FCO grades), pesticides
+from the CIB&RC registered and banned lists (status flag: banned/restricted blocks selection), common machines.
+
+## 10. Sensors (built so manual and sensor data share `meters`/`readings`)
+| Sensor | Where | Changes |
+|---|---|---|
+| Soil moisture + temperature (+EC), 2 depths | 1 per irrigation zone/major plot | irrigate on need, not calendar; water per kg |
+| Weather station (rain, temp, RH, wind, solar; + leaf wetness in orchards) | 1 per farm | disease-risk alerts, spray windows, ET0 |
+| Pulse water-flow meter | each pump/main line | real irrigation volumes, leak detection |
+| Borewell level (pressure) / tank level (ultrasonic) | wells, tanks | groundwater trend, dry-run protection |
+| Energy meter (Modbus) / smart pump starter | pumps, cold store | kWh per kg, outages, remote pump |
+| Cold store temp/RH | stores | spoilage alerts |
+| Solar inverter cloud API | solar | generation, faults |
+| Soil pH / NPK probe | sample plots | nutrient trends (cheap probes are trend-only; lab tests stay the reference) |
+| Leaf wetness + PAR/solar radiation | orchard canopy | fungal-disease risk models, photosynthesis/ET |
+| Dendrometer / fruit-size band | sample trees | water stress, fruit growth curve |
+| Smart pheromone/sticky trap counter | per block | pest counts → early pest alerts (insect images only) |
+| Drip line pressure + inline water EC/pH | after filters, line ends | clogging/leak, fertigation quality |
+| Diesel tank level, machine hour meter (hours only, no GPS) | tanks, tractors | fuel per acre, theft, service by hours |
+| Polyhouse/nursery temp, RH, CO2 | protected cultivation | climate control |
+| Chemical/fuel store door + smoke sensor | stores | security, fire |
+| (M12) livestock activity collars (no GPS), milk meters, barn temp/RH | sheds | heat, illness, yield |
+Recommended transport: LoRaWAN IN865 (long range, battery). Use one 8-channel gateway with 4G backhaul per
+farm site, and a self-hosted ChirpStack (on our VPS: light) or TTN. Wired/Modbus devices go through a
+LoRaWAN or 4G bridge. Vendor clouds (solar, pump starters) through server-side API pollers.
+Our side (M10): `sensor_models` catalogue (admin adds new models + decoder), `devices` with per-device token
+(HMAC hash), `POST /v1/ingest` (batched JSON), ChirpStack/TTN webhook adapters, per-org rate limits, rollups,
+90-day raw retention, device health (silent/battery) alerts, simulator CLI for every model. GPS trackers
+are excluded by the no-location rule. Before buying, verify the band (WPC) and get current vendor quotes.
+
+## 11. Framework changes (research outcome)
+Added: crop batch/season concept; unified activity ledger with cost lines; data provenance; approvals;
+worker money ledger; harvest lots + traceability/recall; PHI/REI safety checks; cover/handover; waste;
+ecology; SOPs/lessons; completeness meter; government schemes/subsidies/insurance (PM-KISAN, PMFBY,
+PMKSY micro-irrigation subsidy, Soil Health Card) in finance_records/documents; local land units; mandi
+prices (Agmarknet); banned/restricted pesticide flags; QR lot labels.
+Merged (no duplicate registers): plant activity + pest treatment + fertilizer + irrigation + machine usage +
+labour allocation → activities; water sources + buildings + borewells + fencing → features; all inventory
+sections → items with categories; land documents + certificates + invoices → documents; reports (cat. 25) are
+generated, not entered; technology (cat. 24) is infrastructure, not a register.
+Removed: all GPS/coordinates/satellite/drone items; employee photographs, addresses, bank details; visitor
+register and CCTV (v1). Deferred: livestock, grazing, dairy, poultry (M12); carbon accounting.
+
+## 12. Demo account (M11)
+Org `demo`, owner `demo.owner` + `demo.manager` + `demo.worker` (different roles). One 12-acre mango + guava
+orchard (2 blocks, 6 fields, ~2,400 plants with planted gaps, sick trees and anomalies) plus a 20-acre
+vegetable/field-crop farm at a distant site; 3 seasons of activities, harvests, sales, worker ledger,
+readings from the simulator. Seeded deterministically; a nightly job resets it. Credentials are in the store
+review notes, not in the repo. Admin can reset on demand.
+
+## 13. Cost guardrails
+Dashboards read only `metric_facts` (nightly rollups, incremental by changed entities). Readings are
+partitioned with rollups and 90-day raw retention. Weather: OpenWeatherMap One Call (1,000 calls/day free,
+then roughly $0.0012–0.0015 per call: verify on openweathermap.org/price, and check commercial terms
+before launch). Points are shared and rounded to 0.1°, so nearby villages share one. 2 fetches/day (05:30 and
+17:30 IST) only for points whose farms were active in the last 7 days. That gives ~500 points inside the free
+tier, and a daily call cap in config stops runaway bills. The farmer app never calls OWM directly (the key stays
+server-side). Geocoding: once when the owner saves the place (village/city + district + state + IN). If there
+is no match, the district is used, and the matched name is shown for confirmation. Catalogue/lookups are cached by clients with ETag. Delta sync, not full lists. Photos are WebP ≤ 1600 px,
+documents gzip, per-plan storage quota. Plant grids are packed arrays. Search is a single GIN index table.
+Push via FCM (free). No SMS. Per-org rate limits on ingest. record_history is partitioned and pruned after 3 y.
+
+## 14. Brand, colours, readability
+`brand.yaml` (name, short name, tagline, package id, seed colours) is the single source. `task brand` rewrites
+`frontend/env/*.env` (APP_NAME), `web/index.html` + `manifest.json`, Android `android:label`, iOS
+`CFBundleDisplayName`, `backend/.env.example` APP_NAME. Flutter reads the name from env only.
+Palette (green = growth/trust is the agri norm. Field research on farmer apps points to contrast, large text
+and few taps as the real readability issues, so we optimise for sunlight):
+| Token | Light | Use |
+|---|---|---|
+| primary (leaf green) | #1E6B3A | buttons, FAB, selected nav: white text 6.5:1 |
+| secondary (harvest saffron) | #E07B00 | brand accent, highlights, charts: dark text only (5.7:1) |
+| tertiary (soil brown) | #6D4C2F | earth/land elements, map blocks |
+| surface / background | #FBF8F2 / #FFFFFF | warm paper, less glare than pure white panels |
+| on-surface text | #1C1B17 | body text 16:1 |
+| status (all ≥ 4.5:1 on white) | ok #2E7D32 · warn #965A00 · danger #B3261E · info #1565C0 | always paired with icon + label |
+Light theme default (better outdoors), dark theme available. Body text 16 sp minimum, key numbers 20–28 sp
+with tabular figures, 48 dp touch targets (56 dp for primary field actions). Font: Noto Sans + Noto Sans
+Devanagari, bundled. Contrast is checked in a widget test (AA minimum, AAA for body text). Before M11, run a
+short outdoor test with 3–5 farmers.

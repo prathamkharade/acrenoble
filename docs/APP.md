@@ -1,0 +1,138 @@
+# APP — AcreNoble (farm management system)
+
+Name is configurable: `brand.yaml` is the single source, and `task brand` writes it into env files, web, Android,
+iOS and backend (see RULES.md §14). Code never hard-codes the name. Package id `com.acrenoble.app` cannot be
+changed after store release, but users never see it.
+
+Detail docs (open only the part a milestone needs): `docs/app/DATA_MODEL.md` (every table, field, PII, index,
+filter, offline) · `docs/app/RULES.md` (permissions, approvals, update frequency, metrics, anomalies, sensors,
+framework changes, demo, cost guardrails). Source framework: `farm_framework.md` (25 categories → 14 modules).
+
+## Summary
+One app (web, Android, iOS) that runs a farm business as one connected system instead of 25 registers.
+Everything hangs off two spines: **where** (Farm → Block → Field → Plot → Row → Plant, drawn on a schematic
+map and a seat-map plant grid) and **what happened** (one Activity ledger: who did what, where, when, with
+which inputs, labour, machine hours, water and energy, and at what cost). Harvest lots, stock, money and
+reports are computed from those two spines, so cost per kg, water per kg, traceability to the plant, and
+year-on-year comparison need no extra data entry. Our team (platform admins) enrols farm businesses. Each owner
+creates their own members and roles from on/off permission toggles, so the same app fits one farmer, two
+brothers, a family or a 200-acre company with a reporting chain. India first (INR, acres/local units, Hindi),
+with country-driven settings so other countries only need reference data. No GPS or location capture, no bank
+details, no photos of people. Data is entered by hand today. A full sensor network (LoRaWAN) plugs into the
+same readings model. Every module is optional: a farm that never records livestock, energy or anything else
+still gets every report that its existing data supports (RULES.md §3).
+
+## Roles
+| Who | How they sign in | Can do |
+|---|---|---|
+| Platform super_admin / support / catalog_editor | username + password + TOTP (mandatory) | super_admin: everything incl. admin users and plans. support: enrol farms, reset owner passwords, view farm *metadata* only. catalog_editor: lookup lists, shared catalogue, approval queue, merges, countries/units |
+| Farm owner(s) (≥1 per org, several allowed for brothers/partners) | username `<orgcode>.<name>` + password; admin issues a temporary password and the owner must change it at first sign-in | everything in the org; cannot be restricted |
+| Member (manager, supervisor, worker, accountant, storekeeper, family…) | same; owner (or a member with `members.manage`) creates the account and resets its password | whatever their org role allows: toggles per module × action (view/create/edit/delete/approve/export) + "see money amounts" + scope (all farms / chosen farms, blocks, fields) + record visibility (all / assigned to me) |
+| People without login (labourers, contractors, buyers, suppliers) | — | records only; can later be linked to a login |
+Role templates seeded per org (editable, deletable): Partner, Manager, Supervisor, Field worker, Accountant,
+Storekeeper, Viewer. Members have `reports_to` (approval routing, team views) and cover/backup persons.
+
+## v1 scope (milestones M0–M11) and NON-goals
+In: multi-tenant orgs and roles; admin panel (enrolment, plans/limits, lookups, shared catalogue with approval
+queue and merge, countries/units); farm structure and schematic map editor; plot plant grid with bulk marking;
+crop batches; activities/tasks with assignment, deadline, priority, status and recurrence; scouting
+observations; inventory and purchases with approvals; workers, attendance and the worker money ledger; expenses,
+budgets, payments; harvest lots, grading, storage, sales and traceability/recall; machinery and maintenance;
+water sources, irrigation, energy/solar meters and readings; weather (manual plus OpenWeatherMap forecast);
+soil and water tests; documents vault; SOPs/knowledge/lessons; waste; ecology; certifications/inspections;
+risks/incidents; cover plans; nightly metrics, YoY comparison, anomaly flags, alerts, "Ask your farm" reports;
+global search; offline daily field work; sensor ingest API and simulator; demo account; English and Hindi.
+NON-goals v1: livestock/dairy/poultry/grazing (tables reserved, milestone M12), GPS/maps/satellite/drones,
+device location permission, in-app payments, bank/UPI/ID numbers, photos of people, SMS/OTP login,
+statutory payroll (PF/ESI/TDS), double-entry ledger and GST returns (we give a cash book and cost accounting
+with CSV export for the accountant), users in more than one org, AI chat, a farmer-to-farmer marketplace,
+visitor register and CCTV, buying sensor hardware for farmers (we integrate and recommend), live
+collaborative editing.
+
+## Entities (summary — full fields in `docs/app/DATA_MODEL.md`)
+All org data carries `org_id` and the provenance columns (`created_by/at`, `updated_by/at`, `source` =
+measured|estimated|sensor|import|calculated, `device_time`, `version`, soft-delete `deleted_at`). PII column:
+T1 = protected plain, T2 = AES-GCM encrypted. Basis: contract with the org. Retention: org lifetime + grace,
+unless noted.
+| Module | Tables | Personal data | Offline |
+|---|---|---|---|
+| Platform | countries, regions (state/district, no user location), units, lookup_lists/values, catalog_items, plans | none | read cache |
+| Tenancy | orgs, users (+username), memberships, roles, approval_rules, approvals, record_history | users.name/username/email T1, phone T2; org.name T1 (may be a person) | read cache |
+| Structure | farms, blocks, fields, plots, plants, features (wells, buildings, tanks…) | none | read + mark plants |
+| Crops | crop_batches, batch_areas, stage_logs, observations | none | yes |
+| Work | activities (+ lines: inputs, labour, machine, resources), schedules | assignee refs | yes |
+| Stock & buying | items, stock_moves, parties, purchases (+lines) | party contact name T1, phone T2 | issue/receive yes |
+| People & money | people, attendance, worker_ledger, expenses, payments, budgets, finance_records | people.name T1, phone T2, wage/ledger amounts T1 (financial) | attendance, ledger, expenses yes |
+| Harvest & sales | lots, lot_sources, lot_moves, sales (+lines), market_prices | buyer via parties | harvest yes |
+| Assets & resources | assets, maintenance_plans, meters, readings (partitioned), devices, weather_daily, soil_tests, water_tests | none | readings yes |
+| Knowledge & risk | documents, attachments, knowledge (sop/protocol/manual/training/lesson), training_records, cover_plans, absences, waste_records, ecology_records, certifications, inspections, risks, incidents | incident description T1 (no medical details), absences T1 | waste/ecology/incidents yes |
+| Insights | metric_facts (nightly rollups), alerts, search_index | none | last loaded |
+Every list has search, filters and sorts as listed per table in DATA_MODEL.md, plus one global search box
+(plants by code, people, fields, items, lots, documents, tasks).
+
+## Screens & navigation
+Farmer tabs (`destinations`): **Today** · **Farm** · **Work** · **Money** · **More**. A "+ Record" button on
+every tab opens one quick sheet: activity, harvest, observation, expense, give/receive money, attendance, reading.
+- Today: due and overdue tasks for me or my team, open alerts (with reason and fix link), weather, a short
+  "since yesterday" summary, and the "Ask your farm" question list (curated questions, each opening a ready report).
+- Farm: all-farms cards → farm schematic map (blocks/fields/plots/features, zoom to drill down, breadcrumb) →
+  plot seat-map grid (colour by status/health/yield/flag, tap or drag to select, bulk actions) → plant page
+  (timeline, yield by season, YoY). The editor works in the same screens behind an "Edit layout" switch.
+- Work: tasks (list/board/calendar), activity log, crop batches, harvest lots, schedules.
+- Money: worker balances (one-tap Give / Received / Pay wages), expenses, purchases, sales, receivables and
+  payables, budgets vs actual, costs per crop/field/unit.
+- More: Stock, Assets, Water & energy, Weather, Tests, Documents, Knowledge, Waste & ecology, Compliance, Risks,
+  Reports, Members & roles, Approvals inbox, Settings. Items the user's role hides are not shown.
+- Admin shell (platform roles only, `/admin`): Farms (enrol, plan, limits, suspend, reset owner password),
+  Catalogue (search, edit, approve queue, merge duplicates), Lookup lists, Countries & units, Plans, Admin
+  users, Audit log.
+Large-farm display rule: always aggregate first (farm → block → field tiles with KPIs and badges) and render
+plant-level detail only for the visible plot. Grids switch to a heat-map level of detail when cells are
+smaller than 4 px. Nothing relies on colour alone.
+
+## Compliance delta (COMPLIANCE.md rows that apply)
+- **India DPDP Act 2023 + Rules 2025** (most duties commence 13 May 2027 — build for them now): notice +
+  consent at owner onboarding; for labourers/members the **org is the data fiduciary and we are its processor**
+  (DPA clause in terms); breach notice to users and to the Board (detailed within 72 h); keep processing logs
+  ≥ 1 year (`AUDIT_RETENTION=400d`, record_history ≥ 1 y); erasure when purpose ends. Members must be 18+
+  (the owner confirms when creating an account), so no parental-consent flow is needed.
+- **Minimisation (your rules)**: no location permission, EXIF/GPS stripped (kit already), no bank/UPI/ID
+  numbers, no photos of people (upload UI warns; image kind allowed only on non-person entities), no
+  addresses. Per farm, the owner may type a village/city (optional). It is geocoded once by OpenWeatherMap to a
+  shared, rounded weather point (≈11 km grid). Only that point id is stored on the farm. Fallback: district.
+  The privacy notice says this.
+- **Financial records**: worker ledger, purchases, sales and expenses are business records. On org deletion,
+  export is offered first; after the grace period everything is purged (we are a processor, not the books of record).
+- **App stores**: in-app account deletion (member: owner deletes; owner: org deletion request with 30-day
+  grace); privacy labels from DATA_CATALOG; reviewer demo credentials (M11).
+- **Data Act / IoT** (if EU later): sensor readings exportable per org (CSV/JSON export in M8/M10).
+- Not applicable v1: special-category/health data (incidents store no medical details), children, payments/PCI,
+  AI Act, DSA (no public user content).
+- **Hosting decision: India (Mumbai, else Bengaluru) VPS**, 2 vCPU / 4 GB, cheapest provider at purchase time.
+  Round-trip latency is about 15–30 ms from Indian cities vs 45–70 ms from Singapore, which matters on rural
+  2G/3G where every sync round-trip counts. "Data stored in India" also earns trust and makes us ready for any
+  sector localisation rule. The price difference is ~₹500–1,000/month. R2 (APAC hint) for files and backups,
+  Cloudflare in front.
+
+## Build plan (one milestone per session: implement → check → commit → `/clear`)
+| # | Milestone | Runnable check |
+|---|---|---|
+| M0 | branding (AcreNoble, `brand.yaml` + `task brand`, theme RULES §14, Noto Sans + Devanagari); tenancy core: orgs, username login, memberships, roles + permission registry + scope middleware, platform roles + admin TOTP, provenance + record_history, countries/regions/units/lookups seed (IN), i18n en+hi scaffold; replace `owner_id` rule with `org_id` + `perm.Require` | e2e: admin enrols org → owner forced password change → creates role without `money.view` → member gets 404 on money, other org's ids 404 |
+| M1 | Admin panel: farms/plans/limits, lookup lists CRUD + merge, shared catalogue with private→pending→approved flow + merge, country settings applied to formatting | e2e: farmer adds a pesticide → visible only to its org → admin approves → second org sees it; renaming a lookup value shows up in old records |
+| M2 | Farm structure: farms/blocks/fields/plots/features API + schematic map editor (auto treemap layout if nothing is drawn) + plot grid generator + plant registry + bulk mark (vacant/blocked/removed/replant) + sync pack | e2e + widget tests; perf test: 50k-plant plot renders and pans at ≥ 50 fps on a mid-range device profile |
+| M3 | Crop batches, activities/tasks (assignee, deadline, priority, status, recurrence), observations, offline outbox for them; drop `notes` module | e2e: offline-created activity syncs once, with Idempotency-Key; task overdue appears in Today |
+| M4 | Items, stock ledger, parties, purchases, approval engine (purchases, chemical applications, asset buys), input consumption from activities, PHI/REI checks | e2e: purchase over threshold needs approval; spray blocks harvest within PHI with reason |
+| M5 | People, attendance, worker ledger (advances, repayments, settle/cross-off), expenses, payments, budgets | e2e: advance 5000 → repay 2000 → balance 3000, history intact; payment approval |
+| M6 | Harvest lots (plot/row/plant sources, grades), storage, sales, receivables, trace (lot → plants, inputs, people) and recall view | e2e: sale line → trace returns plots/plants and every chemical application in the PHI window |
+| M7 | Assets, maintenance plans, breakdowns; features as water sources; irrigation; meters + readings (manual); weather: manual + OpenWeatherMap (geocode village→district, shared weather points, 2 fetches/day) ; soil/water tests | e2e: maintenance due by hours generates task; reading rollup; weather job uses a stub client in tests |
+| M8 | Insights: nightly metric_facts, cost/kg and resource efficiency with missing-data reasons, YoY compare, anomaly flags, alerts + FCM push, "Ask your farm", charts, global search, CSV export | unit tests for formulas/anomaly rules; e2e missing-area reason returned |
+| M9 | Documents vault + attachments, knowledge/SOPs/training/lessons, cover plans + absences (auto-reassign), waste, ecology, certifications/inspections, risks/incidents | e2e: absence reassigns tasks to cover person |
+| M10 | Sensors (all kinds, RULES §10): sensor-model catalogue with payload decoders, devices, device tokens, `POST /v1/ingest`, ChirpStack/TTN webhook adapter, rollups + raw retention, threshold alerts, device health, simulator CLI for every sensor kind | e2e: simulator posts soil moisture → reading + alert |
+| M10b | Automation (later, after sensors run in the field): valve/pump commands via downlink with manual confirm, interlocks (tank empty, dry-run) and an audit trail | e2e with simulator |
+| M11 | Demo org + deterministic 3-season seed (regenerated nightly), reviewer account, store readiness, Hindi pass, perf/cost audit, deploy | `task test`, demo login smoke test, Lighthouse/size budget |
+| M12 | Later: livestock, herd, dairy, poultry, grazing/fodder (framework 13–14) | — |
+
+## Progress
+- Phase 1–2 done; spec approved 2026-12-05 with edits (AcreNoble, OpenWeatherMap with village→district,
+  all sensor kinds, optional modules, India hosting). Next: **M0**. Update `docs/COST.md`/`DEPLOYMENT.md`
+  for India hosting in M11.
