@@ -32,6 +32,17 @@ Sign-in is username + password (no self sign-up); the router forces `/change-pas
 (`extends PagedNotifier<T>`, implement `fetch`) → pages. Register routes in `app/router.dart` with
 `deferred as` and wrap with `DeferredPage`.
 
+## Formatting (country settings)
+Amounts, dates, times and areas go through `orgFormatProvider` (`lib/core/format/org_format.dart`), loaded from
+`GET /v1/org` → `format` (country defaults with the owner's overrides). Areas are stored in m² and shown in the org's
+unit (`to_base` from `/v1/ref/units`). Never hard-code ₹, dd/MM or acres.
+
+## Admin panel
+`/admin` (`lib/features/admin`, deferred): Farms (enrol, plan, expiry, suspend, reset owner password), Catalogue
+(review queue, approve/reject/merge, registration status), Lookups (add, rename, deactivate, merge), Plans.
+Platform staff land there after sign-in; farmers are redirected away. Tabs follow the platform role; the server
+enforces it. Staff-only screens are English-only (farmer-facing strings stay in en + hi).
+
 ## Web performance (fast first load)
 1. **Instant paint**: CSS splash in `index.html`; no external fonts or scripts.
 2. **Code splitting**: every non-first screen is a `deferred as` import → separate chunk downloaded on demand.

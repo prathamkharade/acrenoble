@@ -26,6 +26,7 @@ type Org struct {
 	DistrictID      *uuid.UUID `json:"district_id"`
 	Language        string     `json:"language"`
 	Status          string     `json:"status"`
+	PlanID          *uuid.UUID `json:"plan_id"`
 	PlanExpiresAt   *time.Time `json:"plan_expires_at"`
 	ApprovalEnabled bool       `json:"approval_enabled"`
 	Members         int        `json:"members"`
@@ -34,13 +35,13 @@ type Org struct {
 }
 
 const orgCols = `o.id, o.code, o.name, o.country_code, o.region_id, o.district_id, o.language, o.status,
-	o.plan_expires_at, o.approval_enabled,
+	o.plan_id, o.plan_expires_at, o.approval_enabled,
 	(SELECT count(*) FROM memberships m WHERE m.org_id=o.id AND m.deleted_at IS NULL)::int, o.version, o.created_at`
 
 func scanOrg(r pgx.Row) (Org, error) {
 	var o Org
 	err := r.Scan(&o.ID, &o.Code, &o.Name, &o.CountryCode, &o.RegionID, &o.DistrictID, &o.Language, &o.Status,
-		&o.PlanExpiresAt, &o.ApprovalEnabled, &o.Members, &o.Version, &o.CreatedAt)
+		&o.PlanID, &o.PlanExpiresAt, &o.ApprovalEnabled, &o.Members, &o.Version, &o.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return o, httpx.ErrNotFound
 	}
@@ -52,6 +53,7 @@ var orgListSpec = listquery.Spec{
 		"status":          {Column: "o.status", Type: listquery.Text},
 		"country_code":    {Column: "o.country_code", Type: listquery.Text},
 		"plan_expires_at": {Column: "o.plan_expires_at", Type: listquery.Time},
+		"plan_id":         {Column: "o.plan_id", Type: listquery.UUID},
 	},
 	Sorts: map[string]listquery.Field{
 		"created_at": {Column: "o.created_at", Type: listquery.Time},
@@ -65,10 +67,12 @@ var orgListSpec = listquery.Spec{
 
 type adminModule struct{ d *kit.Deps }
 
-// RegisterAdmin mounts /v1/admin/orgs. The group must already require auth and a platform role.
+// RegisterAdmin mounts /v1/admin/orgs and /v1/admin/plans (super_admin, support;
+// writes to plans and org plan/status are super_admin only). The group must already require auth.
 func RegisterAdmin(r fiber.Router, d *kit.Deps) {
 	m := &adminModule{d}
-	g := r.Group("/orgs")
+	registerPlans(r.Group("/plans", httpx.RequireRole("super_admin", "support")), d)
+	g := r.Group("/orgs", httpx.RequireRole("super_admin", "support"))
 	g.Get("/", m.list)
 	g.Post("/", m.enrol)
 	g.Get("/:id", m.get)
@@ -122,6 +126,7 @@ type enrolInput struct {
 	RegionID    uuid.UUID  `json:"region_id" validate:"required"`
 	DistrictID  *uuid.UUID `json:"district_id"`
 	Language    string     `json:"language" validate:"omitempty,oneof=en hi"`
+	PlanID      *uuid.UUID `json:"plan_id"` // default: the "free" plan
 	Owner       struct {
 		Name  string `json:"name" validate:"required,min=1,max=100"`
 		Login string `json:"login" validate:"required"`
@@ -169,9 +174,12 @@ func (m *adminModule) enrol(c fiber.Ctx) error {
 			Fields: map[string]string{"region_id": "invalid"}}
 	}
 	var orgID uuid.UUID
-	err = tx.QueryRow(c, `INSERT INTO orgs(code, name, country_code, region_id, district_id, language, created_by, updated_by)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$7) RETURNING id`,
-		in.Code, in.Name, in.CountryCode, in.RegionID, in.DistrictID, in.Language, admin).Scan(&orgID)
+	err = tx.QueryRow(c, `INSERT INTO orgs(code, name, country_code, region_id, district_id, language, plan_id, created_by, updated_by)
+		VALUES ($1,$2,$3,$4,$5,$6,coalesce($8,(SELECT id FROM plans WHERE code='free')),$7,$7) RETURNING id`,
+		in.Code, in.Name, in.CountryCode, in.RegionID, in.DistrictID, in.Language, admin, in.PlanID).Scan(&orgID)
+	if isFK(err) {
+		return &httpx.APIError{Status: 422, Code: "validation_failed", Message: "Unknown plan", Fields: map[string]string{"plan_id": "invalid"}}
+	}
 	if isUnique(err) {
 		return &httpx.APIError{Status: 409, Code: "org_code_taken", Message: "This farm code is already in use", Fields: map[string]string{"code": "unique"}}
 	}
@@ -216,17 +224,26 @@ func (m *adminModule) update(c fiber.Ctx) error {
 	var in struct {
 		Name            *string    `json:"name" validate:"omitempty,min=2,max=120"`
 		Status          *string    `json:"status" validate:"omitempty,oneof=active suspended closed"`
+		PlanID          *uuid.UUID `json:"plan_id"`
 		PlanExpiresAt   *time.Time `json:"plan_expires_at"`
+		ClearExpiry     bool       `json:"clear_plan_expiry"`
 		ApprovalEnabled *bool      `json:"approval_enabled"`
 		Version         int        `json:"version" validate:"required"`
 	}
 	if err := httpx.Bind(c, &in); err != nil {
 		return err
 	}
+	if (in.Status != nil || in.PlanID != nil || in.PlanExpiresAt != nil || in.ClearExpiry) && httpx.Role(c) != "super_admin" {
+		return httpx.Err(403, "forbidden", "Only a super admin can change plan or status")
+	}
 	tag, err := m.d.DB.Exec(c, `UPDATE orgs SET name=coalesce($3,name), status=coalesce($4,status),
-		plan_expires_at=coalesce($5,plan_expires_at), approval_enabled=coalesce($6,approval_enabled),
+		plan_expires_at=CASE WHEN $9 THEN NULL ELSE coalesce($5,plan_expires_at) END,
+		approval_enabled=coalesce($6,approval_enabled), plan_id=coalesce($8,plan_id),
 		version=version+1, updated_by=$7 WHERE id=$1 AND version=$2`,
-		o.ID, in.Version, in.Name, in.Status, in.PlanExpiresAt, in.ApprovalEnabled, httpx.UserID(c))
+		o.ID, in.Version, in.Name, in.Status, in.PlanExpiresAt, in.ApprovalEnabled, httpx.UserID(c), in.PlanID, in.ClearExpiry)
+	if isFK(err) {
+		return &httpx.APIError{Status: 422, Code: "validation_failed", Message: "Unknown plan", Fields: map[string]string{"plan_id": "invalid"}}
+	}
 	if err != nil {
 		return err
 	}
@@ -234,7 +251,7 @@ func (m *adminModule) update(c fiber.Ctx) error {
 		return httpx.ErrConflict
 	}
 	_ = history.Record(c, m.d.DB, history.Entry{OrgID: o.ID, Entity: "orgs", EntityID: o.ID, Op: "update", By: httpx.UserID(c),
-		Diff: map[string]any{"status": in.Status, "plan_expires_at": in.PlanExpiresAt, "approval_enabled": in.ApprovalEnabled}})
+		Diff: map[string]any{"status": in.Status, "plan_id": in.PlanID, "plan_expires_at": in.PlanExpiresAt, "approval_enabled": in.ApprovalEnabled}})
 	audit.Log(c, m.d.DB, m.d.Log, httpx.UserID(c), audit.OrgUpdated, m.d.IPHash(c), map[string]any{"org_id": o.ID})
 	return m.get(c)
 }

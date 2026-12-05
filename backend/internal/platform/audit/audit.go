@@ -35,6 +35,12 @@ const (
 	DeletionRequested   = "privacy.deletion_requested"
 	DeletionCancelled   = "privacy.deletion_cancelled"
 	UserPurged          = "privacy.user_purged"
+	CatalogReviewed     = "catalog.reviewed"
+	CatalogMerged       = "catalog.merged"
+	LookupChanged       = "lookup.changed"
+	RefDataChanged      = "refdata.changed"
+	PlanChanged         = "plan.changed"
+	OrgSettingsChanged  = "org.settings_changed"
 )
 
 func Log(ctx context.Context, q db.Querier, log *slog.Logger, userID uuid.UUID, action string, ipHash []byte, meta map[string]any) {

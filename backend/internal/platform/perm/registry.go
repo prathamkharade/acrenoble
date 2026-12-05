@@ -37,6 +37,7 @@ var Registry = []Module{
 	{"tasks_assign", "work", []string{View, Create, Edit}, false},
 	{"harvest", "work", crud, false},
 	{"stock", "stock", crud, false},
+	{"catalog", "stock", []string{View, Create}, false}, // shared catalogue: search + add private items
 	{"purchases", "stock", crudApp, true},
 	{"parties", "stock", crud, false},
 	{"sales", "money", crudApp, true},
@@ -120,7 +121,7 @@ func except(codes []string, drop ...string) []string {
 }
 
 var (
-	fieldMods = []string{"structure", "plants", "crops", "observations", "activities", "harvest", "attendance", "weather", "tests", "waste", "ecology", "risks"}
+	fieldMods = []string{"catalog", "structure", "plants", "crops", "observations", "activities", "harvest", "attendance", "weather", "tests", "waste", "ecology", "risks"}
 	moneyMods = []string{"purchases", "sales", "expenses", "payments", "budgets", "finance_records", "worker_money", "parties"}
 	allMods   = func() []string {
 		var k []string
@@ -142,11 +143,11 @@ func Templates() []Template {
 		{Name: "Supervisor", Visibility: "all",
 			Permissions: append(pick(fieldMods, rw), pick([]string{"tasks_assign", "people", "stock", "assets", "water", "energy", "documents", "knowledge"}, []string{View, Create, Edit})...)},
 		{Name: "Field worker", Visibility: "assigned",
-			Permissions: append(pick([]string{"activities", "observations", "harvest", "attendance"}, []string{View, Create}), pick([]string{"structure", "plants", "crops", "knowledge", "weather"}, []string{View})...)},
+			Permissions: append(pick([]string{"activities", "observations", "harvest", "attendance"}, []string{View, Create}), pick([]string{"catalog", "structure", "plants", "crops", "knowledge", "weather"}, []string{View})...)},
 		{Name: "Accountant", SeeMoney: true, Visibility: "all",
-			Permissions: append(pick(moneyMods, nil), pick([]string{"people", "stock", "reports", "documents"}, []string{View, Export})...)},
+			Permissions: append(pick(moneyMods, nil), pick([]string{"people", "stock", "catalog", "reports", "documents"}, []string{View, Export})...)},
 		{Name: "Storekeeper", Visibility: "all",
-			Permissions: append(pick([]string{"stock", "parties"}, rw), pick([]string{"purchases", "harvest", "assets"}, []string{View, Create})...)},
+			Permissions: append(pick([]string{"stock", "parties", "catalog"}, rw), pick([]string{"purchases", "harvest", "assets"}, []string{View, Create})...)},
 		{Name: "Viewer", Visibility: "all", Permissions: pick(except(allMods, "members", "roles", "settings", "approvals"), []string{View})},
 	}
 }

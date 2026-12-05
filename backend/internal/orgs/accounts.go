@@ -42,6 +42,16 @@ func Username(orgCode, login string) (string, error) {
 // tempPassword is shown once to the admin/owner who issues it; the holder must change it at first sign-in.
 func tempPassword() string { return secure.RandomToken(9) } // 12 chars, 72 bits
 
+func isFK(err error) bool {
+	var pe *pgconn.PgError
+	return errors.As(err, &pe) && pe.Code == "23503"
+}
+
+func isCheck(err error) bool {
+	var pe *pgconn.PgError
+	return errors.As(err, &pe) && pe.Code == "23514"
+}
+
 func isUnique(err error) bool {
 	var pe *pgconn.PgError
 	return errors.As(err, &pe) && pe.Code == "23505"

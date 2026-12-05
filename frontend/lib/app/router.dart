@@ -3,8 +3,9 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/utils/deferred.dart';
-import '../features/auth/application/auth_controller.dart';
 // Heavier / less-visited screens are deferred: separate download chunks on web.
+import '../features/admin/presentation/admin_page.dart' deferred as admin;
+import '../features/auth/application/auth_controller.dart';
 import '../features/auth/presentation/change_password_page.dart' deferred as change_password;
 import '../features/auth/presentation/sign_in_page.dart';
 import '../features/home/home_page.dart';
@@ -47,8 +48,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (auth is AuthSignedIn && auth.user.mustChangePassword) return path == _changePassword ? null : _changePassword;
       if (auth is AuthSignedIn && path == _changePassword) return '/';
       if (auth is AuthSignedIn && (isPublic || path == '/splash')) {
-        return state.uri.queryParameters['from'] ?? '/';
+        return state.uri.queryParameters['from'] ?? (auth.user.isPlatformAdmin ? '/admin' : '/');
       }
+      // Platform staff have no farm: their home is the admin panel. Farmers never reach it.
+      if (auth is AuthSignedIn && auth.user.isPlatformAdmin && path == '/') return '/admin';
+      if (auth is AuthSignedIn && !auth.user.isPlatformAdmin && path.startsWith('/admin')) return '/';
       return null;
     },
     routes: [
@@ -58,6 +62,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: _changePassword,
         builder: (_, _) => DeferredPage(change_password.loadLibrary, () => change_password.ChangePasswordPage()),
       ),
+      GoRoute(path: '/admin', builder: (_, _) => DeferredPage(admin.loadLibrary, () => admin.AdminPage())),
       StatefulShellRoute.indexedStack(
         builder: (_, _, shell) => AppShell(shell: shell),
         branches: [

@@ -147,14 +147,31 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   ScopeSQL; `history.Record`; `/v1/admin/orgs` (enrol, owners, reset), `/v1/org/{access,permissions,roles,members}`,
   `/v1/ref/*`; forced password change; `app create-admin`; Flutter username sign-in, TOTP prompt, change-password
   page, en+hi; licence gate in CI + `task licenses`. e2e `TestTenancyFlow` passes on Postgres 18.
-- Next: **M1** (admin panel UI + plans/limits, lookup CRUD/merge, catalogue, country formatting).
+- **M1 done (2026-12-05)**: migration 0003 (plans + `orgs.plan_id` FK, catalog_items, lookup `merged_at`, seeds:
+  3 plans, 11 crops, 6 fertilisers, 4 crop-protection products incl. one banned); `internal/catalog` (farmer
+  typeahead/add → private/pending, admin approve/reject/merge, per-kind attr schemas); `internal/platform/refs`
+  (declared reference columns + `refs.repoint` job for merges); refdata admin (lookup lists/values CRUD + merge,
+  countries, regions, units); plans admin + member limit (`plan_limit_reached`); `GET /v1/org` `format` + `PATCH
+  /v1/org/settings` overrides; new perm module `catalog`. Flutter: `/admin` panel (farms, catalogue queue,
+  lookups, plans), `OrgFormat` formatter. e2e `TestAdminCatalogFlow` + `TestTenancyFlow` pass on Postgres 18.
+- Next: **M2** (farm structure, map editor, plot grid, plants, sync pack).
 - Open TODOs: (1) M0 check deviation: no money endpoints exist yet, so "404 on money" is proven with
   `members.view` off + `see_money=false` in `/v1/org/access`; add a money-module 404 case in M5.
-  (2) Districts not seeded (states only): import IN districts with centroids in M1/M7.
+  (2) Districts not seeded (states only): admins can now add them (`POST /v1/admin/regions`); bulk-import IN
+  districts with centroids in M7.
   (3) `approval_rules`/`approvals` tables deferred to M4 (approval engine).
   (4) Kit self-signup endpoints (`/auth/register`, OTP signup) still exist; users without an org get 403
   `no_org` on org routes but can still use notes/media. Disable or gate them before M11.
-  (5) Members/roles UI in Flutter not built yet (API only): do it with the M1 admin UI.
-  (6) `flutter test` not run locally (Windows host lacks the VS C++ toolchain for hive_ce's native hook); CI runs it.
+  (5) Members/roles UI in Flutter still not built (API only); do it early in M2 or as its own step.
+  (6) `flutter test` not run locally (Windows host lacks the VS C++ toolchain for hive_ce's native hook); CI runs
+  it (new: `test/org_format_test.dart`).
   (7) record_history uses a DEFAULT partition; add a monthly-partition job before data grows (M8).
   (8) Pub licence check (very_good_cli) added to CI and `task licenses` but not yet run.
+  (9) M1 check deviation: no org table references lookups yet, so "rename shows in old records" and lookup merge
+  re-pointing are proven on a test-only table; M2 must `refs.Declare` its lookup columns (field_status, soil_type…).
+  (10) Plan limits: only `max_members` is enforced; area/plants in M2, sensors in M10, storage with media.
+  Plan expiry is stored and shown but not enforced (decide: read-only after expiry?).
+  (11) Existing orgs' roles lack the new `catalog.*` codes (templates only affect new orgs); fine pre-launch,
+  owners always have them.
+  (12) Admin UI: no screens yet for countries/units/regions or plan creation (API only); catalogue item edit is
+  limited to registration status.

@@ -29,5 +29,6 @@
   "signOut": "Sign out",
   "signOutEverywhere": "Sign out on all devices",
   "search": "Search",
-  "retry": "Try again"
+  "retry": "Try again",
+  "adminPanel": "Admin panel"
 }

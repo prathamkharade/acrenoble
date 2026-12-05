@@ -34,6 +34,7 @@ type orgModule struct{ d *kit.Deps }
 func Register(r fiber.Router, d *kit.Deps) {
 	m := &orgModule{d}
 	r.Get("/", m.orgInfo)
+	r.Patch("/settings", perm.Require("settings.edit"), m.updateSettings)
 	r.Get("/access", m.access)
 	r.Get("/permissions", m.permissions)
 
@@ -52,27 +53,6 @@ func Register(r fiber.Router, d *kit.Deps) {
 }
 
 // ---- org + access -----------------------------------------------------------
-
-func (m *orgModule) orgInfo(c fiber.Ctx) error {
-	var o struct {
-		ID          uuid.UUID      `json:"id"`
-		Code        string         `json:"code"`
-		Name        string         `json:"name"`
-		CountryCode string         `json:"country_code"`
-		RegionID    uuid.UUID      `json:"region_id"`
-		DistrictID  *uuid.UUID     `json:"district_id"`
-		Language    string         `json:"language"`
-		Overrides   map[string]any `json:"overrides"`
-		Approval    bool           `json:"approval_enabled"`
-	}
-	err := m.d.DB.QueryRow(c, `SELECT id, code, name, country_code, region_id, district_id, language, overrides, approval_enabled
-		FROM orgs WHERE id=$1`, httpx.OrgID(c)).Scan(&o.ID, &o.Code, &o.Name, &o.CountryCode, &o.RegionID, &o.DistrictID,
-		&o.Language, &o.Overrides, &o.Approval)
-	if err != nil {
-		return err
-	}
-	return c.JSON(o)
-}
 
 // access tells the client what to show. The server enforces it regardless.
 func (m *orgModule) access(c fiber.Ctx) error {
@@ -431,6 +411,9 @@ func (m *orgModule) createMember(c fiber.Ctx) error {
 		return err
 	}
 	defer tx.Rollback(c) //nolint:errcheck
+	if err := checkMemberLimit(c, tx, org); err != nil {
+		return err
+	}
 	var code string
 	if err := tx.QueryRow(c, `SELECT code FROM orgs WHERE id=$1`, org).Scan(&code); err != nil {
 		return err

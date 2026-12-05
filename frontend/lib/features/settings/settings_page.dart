@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -43,6 +44,8 @@ class SettingsPage extends ConsumerWidget {
       body: ContentWidth(
         child: ListView(padding: const EdgeInsets.symmetric(vertical: Tokens.sm), children: [
           if (user != null) ListTile(leading: const CircleAvatar(child: Icon(Icons.person)), title: Text(user.displayName), subtitle: Text(user.username ?? user.email ?? '')),
+          if (user != null && user.isPlatformAdmin)
+            ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: Text(l.adminPanel), onTap: () => context.go('/admin')),
           _Header(l.appearance),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Tokens.md),

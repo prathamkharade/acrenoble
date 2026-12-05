@@ -16,6 +16,7 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/requestid"
 
 	"app/internal/auth"
+	"app/internal/catalog"
 	"app/internal/media"
 	"app/internal/notes"
 	"app/internal/orgs"
@@ -24,6 +25,7 @@ import (
 	"app/internal/platform/kit"
 	"app/internal/platform/notify"
 	"app/internal/platform/perm"
+	"app/internal/platform/refs"
 	"app/internal/refdata"
 	"app/internal/users"
 )
@@ -105,12 +107,17 @@ func New(d *kit.Deps) *fiber.App {
 	refdata.Register(v1.Group("/ref", requireAuth), d)
 
 	// Platform admin panel: TOTP was verified at login for every platform role.
-	admin := v1.Group("/admin", requireAuth, httpx.RequireRole("super_admin", "support"), idem)
+	// Each module's sub-group sets which platform roles it allows (support: farms/plans;
+	// catalog_editor: catalogue, lookups, countries/units; super_admin: all).
+	admin := v1.Group("/admin", requireAuth, httpx.RequireRole("super_admin", "support", "catalog_editor"), idem)
 	orgs.RegisterAdmin(admin, d)
+	catalog.RegisterAdmin(admin, d)
+	refdata.RegisterAdmin(admin, d)
 
 	// Org routes: perm.Load resolves membership + role and sets httpx.OrgID.
 	member := perm.Load(d.DB)
 	orgs.Register(v1.Group("/org", requireAuth, member, idem), d)
+	catalog.Register(v1.Group("/catalog", requireAuth, member, idem), d)
 	// ↑ register new org modules here: x.Register(v1.Group("/x", requireAuth, member, idem), d)
 	//   and gate each route with perm.Require("<module>.<action>").
 
@@ -145,6 +152,7 @@ func NewWorker(d *kit.Deps, email notify.EmailSender, sms notify.SMSSender) *job
 		w.Handle(kit.JobMediaProcess, media.ProcessJob(d))
 	}
 	w.Handle(kit.JobUserPurge, users.PurgeJob(d))
+	w.Handle(refs.JobRepoint, refs.Job(d.DB))
 
 	w.Every(time.Hour, "privacy.retention", users.Retention(d))
 	w.Every(10*time.Minute, "jobs.maintenance", jobs.Maintenance(d.DB))

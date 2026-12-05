@@ -5,7 +5,7 @@ Code = `<module>.<action>`; actions: view, create, edit, delete, approve, export
 Modules: structure, plants, crops, observations, activities, tasks_assign, harvest, stock, purchases, parties,
 sales, people, attendance, worker_money, expenses, payments, budgets, finance_records, assets, water, energy,
 weather, tests, documents, knowledge, waste, ecology, compliance, risks, reports, members, roles, approvals,
-settings, sensors. Extra flags: `see_money` (hide every amount/price/cost when off),
+settings, sensors, catalog (view/create: search the shared catalogue, add private items). Extra flags: `see_money` (hide every amount/price/cost when off),
 `visibility=assigned` (only records assigned to or created by me), scope (farms/blocks/fields).
 Role editor UI: modules grouped (Farm, Work, Stock, Money, People, Assets, Records, Admin), each with an
 "all on/off" switch plus per-action switches. A preview shows "what this role sees". Owner role cannot be edited.

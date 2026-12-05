@@ -15,6 +15,13 @@ Use the `/add-entity` skill, or by hand: copy `internal/notes`, add a migration,
   `permission_denied`). Every query: `WHERE org_id = httpx.OrgID(c)`; add `perm.ScopeSQL(perm.FromCtx(c), cols, n)`
   for farm/block/field-scoped rows; hide amounts when `!perm.FromCtx(c).SeeMoney`. Other orgs' ids → 404.
   New module → add it to `perm.Registry`. Kit tables (notes, media) still use `owner_id = httpx.UserID(c)`.
+- **Merges / references**: a column that stores lookup or catalogue ids is declared with
+  `refs.Declare(refs.Lookup|refs.Catalog, refs.Column{Table, Column, Array})` (in the module's `init`). Admin merges
+  enqueue `refs.repoint`, which rewrites every declared column. Undeclared columns keep the old (merged) id.
+- **Catalogue attrs**: per-kind schemas live in `internal/catalog/schema.go`; add a key there before using it.
+- **Plan limits**: `orgs.checkMemberLimit` (members, M1); area/plants (M2) and sensors (M10) must add their own check.
+- **Admin roles**: each admin sub-group sets its roles (`/orgs`, `/plans`: super_admin+support; `/catalog`,
+  `/lookups`, `/lookup-values`, `/countries`, `/regions`, `/units`: super_admin+catalog_editor).
 - **History**: every write of an org table calls `history.Record(ctx, tx, history.Entry{…})` in the same transaction.
 - **Transactions**: `tx, _ := d.DB.Begin(c); defer tx.Rollback(c)`; pass `tx` to `jobs.Enqueue` and `audit.Log`
   so side effects commit atomically with the write.
