@@ -13,11 +13,19 @@ Controls map to OWASP ASVS 5.0 / OWASP Top 10.
 - Refresh token: 256-bit random, stored as SHA-256, rotated on every use; reuse of a rotated token revokes the
   whole family (theft detection) and is audited. Web: HttpOnly + Secure + SameSite=Strict cookie scoped to `/v1/auth`.
 - Password reset/“sign out everywhere” revoke all sessions.
-- Add later if needed: TOTP/passkeys (WebAuthn) for admins, breached-password check (HIBP k-anonymity).
+- Farm members sign in with `<orgcode>.<login>` + password. Accounts created by an admin/owner get a temporary
+  password (shown once) and `must_change_password`; `perm.Load` refuses org data (`password_change_required`)
+  until `POST /v1/auth/password/change`, which also signs out other devices.
+- Platform admins: TOTP (RFC 6238, `secure.VerifyTOTP`, ±1 step, replay-protected via `totp_last_step`) is
+  mandatory; the secret is AES-GCM encrypted and printed once by `app create-admin`. No default accounts.
+- Add later if needed: passkeys (WebAuthn), breached-password check (HIBP k-anonymity).
 
 ## Authorization
-Every user-owned query filters by `owner_id`; others' rows return 404. Roles via `RequireRole`. Admin
-tooling should be a separate, IP-restricted surface.
+Org data: `perm.Load` resolves membership → role on every request (permission sets cached per role version);
+`perm.Require` gates routes server-side; queries filter by `org_id = httpx.OrgID(c)`; other orgs' ids → 404.
+Owner role is locked; only owners grant/alter owner access; nobody changes their own role; the last active
+owner cannot be removed. Platform admin routes (`/v1/admin`) check the token role (`super_admin`/`support`);
+support sees org metadata only. Kit tables (notes, media) still filter by `owner_id`.
 
 ## Input & output
 Struct validation on every body; JSON body limit 1 MiB; parameterised SQL only; list fields whitelisted;

@@ -1,18 +1,17 @@
 import 'package:flutter_form_builder/flutter_form_builder.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:form_builder_validators/form_builder_validators.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../core/config/env.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../../../shared/widgets/paged_list_view.dart' show ContentWidth, showError;
 import '../application/auth_controller.dart';
-import 'verify_code_page.dart';
 
-/// Frictionless entry: one field → code → in. Same screen signs up new users
-/// (SIGNUP_VIA_OTP=true). Password sign-in is one tap away for those who prefer it.
+/// Username + password. There is no self sign-up: platform admins enrol farms and
+/// owners create their members (APP.md Roles). Platform admins also enter a TOTP code.
 class SignInPage extends ConsumerStatefulWidget {
   const SignInPage({super.key});
 
@@ -22,44 +21,27 @@ class SignInPage extends ConsumerStatefulWidget {
 
 class _SignInPageState extends ConsumerState<SignInPage> {
   final _form = GlobalKey<FormBuilderState>();
-  bool _phone = false;
-  bool _password = false;
+  bool _needTotp = false;
   bool _busy = false;
 
   Future<void> _submit() async {
     if (!(_form.currentState?.saveAndValidate() ?? false)) return;
     final v = _form.currentState!.value;
-    final auth = ref.read(authControllerProvider.notifier);
     setState(() => _busy = true);
     try {
-      if (_password) {
-        await auth.signInWithPassword(v['email'] as String, v['password'] as String);
-      } else {
-        final channel = _phone ? 'sms' : 'email';
-        final dest = (_phone ? v['phone'] : v['email']) as String;
-        await auth.requestCode(channel, dest);
-        if (mounted) await context.push('/verify', extra: VerifyArgs(channel: channel, destination: dest, purpose: 'login'));
-      }
+      await ref
+          .read(authControllerProvider.notifier)
+          .signIn(v['username'] as String, v['password'] as String, totpCode: v['totp'] as String?);
     } on ApiException catch (e) {
       if (!mounted) return;
-      if (e.code == 'email_not_verified') {
-        await context.push('/verify', extra: VerifyArgs(channel: 'email', destination: v['email'] as String, purpose: 'verify_email'));
+      if (e.code == 'totp_required') {
+        setState(() => _needTotp = true);
       } else {
         showError(context, e.message);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  Future<void> _forgot() async {
-    final email = _form.currentState?.fields['email']?.value as String?;
-    if (email == null || email.isEmpty) {
-      _form.currentState?.fields['email']?.invalidate('Enter your email first');
-      return;
-    }
-    await ref.read(authControllerProvider.notifier).forgotPassword(email);
-    if (mounted) await context.push('/verify', extra: VerifyArgs(channel: 'email', destination: email, purpose: 'reset'));
   }
 
   @override
@@ -76,54 +58,48 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                 key: _form,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   const SizedBox(height: Tokens.xxl),
+                  Text(Env.appName, style: t.titleLarge?.copyWith(color: Theme.of(context).colorScheme.primary)),
+                  const SizedBox(height: Tokens.sm),
                   Text(l.welcome, style: t.headlineMedium),
                   const SizedBox(height: Tokens.sm),
                   Text(l.signInSubtitle, style: t.bodyLarge),
                   const SizedBox(height: Tokens.xl),
-                  if (!_password)
-                    SegmentedButton<bool>(
-                      segments: [
-                        ButtonSegment(value: false, label: Text(l.email), icon: const Icon(Icons.mail_outline)),
-                        ButtonSegment(value: true, label: Text(l.phone), icon: const Icon(Icons.phone_iphone)),
-                      ],
-                      selected: {_phone},
-                      onSelectionChanged: (s) => setState(() => _phone = s.first),
-                    ),
+                  FormBuilderTextField(
+                    name: 'username',
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    autofillHints: const [AutofillHints.username],
+                    textInputAction: TextInputAction.next,
+                    decoration: InputDecoration(labelText: l.username, hintText: l.usernameHint),
+                    validator: FormBuilderValidators.compose([
+                      FormBuilderValidators.required(),
+                      FormBuilderValidators.maxLength(60),
+                    ]),
+                  ),
                   const SizedBox(height: Tokens.md),
-                  if (_phone && !_password)
-                    FormBuilderTextField(
-                      name: 'phone',
-                      keyboardType: TextInputType.phone,
-                      autofillHints: const [AutofillHints.telephoneNumber],
-                      decoration: InputDecoration(labelText: l.phone, hintText: '+49 170 1234567'),
-                      validator: FormBuilderValidators.compose([
-                        FormBuilderValidators.required(),
-                        FormBuilderValidators.match(RegExp(r'^\+[1-9][0-9 ()\-]{6,20}$'), errorText: 'Include country code, e.g. +49…'),
-                      ]),
-                    )
-                  else
-                    FormBuilderTextField(
-                      name: 'email',
-                      keyboardType: TextInputType.emailAddress,
-                      autofillHints: const [AutofillHints.email],
-                      textInputAction: _password ? TextInputAction.next : TextInputAction.done,
-                      decoration: InputDecoration(labelText: l.email),
-                      validator: FormBuilderValidators.compose([FormBuilderValidators.required(), FormBuilderValidators.email()]),
-                      onSubmitted: (_) => _password ? null : _submit(),
-                    ),
-                  if (_password) ...[
+                  FormBuilderTextField(
+                    name: 'password',
+                    obscureText: true,
+                    autofillHints: const [AutofillHints.password],
+                    textInputAction: _needTotp ? TextInputAction.next : TextInputAction.done,
+                    decoration: InputDecoration(labelText: l.password),
+                    validator: FormBuilderValidators.required(),
+                    onSubmitted: (_) => _needTotp ? null : _submit(),
+                  ),
+                  if (_needTotp) ...[
                     const SizedBox(height: Tokens.md),
                     FormBuilderTextField(
-                      name: 'password',
-                      obscureText: true,
-                      autofillHints: const [AutofillHints.password],
-                      decoration: InputDecoration(labelText: l.password),
-                      validator: FormBuilderValidators.required(),
+                      name: 'totp',
+                      autofocus: true,
+                      keyboardType: TextInputType.number,
+                      autofillHints: const [AutofillHints.oneTimeCode],
+                      maxLength: 6,
+                      decoration: InputDecoration(labelText: l.totpCode, helperText: l.totpHint),
+                      validator: FormBuilderValidators.compose([
+                        FormBuilderValidators.required(),
+                        FormBuilderValidators.match(RegExp(r'^\d{6}$')),
+                      ]),
                       onSubmitted: (_) => _submit(),
-                    ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(onPressed: _busy ? null : _forgot, child: Text(l.forgotPassword)),
                     ),
                   ],
                   const SizedBox(height: Tokens.lg),
@@ -131,17 +107,10 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                     onPressed: _busy ? null : _submit,
                     child: _busy
                         ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
-                        : Text(_password ? l.signIn : l.continueButton),
+                        : Text(l.signIn),
                   ),
-                  const SizedBox(height: Tokens.sm),
-                  TextButton(
-                    onPressed: () => setState(() {
-                      _password = !_password;
-                      _phone = false;
-                    }),
-                    child: Text(_password ? l.useCode : l.usePassword),
-                  ),
-                  if (_password) TextButton(onPressed: () => context.push('/register'), child: Text(l.createAccount)),
+                  const SizedBox(height: Tokens.md),
+                  Text(l.forgotPasswordHelp, style: t.bodyMedium, textAlign: TextAlign.center),
                   const SizedBox(height: Tokens.lg),
                   Text(l.termsNotice, style: t.bodySmall, textAlign: TextAlign.center),
                 ]),

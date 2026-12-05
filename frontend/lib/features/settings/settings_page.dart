@@ -42,7 +42,7 @@ class SettingsPage extends ConsumerWidget {
       appBar: AppBar(title: Text(l.settings)),
       body: ContentWidth(
         child: ListView(padding: const EdgeInsets.symmetric(vertical: Tokens.sm), children: [
-          if (user != null) ListTile(leading: const CircleAvatar(child: Icon(Icons.person)), title: Text(user.name.isEmpty ? (user.email ?? '') : user.name), subtitle: user.name.isEmpty ? null : Text(user.email ?? '')),
+          if (user != null) ListTile(leading: const CircleAvatar(child: Icon(Icons.person)), title: Text(user.displayName), subtitle: Text(user.username ?? user.email ?? '')),
           _Header(l.appearance),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Tokens.md),
@@ -65,7 +65,7 @@ class SettingsPage extends ConsumerWidget {
               items: [
                 DropdownMenuItem(value: '', child: Text(l.systemDefault)),
                 for (final loc in AppLocalizations.supportedLocales)
-                  DropdownMenuItem(value: loc.languageCode, child: Text(loc.languageCode.toUpperCase())),
+                  DropdownMenuItem(value: loc.languageCode, child: Text(_languageNames[loc.languageCode] ?? loc.languageCode)),
               ],
               onChanged: (v) => ref.read(preferencesProvider.notifier).setLocale(v == null || v.isEmpty ? null : Locale(v)),
             ),
@@ -160,3 +160,6 @@ class _Header extends StatelessWidget {
         child: Text(text, style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.primary)),
       );
 }
+
+/// Each language named in its own script, so a user can find theirs whatever the current language is.
+const _languageNames = {'en': 'English', 'hi': 'हिन्दी'};

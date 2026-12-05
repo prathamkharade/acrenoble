@@ -5,9 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../core/utils/deferred.dart';
 import '../features/auth/application/auth_controller.dart';
 // Heavier / less-visited screens are deferred: separate download chunks on web.
-import '../features/auth/presentation/register_page.dart' deferred as register;
+import '../features/auth/presentation/change_password_page.dart' deferred as change_password;
 import '../features/auth/presentation/sign_in_page.dart';
-import '../features/auth/presentation/verify_code_page.dart';
 import '../features/home/home_page.dart';
 import '../features/media/media_page.dart' deferred as media;
 import '../features/notes/presentation/note_edit_page.dart' deferred as note_edit;
@@ -23,7 +22,8 @@ const destinations = [
   (icon: Icons.settings_outlined, selected: Icons.settings, label: 'Settings'),
 ];
 
-const _publicPaths = {'/sign-in', '/verify', '/register'};
+const _publicPaths = {'/sign-in'};
+const _changePassword = '/change-password';
 
 final routerProvider = Provider<GoRouter>((ref) {
   // Bridge Riverpod → Listenable so GoRouter re-runs redirect on auth changes.
@@ -43,6 +43,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         final from = path == '/splash' ? state.uri.queryParameters['from'] : state.uri.toString();
         return '/sign-in${from == null || from == '/' ? '' : '?from=${Uri.encodeComponent(from)}'}';
       }
+      // Temporary password (issued by an admin or owner): nothing else until it is replaced.
+      if (auth is AuthSignedIn && auth.user.mustChangePassword) return path == _changePassword ? null : _changePassword;
+      if (auth is AuthSignedIn && path == _changePassword) return '/';
       if (auth is AuthSignedIn && (isPublic || path == '/splash')) {
         return state.uri.queryParameters['from'] ?? '/';
       }
@@ -51,8 +54,10 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(path: '/splash', builder: (_, _) => const Scaffold(body: Center(child: CircularProgressIndicator()))),
       GoRoute(path: '/sign-in', builder: (_, _) => const SignInPage()),
-      GoRoute(path: '/verify', builder: (_, s) => VerifyCodePage(args: s.extra as VerifyArgs? ?? VerifyArgs.empty)),
-      GoRoute(path: '/register', builder: (_, _) => DeferredPage(register.loadLibrary, () => register.RegisterPage())),
+      GoRoute(
+        path: _changePassword,
+        builder: (_, _) => DeferredPage(change_password.loadLibrary, () => change_password.ChangePasswordPage()),
+      ),
       StatefulShellRoute.indexedStack(
         builder: (_, _, shell) => AppShell(shell: shell),
         branches: [

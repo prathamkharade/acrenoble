@@ -19,7 +19,8 @@ tasks:
     cmds:
       - task: env
       - cd backend && go mod tidy
-      - cd frontend && flutter create --platforms=web,android,ios --org com.example --project-name app .
+      - cd frontend && flutter create --platforms=web,android,ios --org com.acrenoble --project-name app .
+      - task: brand
       - cd frontend && flutter pub get
       - echo "Setup done. Next → task infra:up, then task api (terminal 1) and task web (terminal 2)"
 
@@ -111,6 +112,17 @@ tasks:
       - cd frontend && flutter analyze
   fmt:
     cmds: [cd backend && gofmt -w ., cd frontend && dart format lib test]
+
+  brand:
+    desc: Apply brand.yaml (name, colours) to env files, web, Android, iOS and the Flutter palette
+    dir: backend
+    cmds: [go run ./cmd/brand ..]
+
+  licenses:
+    desc: Fail on non-permissive licences in code we ship (RULES.md §15)
+    cmds:
+      - cd backend && go run github.com/google/go-licenses@v1.6.0 check ./... --ignore app --disallowed_types=forbidden,restricted,reciprocal,unknown
+      - cd frontend && dart pub global activate very_good_cli && dart pub global run very_good_cli:very_good packages check licenses --allowed="MIT,BSD-2-Clause,BSD-3-Clause,Apache-2.0,ISC,Zlib,MPL-2.0,OFL-1.1"
 
   # ---------- build ----------
   build:web:

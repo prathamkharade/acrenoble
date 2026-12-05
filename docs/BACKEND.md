@@ -10,16 +10,23 @@ Use the `/add-entity` skill, or by hand: copy `internal/notes`, add a migration,
 
 ## Patterns
 - **Handler**: `var req T; httpx.Bind(c, &req)` → SQL with `$n` params → `c.JSON(...)` or `return httpx.Err(...)`.
-- **Ownership**: always `WHERE owner_id = $x` with `httpx.UserID(c)`; return 404 (not 403) for others' rows.
+- **Tenancy**: org modules mount as `x.Register(v1.Group("/x", requireAuth, member, idem), d)` (`member = perm.Load`).
+  Gate every route with `perm.Require("<module>.<action>")` (missing `.view` → 404, other actions → 403
+  `permission_denied`). Every query: `WHERE org_id = httpx.OrgID(c)`; add `perm.ScopeSQL(perm.FromCtx(c), cols, n)`
+  for farm/block/field-scoped rows; hide amounts when `!perm.FromCtx(c).SeeMoney`. Other orgs' ids → 404.
+  New module → add it to `perm.Registry`. Kit tables (notes, media) still use `owner_id = httpx.UserID(c)`.
+- **History**: every write of an org table calls `history.Record(ctx, tx, history.Entry{…})` in the same transaction.
 - **Transactions**: `tx, _ := d.DB.Begin(c); defer tx.Rollback(c)`; pass `tx` to `jobs.Enqueue` and `audit.Log`
   so side effects commit atomically with the write.
-- **Lists**: define a `listquery.Spec`, `listquery.Parse(c.Query, spec)`, `q.SQL(selectFrom, "owner_id = $1", uid)`,
-  `listquery.MakePage`. Add an index per sort: `(owner_id, col DESC, id DESC)`.
+- **Lists**: define a `listquery.Spec`, `listquery.Parse(c.Query, spec)`, `q.SQL(selectFrom, "org_id = $1", httpx.OrgID(c))`,
+  `listquery.MakePage`. Add an index per sort: `(org_id, col DESC, id DESC)`.
 - **Background work**: `jobs.Enqueue(ctx, q, kind, payload)`; register handler in `server.NewWorker`.
   Return `jobs.Permanent{Err}` for non-retryable failures. Periodic: `w.Every(d, name, fn)` (must be idempotent).
 - **Email**: add a template to `notify.templates`, then `kit.EnqueueEmail(ctx, q, to, "template", data)`.
 - **Encrypted field**: `d.Keys.Encrypt([]byte(v))` + blind index `d.Keys.Index("purpose", v)` for lookups.
-- **Admin-only route**: `r.Get("/x", httpx.RequireRole("admin"), h)`.
+- **Platform admin route**: mount under `/v1/admin` (requires `super_admin`/`support`, TOTP checked at login);
+  narrower: `httpx.RequireRole("super_admin")`. Admins are created only by `app create-admin <user> <role>`.
+- **Generic row maps** (`pgx.RowToMap`): cast uuid columns `::text`, otherwise they encode as byte arrays.
 
 ## Notifications (frictionless onboarding)
 Only fill env vars — no code changes:

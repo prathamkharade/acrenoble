@@ -8,14 +8,49 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/storage/local_cache.dart';
 
 class User {
-  const User({required this.id, this.email, this.name = '', this.role = 'user'});
+  const User({
+    required this.id,
+    this.email,
+    this.username,
+    this.name = '',
+    this.role = 'user',
+    this.platformRole = 'none',
+    this.mustChangePassword = false,
+    this.orgId,
+  });
   final String id;
   final String? email;
+  final String? username;
   final String name;
   final String role;
+  final String platformRole; // none | super_admin | support | catalog_editor
+  final bool mustChangePassword;
+  final String? orgId;
 
-  factory User.fromJson(Map<String, dynamic> j) =>
-      User(id: j['id'] as String, email: j['email'] as String?, name: j['name'] as String? ?? '', role: j['role'] as String? ?? 'user');
+  bool get isPlatformAdmin => platformRole != 'none';
+  String get displayName => name.isNotEmpty ? name : (username ?? email ?? '');
+
+  factory User.fromJson(Map<String, dynamic> j) => User(
+        id: j['id'] as String,
+        email: j['email'] as String?,
+        username: j['username'] as String?,
+        name: j['name'] as String? ?? '',
+        role: j['role'] as String? ?? 'user',
+        platformRole: j['platform_role'] as String? ?? 'none',
+        mustChangePassword: j['must_change_password'] as bool? ?? false,
+        orgId: j['org_id'] as String?,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'email': email,
+        'username': username,
+        'name': name,
+        'role': role,
+        'platform_role': platformRole,
+        'must_change_password': mustChangePassword,
+        'org_id': orgId,
+      };
 }
 
 sealed class AuthState {
@@ -74,42 +109,26 @@ class AuthController extends Notifier<AuthState> {
     state = AuthSignedIn(User.fromJson(user));
   }
 
-  // ---- passwordless ----
-  Future<void> requestCode(String channel, String destination) =>
-      _call(() => _dio.post<void>('/v1/auth/otp/request', data: {'channel': channel, 'destination': destination}));
-
-  Future<void> verifyCode(String channel, String destination, String code) => _call(() async {
-        final r = await _dio.post<Map<String, dynamic>>('/v1/auth/otp/verify',
-            data: {'channel': channel, 'destination': destination, 'code': code});
+  /// Username + password. Platform admins also send [totpCode]; the server answers
+  /// `totp_required` first so the UI knows to ask for it.
+  Future<void> signIn(String username, String password, {String? totpCode}) => _call(() async {
+        final r = await _dio.post<Map<String, dynamic>>('/v1/auth/login', data: {
+          'username': username.trim().toLowerCase(),
+          'password': password,
+          if (totpCode != null && totpCode.isNotEmpty) 'totp_code': totpCode,
+        });
         await _signedIn(r.data!);
       });
 
-  // ---- password ----
-  Future<void> signInWithPassword(String email, String password) => _call(() async {
-        final r = await _dio.post<Map<String, dynamic>>('/v1/auth/login', data: {'email': email, 'password': password});
-        await _signedIn(r.data!);
-      });
-
-  Future<void> register({required String email, required String password, String name = '', bool marketing = false, String? locale}) =>
-      _call(() => _dio.post<void>('/v1/auth/register', data: {
-            'email': email,
-            'password': password,
-            'name': name,
-            'accept_terms': true,
-            'marketing_consent': marketing,
-            'locale': ?locale,
-          }));
-
-  Future<void> verifyEmail(String email, String code) => _call(() async {
-        final r = await _dio.post<Map<String, dynamic>>('/v1/auth/verify-email', data: {'email': email, 'code': code});
-        await _signedIn(r.data!);
-      });
-
-  Future<void> forgotPassword(String email) => _call(() => _dio.post<void>('/v1/auth/password/forgot', data: {'email': email}));
-
-  Future<void> resetPassword(String email, String code, String newPassword) => _call(() async {
-        await _dio.post<void>('/v1/auth/password/reset', data: {'email': email, 'code': code, 'new_password': newPassword});
-        await signInWithPassword(email, newPassword);
+  /// Replaces a temporary password; required before any farm data is served.
+  Future<void> changePassword(String current, String next) => _call(() async {
+        await _dio.post<void>('/v1/auth/password/change', data: {'current_password': current, 'new_password': next});
+        final s = state;
+        if (s is AuthSignedIn) {
+          final u = User.fromJson({...s.user.toJson(), 'must_change_password': false});
+          await LocalCache.putJson('me', u.toJson());
+          state = AuthSignedIn(u);
+        }
       });
 
   Future<void> signOut({bool everywhere = false}) async {

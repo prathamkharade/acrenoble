@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -53,15 +54,33 @@ func Register(r fiber.Router, d *kit.Deps, requireAuth fiber.Handler) {
 	g.Post("/password/reset", strict, m.reset)
 	g.Post("/refresh", m.refresh)
 	g.Post("/logout", requireAuth, m.logout)
+	g.Post("/password/change", requireAuth, strict, m.changePassword)
 }
 
 // ---- DTOs -------------------------------------------------------------------
 
 type userBrief struct {
-	ID    uuid.UUID `json:"id"`
-	Email *string   `json:"email,omitempty"`
-	Name  string    `json:"name"`
-	Role  string    `json:"role"`
+	ID                 uuid.UUID  `json:"id"`
+	Email              *string    `json:"email,omitempty"`
+	Name               string     `json:"name"`
+	Role               string     `json:"role"` // token role: super_admin | support | catalog_editor | member | user
+	Username           *string    `json:"username,omitempty"`
+	PlatformRole       string     `json:"platform_role"`
+	MustChangePassword bool       `json:"must_change_password"`
+	OrgID              *uuid.UUID `json:"org_id,omitempty"`
+}
+
+// tokenRole is the role claim: platform admins get their platform role (admin routes check it),
+// org members get "member" (their rights come from perm.Load, not the token).
+func (u *userBrief) tokenRole() string {
+	switch {
+	case u.PlatformRole != "" && u.PlatformRole != "none":
+		return u.PlatformRole
+	case u.OrgID != nil:
+		return "member"
+	default:
+		return u.Role
+	}
 }
 
 type tokenResponse struct {
@@ -147,7 +166,7 @@ func (m *Module) verifyEmail(c fiber.Ctx) error {
 	}
 	var u userBrief
 	err := m.d.DB.QueryRow(c, `UPDATE users SET email_verified_at=coalesce(email_verified_at, now())
-		WHERE email=$1 AND status <> 'suspended' RETURNING id, email, name, role`, email).Scan(&u.ID, &u.Email, &u.Name, &u.Role)
+		WHERE email=$1 AND status <> 'suspended' RETURNING id, email, name, role, username, platform_role, must_change_password, org_id`, email).Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.Username, &u.PlatformRole, &u.MustChangePassword, &u.OrgID)
 	if err != nil {
 		return errInvalidCode
 	}
@@ -156,24 +175,39 @@ func (m *Module) verifyEmail(c fiber.Ctx) error {
 
 // ---- password login ---------------------------------------------------------
 
+// login accepts a username (farm members `<orgcode>.<name>`, platform admins) or an
+// email (kit accounts). Platform admins must also send a TOTP code.
 func (m *Module) login(c fiber.Ctx) error {
 	var req struct {
-		Email    string `json:"email" validate:"required,email"`
+		Username string `json:"username" validate:"omitempty,max=60"`
+		Email    string `json:"email" validate:"omitempty,email"`
 		Password string `json:"password" validate:"required,max=128"`
+		TOTPCode string `json:"totp_code" validate:"omitempty,len=6,numeric"`
 	}
 	if err := httpx.Bind(c, &req); err != nil {
 		return err
 	}
-	email := kit.NormalizeEmail(req.Email)
+	if req.Username == "" && req.Email == "" {
+		return &httpx.APIError{Status: 422, Code: "validation_failed", Message: "Enter your username",
+			Fields: map[string]string{"username": "required"}}
+	}
+	col, ident := "email", kit.NormalizeEmail(req.Email)
+	if req.Username != "" {
+		col, ident = "username", strings.ToLower(strings.TrimSpace(req.Username))
+	}
 	var (
 		u        userBrief
 		hash     *string
 		verified *time.Time
 		locked   *time.Time
 		status   string
+		totpEnc  []byte
+		lastStep *int64
 	)
-	err := m.d.DB.QueryRow(c, `SELECT id, email, name, role, password_hash, email_verified_at, locked_until, status
-		FROM users WHERE email=$1`, email).Scan(&u.ID, &u.Email, &u.Name, &u.Role, &hash, &verified, &locked, &status)
+	err := m.d.DB.QueryRow(c, `SELECT id, email, name, role, username, platform_role, must_change_password, org_id,
+		password_hash, email_verified_at, locked_until, status, totp_secret_enc, totp_last_step
+		FROM users WHERE `+col+`=$1`, ident).Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.Username, &u.PlatformRole,
+		&u.MustChangePassword, &u.OrgID, &hash, &verified, &locked, &status, &totpEnc, &lastStep)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && hash == nil) {
 		secure.DummyVerify(req.Password) // equalise timing
 		return errInvalidCred
@@ -182,29 +216,40 @@ func (m *Module) login(c fiber.Ctx) error {
 		return err
 	}
 	if locked != nil && locked.After(time.Now()) {
-		return httpx.Err(429, "account_locked", "Too many failed attempts. Try again in a few minutes or reset your password.")
+		return httpx.Err(429, "account_locked", "Too many failed attempts. Try again in a few minutes or ask your farm owner to reset your password.")
 	}
 	ok, err := secure.VerifyPassword(req.Password, *hash)
 	if err != nil {
 		return err
 	}
 	if !ok {
-		var n int
-		_ = m.d.DB.QueryRow(c, `UPDATE users SET failed_logins = failed_logins + 1,
-			locked_until = CASE WHEN failed_logins + 1 >= $2 THEN now() + $3::interval ELSE locked_until END
-			WHERE id=$1 RETURNING failed_logins`, u.ID, maxFailedLogin, fmt.Sprintf("%d seconds", int(lockDuration.Seconds()))).Scan(&n)
-		audit.Log(c, m.d.DB, m.d.Log, u.ID, audit.LoginFailed, m.d.IPHash(c), nil)
-		if n >= maxFailedLogin {
-			audit.Log(c, m.d.DB, m.d.Log, u.ID, audit.AccountLocked, m.d.IPHash(c), nil)
-		}
-		return errInvalidCred
+		return m.failedLogin(c, u.ID)
 	}
 	if status == "suspended" {
 		return httpx.Err(403, "account_suspended", "This account has been suspended")
 	}
-	if verified == nil {
-		_ = m.sendOTP(c, m.d.DB, "verify_email", "email", email)
+	if col == "email" && verified == nil {
+		_ = m.sendOTP(c, m.d.DB, "verify_email", "email", ident)
 		return httpx.Err(403, "email_not_verified", "Please verify your email. We sent you a new code.")
+	}
+	if u.PlatformRole != "none" {
+		if totpEnc == nil {
+			return httpx.Err(403, "totp_not_enrolled", "Two-factor authentication is not set up for this admin account")
+		}
+		if req.TOTPCode == "" {
+			return httpx.Err(401, "totp_required", "Enter the 6-digit code from your authenticator app")
+		}
+		secret, err := m.d.Keys.Decrypt(totpEnc)
+		if err != nil {
+			return err
+		}
+		step, ok := secure.VerifyTOTP(string(secret), req.TOTPCode, time.Now())
+		if !ok || (lastStep != nil && step <= *lastStep) {
+			return m.failedLogin(c, u.ID)
+		}
+		if _, err := m.d.DB.Exec(c, `UPDATE users SET totp_last_step=$2 WHERE id=$1`, u.ID, step); err != nil {
+			return err
+		}
 	}
 	if _, err := m.d.DB.Exec(c, `UPDATE users SET failed_logins=0, locked_until=NULL WHERE id=$1`, u.ID); err != nil {
 		return err
@@ -212,8 +257,73 @@ func (m *Module) login(c fiber.Ctx) error {
 	if err := m.reactivateIfPendingDeletion(c, u.ID, status); err != nil {
 		return err
 	}
-	audit.Log(c, m.d.DB, m.d.Log, u.ID, audit.LoginSucceeded, m.d.IPHash(c), map[string]any{"method": "password"})
+	audit.Log(c, m.d.DB, m.d.Log, u.ID, audit.LoginSucceeded, m.d.IPHash(c), map[string]any{"method": "password_" + col})
 	return m.startSession(c, u, uuid.New())
+}
+
+func (m *Module) failedLogin(c fiber.Ctx, uid uuid.UUID) error {
+	var n int
+	_ = m.d.DB.QueryRow(c, `UPDATE users SET failed_logins = failed_logins + 1,
+		locked_until = CASE WHEN failed_logins + 1 >= $2 THEN now() + $3::interval ELSE locked_until END
+		WHERE id=$1 RETURNING failed_logins`, uid, maxFailedLogin, fmt.Sprintf("%d seconds", int(lockDuration.Seconds()))).Scan(&n)
+	audit.Log(c, m.d.DB, m.d.Log, uid, audit.LoginFailed, m.d.IPHash(c), nil)
+	if n >= maxFailedLogin {
+		audit.Log(c, m.d.DB, m.d.Log, uid, audit.AccountLocked, m.d.IPHash(c), nil)
+	}
+	return errInvalidCred
+}
+
+// changePassword is the only org-relevant endpoint open to accounts with
+// must_change_password (temporary passwords issued by an admin or owner).
+func (m *Module) changePassword(c fiber.Ctx) error {
+	var req struct {
+		CurrentPassword string `json:"current_password" validate:"required,max=128"`
+		NewPassword     string `json:"new_password" validate:"required,min=10,max=128"`
+	}
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	if req.CurrentPassword == req.NewPassword {
+		return &httpx.APIError{Status: 422, Code: "password_unchanged", Message: "Choose a password different from the current one",
+			Fields: map[string]string{"new_password": "different"}}
+	}
+	uid := httpx.UserID(c)
+	var hash *string
+	if err := m.d.DB.QueryRow(c, `SELECT password_hash FROM users WHERE id=$1 AND status='active'`, uid).Scan(&hash); err != nil {
+		return httpx.ErrUnauthorized
+	}
+	if hash == nil {
+		return errInvalidCred
+	}
+	ok, err := secure.VerifyPassword(req.CurrentPassword, *hash)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return m.failedLogin(c, uid)
+	}
+	newHash, err := secure.HashPassword(req.NewPassword)
+	if err != nil {
+		return err
+	}
+	tx, err := m.d.DB.Begin(c)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(c) //nolint:errcheck
+	if _, err := tx.Exec(c, `UPDATE users SET password_hash=$2, must_change_password=false, failed_logins=0 WHERE id=$1`, uid, newHash); err != nil {
+		return err
+	}
+	// Sign out other devices; the current session family keeps working.
+	if _, err := tx.Exec(c, `UPDATE sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL
+		AND family_id <> (SELECT family_id FROM sessions WHERE id=$2)`, uid, httpx.SessionID(c)); err != nil {
+		return err
+	}
+	audit.Log(c, tx, m.d.Log, uid, audit.PasswordChanged, m.d.IPHash(c), nil)
+	if err := tx.Commit(c); err != nil {
+		return err
+	}
+	return c.SendStatus(204)
 }
 
 // ---- passwordless OTP (email or SMS) — "frictionless onboarding" -----------
@@ -290,13 +400,13 @@ func (m *Module) otpVerify(c fiber.Ctx) error {
 
 func (m *Module) findByDest(ctx context.Context, channel, dest string) (userBrief, error) {
 	var u userBrief
-	q := `SELECT id, email, name, role FROM users WHERE email=$1`
+	q := `SELECT id, email, name, role, username, platform_role, must_change_password, org_id FROM users WHERE email=$1`
 	var arg any = dest
 	if channel == "sms" {
-		q = `SELECT id, email, name, role FROM users WHERE phone_hash=$1`
+		q = `SELECT id, email, name, role, username, platform_role, must_change_password, org_id FROM users WHERE phone_hash=$1`
 		arg = m.d.Keys.Index("phone", dest)
 	}
-	err := m.d.DB.QueryRow(ctx, q, arg).Scan(&u.ID, &u.Email, &u.Name, &u.Role)
+	err := m.d.DB.QueryRow(ctx, q, arg).Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.Username, &u.PlatformRole, &u.MustChangePassword, &u.OrgID)
 	return u, err
 }
 
@@ -309,14 +419,14 @@ func (m *Module) createPasswordless(ctx context.Context, channel, dest string) (
 	var u userBrief
 	if channel == "email" {
 		err = tx.QueryRow(ctx, `INSERT INTO users(email, terms_version, terms_accepted_at) VALUES ($1,$2,now())
-			ON CONFLICT DO NOTHING RETURNING id, email, name, role`, dest, m.d.Cfg.TermsVersion).Scan(&u.ID, &u.Email, &u.Name, &u.Role)
+			ON CONFLICT DO NOTHING RETURNING id, email, name, role, username, platform_role, must_change_password, org_id`, dest, m.d.Cfg.TermsVersion).Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.Username, &u.PlatformRole, &u.MustChangePassword, &u.OrgID)
 	} else {
 		enc, encErr := m.d.Keys.Encrypt([]byte(dest))
 		if encErr != nil {
 			return u, encErr
 		}
 		err = tx.QueryRow(ctx, `INSERT INTO users(phone_enc, phone_hash, terms_version, terms_accepted_at) VALUES ($1,$2,$3,now())
-			ON CONFLICT DO NOTHING RETURNING id, email, name, role`, enc, m.d.Keys.Index("phone", dest), m.d.Cfg.TermsVersion).Scan(&u.ID, &u.Email, &u.Name, &u.Role)
+			ON CONFLICT DO NOTHING RETURNING id, email, name, role, username, platform_role, must_change_password, org_id`, enc, m.d.Keys.Index("phone", dest), m.d.Cfg.TermsVersion).Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.Username, &u.PlatformRole, &u.MustChangePassword, &u.OrgID)
 	}
 	if errors.Is(err, pgx.ErrNoRows) { // concurrent signup won the race
 		return m.findByDest(ctx, channel, dest)
@@ -427,8 +537,8 @@ func (m *Module) refresh(c fiber.Ctx) error {
 	}
 	var u userBrief
 	var status string
-	if err := tx.QueryRow(c, `SELECT id, email, name, role, status FROM users WHERE id=$1`, uid).
-		Scan(&u.ID, &u.Email, &u.Name, &u.Role, &status); err != nil || status != "active" {
+	if err := tx.QueryRow(c, `SELECT id, email, name, role, username, platform_role, must_change_password, org_id, status FROM users WHERE id=$1`, uid).
+		Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.Username, &u.PlatformRole, &u.MustChangePassword, &u.OrgID, &status); err != nil || status != "active" {
 		return errSession
 	}
 	if _, err := tx.Exec(c, `UPDATE sessions SET revoked_at=now(), last_used_at=now() WHERE id=$1`, sid); err != nil {
@@ -473,6 +583,7 @@ func (m *Module) newSession(c fiber.Ctx, q db.Querier, u userBrief, family uuid.
 		VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, u.ID, family, secure.SHA256([]byte(rt)), ua, m.d.IPHash(c), exp).Scan(&sid); err != nil {
 		return tokenResponse{}, "", exp, err
 	}
+	u.Role = u.tokenRole()
 	access, accessExp, err := m.d.Tokens.Issue(u.ID, sid, u.Role)
 	return tokenResponse{AccessToken: access, ExpiresAt: accessExp, User: u}, rt, exp, err
 }

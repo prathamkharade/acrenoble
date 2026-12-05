@@ -29,7 +29,9 @@ update `docs/APP.md` Progress (done / next / open TODOs) and touched docs → co
 - IMPORTANT: every new column holding personal data gets `COMMENT ON COLUMN … IS 'pii=… basis=… retention=…'` in its migration, is added to `users.export` (backend/internal/users/users.go) and to `docs/compliance/DATA_CATALOG.md`.
 - Migrations are forward-only: new file `backend/migrations/NNNN_name.sql`; never edit a shipped one.
 - SQL: parameters only (`$1`), never string-concatenate user input. Lists use `listquery` (whitelisted fields).
-- Every query on user-owned rows filters by `owner_id = httpx.UserID(c)`.
+- Org data: routes mount with `perm.Load` and gate each handler with `perm.Require("<module>.<action>")` (codes from
+  `internal/platform/perm/registry.go`); every query filters `org_id = httpx.OrgID(c)` (+ `perm.ScopeSQL` for scoped
+  members); another org's ids → 404; writes append `history.Record`. (`owner_id` remains only on kit tables: notes, media.)
 - Errors: return `httpx.Err(status, "snake_code", "Human message")`; clients switch on `code`.
 - Crypto only via `internal/platform/secure`. Secrets only via env (`backend/.env.example` documents all).
 - Never log bodies, tokens, emails, phones. Side effects (email/SMS/media) go through `jobs.Enqueue`.

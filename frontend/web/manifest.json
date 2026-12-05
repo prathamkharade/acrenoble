@@ -1,11 +1,11 @@
 {
-  "name": "App",
-  "short_name": "App",
+  "name": "AcreNoble",
+  "short_name": "AcreNoble",
   "start_url": ".",
   "display": "standalone",
   "background_color": "#FFFFFF",
-  "theme_color": "#3B5BDB",
-  "description": "App",
+  "theme_color": "#1E6B3A",
+  "description": "Your whole farm, one connected record",
   "orientation": "any",
   "prefer_related_applications": false,
   "icons": [

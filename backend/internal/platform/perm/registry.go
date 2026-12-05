@@ -1,0 +1,152 @@
+// Package perm is the permission registry (RULES.md §1) and the middleware that
+// enforces it. Codes are "<module>.<action>". The registry is the only source:
+// roles store a subset of these codes, `GET /v1/org/permissions` serves it to the
+// role editor, and unknown codes are rejected on save.
+package perm
+
+import "slices"
+
+const (
+	View    = "view"
+	Create  = "create"
+	Edit    = "edit"
+	Delete  = "delete"
+	Approve = "approve"
+	Export  = "export"
+)
+
+type Module struct {
+	Key     string   `json:"key"`
+	Group   string   `json:"group"` // UI grouping: farm, work, stock, money, people, assets, records, admin
+	Actions []string `json:"actions"`
+	Money   bool     `json:"money"` // amounts in this module are hidden unless the role has see_money
+}
+
+var (
+	crud    = []string{View, Create, Edit, Delete, Export}
+	crudApp = []string{View, Create, Edit, Delete, Approve, Export}
+)
+
+// Registry lists every module. Add a module here in the milestone that adds its endpoints.
+var Registry = []Module{
+	{"structure", "farm", crud, false},
+	{"plants", "farm", crud, false},
+	{"crops", "farm", crud, false},
+	{"observations", "farm", crud, false},
+	{"activities", "work", crudApp, false},
+	{"tasks_assign", "work", []string{View, Create, Edit}, false},
+	{"harvest", "work", crud, false},
+	{"stock", "stock", crud, false},
+	{"purchases", "stock", crudApp, true},
+	{"parties", "stock", crud, false},
+	{"sales", "money", crudApp, true},
+	{"expenses", "money", crudApp, true},
+	{"payments", "money", crudApp, true},
+	{"budgets", "money", crud, true},
+	{"finance_records", "money", crud, true},
+	{"people", "people", crud, false},
+	{"attendance", "people", crud, false},
+	{"worker_money", "people", crudApp, true},
+	{"assets", "assets", crudApp, false},
+	{"water", "assets", crud, false},
+	{"energy", "assets", crud, false},
+	{"weather", "assets", crud, false},
+	{"sensors", "assets", crud, false},
+	{"tests", "records", crud, false},
+	{"documents", "records", crud, false},
+	{"knowledge", "records", crud, false},
+	{"waste", "records", crud, false},
+	{"ecology", "records", crud, false},
+	{"compliance", "records", crud, false},
+	{"risks", "records", crud, false},
+	{"reports", "records", []string{View, Export}, false},
+	{"members", "admin", []string{View, Create, Edit, Delete}, false},
+	{"roles", "admin", []string{View, Create, Edit, Delete}, false},
+	{"approvals", "admin", []string{View, Approve}, false},
+	{"settings", "admin", []string{View, Edit}, false},
+}
+
+var known = func() map[string]bool {
+	m := map[string]bool{}
+	for _, mod := range Registry {
+		for _, a := range mod.Actions {
+			m[mod.Key+"."+a] = true
+		}
+	}
+	return m
+}()
+
+// Known reports whether code is in the registry.
+func Known(code string) bool { return known[code] }
+
+// All returns every code (the owner role's effective set).
+func All() []string {
+	out := make([]string, 0, len(known))
+	for _, mod := range Registry {
+		for _, a := range mod.Actions {
+			out = append(out, mod.Key+"."+a)
+		}
+	}
+	return out
+}
+
+// Template is a role seeded into every new org (editable and deletable, except Owner).
+type Template struct {
+	Name        string
+	IsOwner     bool
+	SeeMoney    bool
+	Visibility  string
+	Permissions []string
+}
+
+// pick returns codes for the given modules restricted to the given actions (nil = all of the module's actions).
+func pick(modules []string, actions []string) []string {
+	var out []string
+	for _, mod := range Registry {
+		if !slices.Contains(modules, mod.Key) {
+			continue
+		}
+		for _, a := range mod.Actions {
+			if actions == nil || slices.Contains(actions, a) {
+				out = append(out, mod.Key+"."+a)
+			}
+		}
+	}
+	return out
+}
+
+func except(codes []string, drop ...string) []string {
+	return slices.DeleteFunc(slices.Clone(codes), func(c string) bool { return slices.Contains(drop, c) })
+}
+
+var (
+	fieldMods = []string{"structure", "plants", "crops", "observations", "activities", "harvest", "attendance", "weather", "tests", "waste", "ecology", "risks"}
+	moneyMods = []string{"purchases", "sales", "expenses", "payments", "budgets", "finance_records", "worker_money", "parties"}
+	allMods   = func() []string {
+		var k []string
+		for _, m := range Registry {
+			k = append(k, m.Key)
+		}
+		return k
+	}()
+	rw = []string{View, Create, Edit}
+)
+
+// Templates (RULES.md §1 / APP.md Roles). Owners get every code implicitly.
+func Templates() []Template {
+	return []Template{
+		{Name: "Owner", IsOwner: true, SeeMoney: true, Visibility: "all", Permissions: All()},
+		{Name: "Partner", SeeMoney: true, Visibility: "all", Permissions: All()},
+		{Name: "Manager", SeeMoney: true, Visibility: "all",
+			Permissions: except(pick(allMods, nil), "roles.create", "roles.edit", "roles.delete", "settings.edit", "members.delete")},
+		{Name: "Supervisor", Visibility: "all",
+			Permissions: append(pick(fieldMods, rw), pick([]string{"tasks_assign", "people", "stock", "assets", "water", "energy", "documents", "knowledge"}, []string{View, Create, Edit})...)},
+		{Name: "Field worker", Visibility: "assigned",
+			Permissions: append(pick([]string{"activities", "observations", "harvest", "attendance"}, []string{View, Create}), pick([]string{"structure", "plants", "crops", "knowledge", "weather"}, []string{View})...)},
+		{Name: "Accountant", SeeMoney: true, Visibility: "all",
+			Permissions: append(pick(moneyMods, nil), pick([]string{"people", "stock", "reports", "documents"}, []string{View, Export})...)},
+		{Name: "Storekeeper", Visibility: "all",
+			Permissions: append(pick([]string{"stock", "parties"}, rw), pick([]string{"purchases", "harvest", "assets"}, []string{View, Create})...)},
+		{Name: "Viewer", Visibility: "all", Permissions: pick(except(allMods, "members", "roles", "settings", "approvals"), []string{View})},
+	}
+}

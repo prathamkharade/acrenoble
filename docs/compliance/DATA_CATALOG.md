@@ -27,6 +27,12 @@ lawful basis; if you can't name both, drop the field. Keep this file in sync wit
 | OTP | otp_codes | hashed | contract | 1 d |
 | Uploaded files | media + object storage | T1 (T3 if health docs) | contract | until deleted / account |
 | Notes (example) | notes | T1 | contract | until deleted / account |
+| Username (`<orgcode>.<login>`) | users.username | T1 | contract | account + grace |
+| Org membership (org, role, title, reports_to, scope) | users.org_id, memberships | T1 | contract with the org | org lifetime + grace |
+| Admin TOTP secret | users.totp_secret_enc | T2 | contract | account |
+| Adult confirmation (who confirmed) | users.age_confirmed_by | pseudo | contract / legal obligation (DPDP: no children's data) | account |
+| Farm business name (may be a person's name) | orgs.name | T1 | contract | org lifetime + grace |
+| Change history (who changed what) | record_history.diff, by_user | T1 / pseudo | contract + legal obligation (DPDP ≥ 1 y) | 3 y |
 
 ## By stakeholder (who you hold data about)
 | Stakeholder | Typical data | Notes |

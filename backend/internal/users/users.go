@@ -51,6 +51,10 @@ type profile struct {
 	Name          string          `json:"name"`
 	Locale        string          `json:"locale"`
 	Role          string          `json:"role"`
+	Username      *string         `json:"username"`
+	PlatformRole  string          `json:"platform_role"`
+	MustChangePw  bool            `json:"must_change_password"`
+	OrgID         *uuid.UUID      `json:"org_id"`
 	CreatedAt     time.Time       `json:"created_at"`
 	Consents      map[string]bool `json:"consents"`
 }
@@ -67,9 +71,11 @@ func (m *Module) load(ctx context.Context, uid uuid.UUID) (profile, error) {
 	var p profile
 	var verifiedAt *time.Time
 	var phoneEnc []byte
-	err := m.d.DB.QueryRow(ctx, `SELECT id, email, email_verified_at, phone_enc, name, locale, role, created_at
+	err := m.d.DB.QueryRow(ctx, `SELECT id, email, email_verified_at, phone_enc, name, locale, role, username,
+		platform_role, must_change_password, org_id, created_at
 		FROM users WHERE id=$1 AND status='active'`, uid).
-		Scan(&p.ID, &p.Email, &verifiedAt, &phoneEnc, &p.Name, &p.Locale, &p.Role, &p.CreatedAt)
+		Scan(&p.ID, &p.Email, &verifiedAt, &phoneEnc, &p.Name, &p.Locale, &p.Role, &p.Username, &p.PlatformRole,
+			&p.MustChangePw, &p.OrgID, &p.CreatedAt)
 	if err == pgx.ErrNoRows {
 		return p, httpx.ErrUnauthorized
 	}
@@ -170,9 +176,13 @@ func (m *Module) export(c fiber.Ctx) error {
 	var name, locale, role string
 	var created time.Time
 	var verified, terms *time.Time
-	var termsV *string
-	if err := m.d.DB.QueryRow(c, `SELECT email, phone_enc, name, locale, role, created_at, email_verified_at, terms_version, terms_accepted_at
-		FROM users WHERE id=$1`, uid).Scan(&email, &phoneEnc, &name, &locale, &role, &created, &verified, &termsV, &terms); err != nil {
+	var termsV, username *string
+	var platformRole string
+	var orgID, ageConfirmedBy *uuid.UUID
+	if err := m.d.DB.QueryRow(c, `SELECT email, phone_enc, name, locale, role, created_at, email_verified_at, terms_version, terms_accepted_at,
+		username, platform_role, org_id, age_confirmed_by
+		FROM users WHERE id=$1`, uid).Scan(&email, &phoneEnc, &name, &locale, &role, &created, &verified, &termsV, &terms,
+		&username, &platformRole, &orgID, &ageConfirmedBy); err != nil {
 		return err
 	}
 	if phoneEnc != nil {
@@ -183,14 +193,18 @@ func (m *Module) export(c fiber.Ctx) error {
 	}
 	user["id"], user["email"], user["phone"], user["name"], user["locale"], user["role"] = uid, email, phone, name, locale, role
 	user["created_at"], user["email_verified_at"], user["terms_version"], user["terms_accepted_at"] = created, verified, termsV, terms
+	user["username"], user["platform_role"], user["org_id"], user["age_confirmed_by"] = username, platformRole, orgID, ageConfirmedBy
 	out["user"] = user
 
 	sections := map[string]string{
 		"consents":        `SELECT purpose, granted, policy_version, source, created_at FROM consents WHERE user_id=$1 ORDER BY created_at`,
 		"sessions":        `SELECT created_at, last_used_at, expires_at, revoked_at, user_agent FROM sessions WHERE user_id=$1 ORDER BY created_at`,
 		"security_events": `SELECT action, meta, created_at FROM audit_log WHERE user_id=$1 ORDER BY created_at`,
-		"media":           `SELECT id, kind, original_name, content_type, size_bytes, created_at FROM media WHERE owner_id=$1 ORDER BY created_at`,
-		"notes":           `SELECT id, title, body, tags, archived, created_at, updated_at FROM notes WHERE owner_id=$1 ORDER BY created_at`,
+		"media":           `SELECT id::text AS id, kind, original_name, content_type, size_bytes, created_at FROM media WHERE owner_id=$1 ORDER BY created_at`,
+		"membership": `SELECT o.code AS org_code, o.name AS org_name, r.name AS role, m.title, m.reports_to::text AS reports_to, m.scope, m.active, m.created_at
+			FROM memberships m JOIN orgs o ON o.id=m.org_id JOIN roles r ON r.id=m.role_id WHERE m.user_id=$1`,
+		"record_history": `SELECT entity, entity_id::text AS entity_id, op, diff, at, source FROM record_history WHERE by_user=$1 ORDER BY at`,
+		"notes":          `SELECT id::text AS id, title, body, tags, archived, created_at, updated_at FROM notes WHERE owner_id=$1 ORDER BY created_at`,
 	}
 	for key, q := range sections {
 		rows, err := m.d.DB.Query(c, q, uid)

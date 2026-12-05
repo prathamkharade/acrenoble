@@ -1,5 +1,5 @@
 name: app
-description: Cross-platform client (web, Android, iOS) built from the starter kit.
+description: AcreNoble farm management client (web, Android, iOS).
 publish_to: none
 version: 1.0.0+1
 
@@ -51,8 +51,21 @@ flutter:
   generate: true                  # l10n (see l10n.yaml)
   assets:
     - env/
-  # Bundle your brand font here (never load fonts from Google at runtime — GDPR):
-  # fonts:
-  #   - family: Inter
-  #     fonts:
-  #       - asset: assets/fonts/Inter-Variable.ttf
+    - assets/fonts/OFL-NotoSans.txt
+    - assets/fonts/OFL-NotoSansDevanagari.txt
+  # Bundled, never loaded from Google at runtime (privacy + offline). OFL-1.1, see assets/fonts/OFL-*.txt.
+  fonts:
+    - family: NotoSans
+      fonts:
+        - asset: assets/fonts/NotoSans-Regular.ttf
+        - asset: assets/fonts/NotoSans-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/NotoSans-Bold.ttf
+          weight: 700
+    - family: NotoSansDevanagari
+      fonts:
+        - asset: assets/fonts/NotoSansDevanagari-Regular.ttf
+        - asset: assets/fonts/NotoSansDevanagari-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/NotoSansDevanagari-Bold.ttf
+          weight: 700

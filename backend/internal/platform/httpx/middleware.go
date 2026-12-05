@@ -19,6 +19,7 @@ const (
 	keyUserID ctxKey = iota
 	keyRole
 	keySessionID
+	keyOrgID
 )
 
 // RequestLogger logs one line per request. It never logs bodies, query
@@ -88,6 +89,10 @@ func RequireRole(roles ...string) fiber.Handler {
 func UserID(c fiber.Ctx) uuid.UUID    { v, _ := c.Locals(keyUserID).(uuid.UUID); return v }
 func SessionID(c fiber.Ctx) uuid.UUID { v, _ := c.Locals(keySessionID).(uuid.UUID); return v }
 func Role(c fiber.Ctx) string         { v, _ := c.Locals(keyRole).(string); return v }
+
+// OrgID is the caller's tenant, set by perm.Load. Every query on org-owned rows filters by it.
+func OrgID(c fiber.Ctx) uuid.UUID        { v, _ := c.Locals(keyOrgID).(uuid.UUID); return v }
+func SetOrgID(c fiber.Ctx, id uuid.UUID) { c.Locals(keyOrgID, id) }
 
 // Idempotency makes unsafe requests carrying an `Idempotency-Key` header safe
 // to retry (the offline outbox in the Flutter app relies on this). The first

@@ -1,0 +1,16 @@
+# Single source of the product's name and colours (docs/app/RULES.md §14).
+# After editing, run `task brand` and commit the rewritten files. Code never hard-codes the name.
+name: AcreNoble
+short_name: AcreNoble
+tagline: Your whole farm, one connected record
+package_id: com.acrenoble.app   # cannot change after the first store release
+colors:
+  primary: "#1E6B3A"     # leaf green — buttons, FAB, selected nav (white text 6.5:1)
+  secondary: "#E07B00"   # harvest saffron — accents, highlights (dark text only)
+  tertiary: "#6D4C2F"    # soil brown — land elements, map blocks
+  surface: "#FBF8F2"     # warm paper background
+  on_surface: "#1C1B17"  # body text
+  ok: "#2E7D32"
+  warn: "#965A00"
+  danger: "#B3261E"
+  info: "#1565C0"

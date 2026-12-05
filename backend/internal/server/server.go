@@ -18,10 +18,13 @@ import (
 	"app/internal/auth"
 	"app/internal/media"
 	"app/internal/notes"
+	"app/internal/orgs"
 	"app/internal/platform/httpx"
 	"app/internal/platform/jobs"
 	"app/internal/platform/kit"
 	"app/internal/platform/notify"
+	"app/internal/platform/perm"
+	"app/internal/refdata"
 	"app/internal/users"
 )
 
@@ -99,7 +102,17 @@ func New(d *kit.Deps) *fiber.App {
 	users.Register(v1.Group("/me", requireAuth, idem), d)
 	notes.Register(v1.Group("/notes", requireAuth, idem), d)
 	media.Register(v1.Group("/media", requireAuth, idem), d)
-	// ↑ register new modules here: x.Register(v1.Group("/x", requireAuth, idem), d)
+	refdata.Register(v1.Group("/ref", requireAuth), d)
+
+	// Platform admin panel: TOTP was verified at login for every platform role.
+	admin := v1.Group("/admin", requireAuth, httpx.RequireRole("super_admin", "support"), idem)
+	orgs.RegisterAdmin(admin, d)
+
+	// Org routes: perm.Load resolves membership + role and sets httpx.OrgID.
+	member := perm.Load(d.DB)
+	orgs.Register(v1.Group("/org", requireAuth, member, idem), d)
+	// ↑ register new org modules here: x.Register(v1.Group("/x", requireAuth, member, idem), d)
+	//   and gate each route with perm.Require("<module>.<action>").
 
 	app.Use(func(fiber.Ctx) error { return httpx.ErrNotFound })
 	return app

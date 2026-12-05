@@ -5,9 +5,12 @@
 //	app migrate      apply database migrations and exit
 //	app secrets      print fresh secrets for .env
 //	app purge-user <uuid>   immediately erase a user (support / DSAR tooling)
+//	app create-admin <username> <super_admin|support|catalog_editor>
+//	                 create a platform admin; password is read from stdin, TOTP secret is printed once
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -15,6 +18,8 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"regexp"
+	"strings"
 	"syscall"
 	"time"
 
@@ -22,6 +27,7 @@ import (
 	"github.com/google/uuid"
 
 	"app/internal/config"
+	"app/internal/platform/audit"
 	"app/internal/platform/db"
 	"app/internal/platform/kit"
 	"app/internal/platform/notify"
@@ -91,6 +97,11 @@ func run(cmd string) error {
 	}
 
 	switch cmd {
+	case "create-admin":
+		if len(os.Args) < 4 {
+			return fmt.Errorf("usage: app create-admin <username> <super_admin|support|catalog_editor>  (password on stdin)")
+		}
+		return createAdmin(ctx, d, os.Args[2], os.Args[3])
 	case "purge-user":
 		if len(os.Args) < 3 {
 			return fmt.Errorf("usage: app purge-user <uuid>")
@@ -168,4 +179,45 @@ func printSecrets() {
 		return base64.StdEncoding.EncodeToString(k)
 	}
 	fmt.Printf("JWT_SECRET=%s\nDATA_ENC_KEY=%s\nDATA_INDEX_KEY=%s\n", b(48), b(32), b(32))
+}
+
+// createAdmin is the only way to create a platform admin (no default accounts, RULES.md §15).
+// The password is read from stdin so it never lands in shell history or process lists.
+func createAdmin(ctx context.Context, d *kit.Deps, username, role string) error {
+	username = strings.ToLower(strings.TrimSpace(username))
+	if !regexp.MustCompile(`^[a-z][a-z0-9]{2,19}$`).MatchString(username) {
+		return fmt.Errorf("username: 3-20 lowercase letters/digits, starting with a letter (no dot: dots are for farm members)")
+	}
+	switch role {
+	case "super_admin", "support", "catalog_editor":
+	default:
+		return fmt.Errorf("role must be super_admin, support or catalog_editor")
+	}
+	fmt.Fprint(os.Stderr, "Password (min 12 characters), then Enter: ")
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && line == "" {
+		return fmt.Errorf("read password: %w", err)
+	}
+	pw := strings.TrimRight(line, "\r\n")
+	if len(pw) < 12 || len(pw) > 128 {
+		return fmt.Errorf("password must be 12-128 characters")
+	}
+	hash, err := secure.HashPassword(pw)
+	if err != nil {
+		return err
+	}
+	secret := secure.NewTOTPSecret()
+	enc, err := d.Keys.Encrypt([]byte(secret))
+	if err != nil {
+		return err
+	}
+	var id uuid.UUID
+	if err := d.DB.QueryRow(ctx, `INSERT INTO users(username, name, password_hash, platform_role, totp_secret_enc, terms_version, terms_accepted_at)
+		VALUES ($1,$2,$3,$4,$5,$6,now()) RETURNING id`, username, username, hash, role, enc, d.Cfg.TermsVersion).Scan(&id); err != nil {
+		return fmt.Errorf("create admin: %w", err)
+	}
+	audit.Log(ctx, d.DB, d.Log, id, audit.AdminCreated, nil, map[string]any{"platform_role": role})
+	fmt.Fprintf(os.Stderr, "\nCreated %s (%s).\nAdd this to an authenticator app now; it is not shown again:\n", username, role)
+	fmt.Println(secure.TOTPURI(d.Cfg.AppName, username, secret))
+	return nil
 }

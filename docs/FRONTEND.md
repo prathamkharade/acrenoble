@@ -9,7 +9,11 @@ flutter_secure_storage, connectivity_plus, file_picker.
 Physical phone: `flutter run --dart-define=API_BASE_URL=http://<your-PC-LAN-IP>:8080`.
 
 ## Customise the look (UI/UX)
-- Brand colour, font, component shapes: `lib/app/theme/app_theme.dart` (one file, Material 3, light+dark).
+- Name + colours: edit `brand.yaml` (repo root), run `task brand` → env files, web, Android, iOS and
+  `lib/app/theme/brand_colors.g.dart`. Never type the app name or a brand colour in code.
+- Font, component shapes, status colours (`StatusColors.of(context)`), key numbers (`AppTheme.keyNumber`):
+  `lib/app/theme/app_theme.dart`. Noto Sans + Noto Sans Devanagari are bundled (OFL, registered in
+  `bootstrap.dart`). `test/theme_test.dart` checks contrast (AA min, AAA body text) — keep it green.
 - Spacing/radius/breakpoints: `Tokens` in the same file. Never hard-code colours/sizes in widgets.
 - Navigation tabs: `destinations` in `lib/app/router.dart`. `AppShell` turns them into a bottom bar (phone),
   rail (tablet) or extended rail (desktop) automatically.
@@ -17,8 +21,11 @@ Physical phone: `flutter run --dart-define=API_BASE_URL=http://<your-PC-LAN-IP>:
 - Shared UX building blocks: `PagedListView`, `SearchFilterBar`, `EmptyState`, `ErrorState`, `ContentWidth`,
   `showError` (`lib/shared/widgets/`).
 UX defaults baked in: one-field sign-in with code autofill, auto-submit on 6 digits, password optional,
-48dp touch targets, readable max width, pull-to-refresh, infinite scroll, offline banner, dark mode,
-system text scaling respected, i18n (en/de examples).
+48dp touch targets (56dp primary actions), 16sp minimum body text, light theme by default (sunlight),
+readable max width, pull-to-refresh, infinite scroll, offline banner, dark mode, system text scaling
+respected, i18n (en + hi).
+Sign-in is username + password (no self sign-up); the router forces `/change-password` while
+`user.mustChangePassword`; platform admins are asked for a TOTP code when the API answers `totp_required`.
 
 ## Add a feature
 `/add-entity` skill, or copy `lib/features/notes`: repository (dio + cache + outbox) → controller
@@ -66,7 +73,7 @@ layout, no info by colour alone, text scales to 200%, `prefers-reduced-motion` r
 Test: Android TalkBack, iOS VoiceOver, keyboard-only on web, `flutter test` with `meetsGuideline`.
 
 ## i18n
-Add strings to `lib/l10n/app_en.arb` (+ other languages), use `AppLocalizations.of(context).key`.
+Add strings to `lib/l10n/app_en.arb` and `app_hi.arb` (every key in both), use `AppLocalizations.of(context).key`.
 Generated code lands in `lib/l10n/gen` on `flutter pub get`/build.
 
 ## Security notes

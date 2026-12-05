@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,6 +16,13 @@ Future<void> bootstrap(Widget Function() app) async {
   usePathUrlStrategy(); // /notes instead of /#/notes (server rewrites to index.html)
 
   await Future.wait([Env.load(), LocalCache.init()]);
+
+  // Bundled Noto fonts are OFL-1.1: show their licences in Settings → About → Licences (RULES.md §15).
+  LicenseRegistry.addLicense(() async* {
+    for (final (pkg, file) in [('Noto Sans', 'OFL-NotoSans.txt'), ('Noto Sans Devanagari', 'OFL-NotoSansDevanagari.txt')]) {
+      yield LicenseEntryWithLineBreaks([pkg], await rootBundle.loadString('assets/fonts/$file'));
+    }
+  });
 
   FlutterError.onError = (details) {
     FlutterError.presentError(details);

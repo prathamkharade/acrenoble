@@ -15,7 +15,7 @@ class HomePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authControllerProvider);
-    final name = auth is AuthSignedIn ? (auth.user.name.isNotEmpty ? auth.user.name : auth.user.email ?? '') : '';
+    final name = auth is AuthSignedIn ? auth.user.displayName : '';
     final t = Theme.of(context).textTheme;
     return Scaffold(
       appBar: AppBar(title: Text(Env.appName)),

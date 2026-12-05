@@ -140,5 +140,21 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
 
 ## Progress
 - Phase 1–2 done; spec approved 2026-12-05 with edits (AcreNoble, OpenWeatherMap with village→district,
-  all sensor kinds, optional modules, India hosting). Next: **M0**. Update `docs/COST.md`/`DEPLOYMENT.md`
-  for India hosting in M11.
+  all sensor kinds, optional modules, India hosting). Update `docs/COST.md`/`DEPLOYMENT.md` for India hosting in M11.
+- **M0 done (2026-12-05)**: `brand.yaml` + `task brand` (backend/cmd/brand); theme per RULES §14 with bundled Noto
+  Sans/Devanagari + contrast test; migration 0002 (countries/regions[IN states]/units/lookups seed, orgs, username
+  login, roles, memberships, platform roles + TOTP, record_history partitioned); `perm` registry + Load/Require/
+  ScopeSQL; `history.Record`; `/v1/admin/orgs` (enrol, owners, reset), `/v1/org/{access,permissions,roles,members}`,
+  `/v1/ref/*`; forced password change; `app create-admin`; Flutter username sign-in, TOTP prompt, change-password
+  page, en+hi; licence gate in CI + `task licenses`. e2e `TestTenancyFlow` passes on Postgres 18.
+- Next: **M1** (admin panel UI + plans/limits, lookup CRUD/merge, catalogue, country formatting).
+- Open TODOs: (1) M0 check deviation: no money endpoints exist yet, so "404 on money" is proven with
+  `members.view` off + `see_money=false` in `/v1/org/access`; add a money-module 404 case in M5.
+  (2) Districts not seeded (states only): import IN districts with centroids in M1/M7.
+  (3) `approval_rules`/`approvals` tables deferred to M4 (approval engine).
+  (4) Kit self-signup endpoints (`/auth/register`, OTP signup) still exist; users without an org get 403
+  `no_org` on org routes but can still use notes/media. Disable or gate them before M11.
+  (5) Members/roles UI in Flutter not built yet (API only): do it with the M1 admin UI.
+  (6) `flutter test` not run locally (Windows host lacks the VS C++ toolchain for hive_ce's native hook); CI runs it.
+  (7) record_history uses a DEFAULT partition; add a monthly-partition job before data grows (M8).
+  (8) Pub licence check (very_good_cli) added to CI and `task licenses` but not yet run.
