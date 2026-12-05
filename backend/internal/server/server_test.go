@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/stretchr/testify/require"
@@ -64,7 +65,8 @@ func call(t *testing.T, app *fiber.App, method, path, bearer string, body any) (
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
-	resp, err := app.Test(req)
+	// Generous timeout: the M2 test generates and packs a 50k-plant grid in one call.
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 30 * time.Second, FailOnTimeout: true})
 	require.NoError(t, err)
 	defer resp.Body.Close()
 	out := map[string]any{}

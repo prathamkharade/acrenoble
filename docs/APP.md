@@ -154,7 +154,19 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   countries, regions, units); plans admin + member limit (`plan_limit_reached`); `GET /v1/org` `format` + `PATCH
   /v1/org/settings` overrides; new perm module `catalog`. Flutter: `/admin` panel (farms, catalogue queue,
   lookups, plans), `OrgFormat` formatter. e2e `TestAdminCatalogFlow` + `TestTenancyFlow` pass on Postgres 18.
-- Next: **M2** (farm structure, map editor, plot grid, plants, sync pack).
+- **M2 done (2026-12-06)**: migration 0004 (farms/blocks/fields/plots/features/plants + lookups ownership, slope,
+  drainage, conservation_practice, blocked_reason, more feature types; `refs.Declare` for all lookup/catalogue columns);
+  `internal/structure`: table-driven CRUD for the five structure tables (scope-filtered, history, soft-delete cascade),
+  map layout document `GET/PUT /v1/farms/:id/layout` (layout_version → 409 server wins), plot grid generator (one
+  set-based INSERT), packed plants with ETag, bulk mark (vacant/blocked/dead/sick/alive/removed/replant/set_variety/
+  set_planted; replant chain via prev_plant_id), plant registry search + PATCH, `GET /v1/sync` with tombstones; plan
+  limits for area and plants enforced. Flutter: Farm tab (farm cards, create farm), schematic map with treemap
+  auto-layout, drill-down + breadcrumb, Edit layout (move shape / drag vertices, grid snap, undo/redo, add
+  block/field/plot/feature), plot seat-map grid (CustomPainter with viewport culling, heat-map LOD < 4 px, labels
+  ≥ 12 px, shapes besides colour, colour-by status/health/variety/flag + legend, tap / drag-rectangle / row / column /
+  filter select, bulk actions through the Outbox). en+hi strings. e2e `TestStructureFlow` passes on Postgres 18
+  (50k-plant grid: generate ≈ 4 s, packed read ≈ 0.35 s); Flutter 22/22.
+- Next: **M3** (crop batches, activities/tasks, observations, offline outbox; drop `notes`).
 - Open TODOs: (1) M0 check deviation: no money endpoints exist yet, so "404 on money" is proven with
   `members.view` off + `see_money=false` in `/v1/org/access`; add a money-module 404 case in M5.
   (2) Districts not seeded (states only): admins can now add them (`POST /v1/admin/regions`); bulk-import IN
@@ -179,3 +191,12 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   owners always have them.
   (12) Admin UI: no screens yet for countries/units/regions or plan creation (API only); catalogue item edit is
   limited to registration status.
+  (13) M2 check deviation: the "≥ 50 fps on a mid-range device profile" check is a unit benchmark of the grid
+  painter's CPU work per pan frame (50k plants, 3 zoom levels, ~1.2 ms/frame on the dev PC vs a 20 ms budget,
+  test/farm_test.dart); no on-device profile run yet — do one with `flutter run --profile` on a mid-range Android
+  before M11.
+  (14) Area entry in Flutter is acres only (converted to m²); use the org's area unit + units.to_base (OrgFormat)
+  when the Settings unit picker lands. Map shapes: move + vertex drag only (no add/remove vertex, no free polygon
+  drawing yet). Plant page (timeline, yield by season, YoY) is M6/M8; plant detail API exists (`GET /v1/plants/:id`).
+  (15) Bulk "select by variety" filter and colour-by yield / last activity wait for M3/M6 data.
+  (16) Members/roles Flutter UI still not built (TODO 5 carried over).

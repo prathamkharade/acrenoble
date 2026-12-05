@@ -27,6 +27,7 @@ import (
 	"app/internal/platform/perm"
 	"app/internal/platform/refs"
 	"app/internal/refdata"
+	"app/internal/structure"
 	"app/internal/users"
 )
 
@@ -118,6 +119,7 @@ func New(d *kit.Deps) *fiber.App {
 	member := perm.Load(d.DB)
 	orgs.Register(v1.Group("/org", requireAuth, member, idem), d)
 	catalog.Register(v1.Group("/catalog", requireAuth, member, idem), d)
+	structure.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	// ↑ register new org modules here: x.Register(v1.Group("/x", requireAuth, member, idem), d)
 	//   and gate each route with perm.Require("<module>.<action>").
 

@@ -8,6 +8,9 @@ import '../features/admin/presentation/admin_page.dart' deferred as admin;
 import '../features/auth/application/auth_controller.dart';
 import '../features/auth/presentation/change_password_page.dart' deferred as change_password;
 import '../features/auth/presentation/sign_in_page.dart';
+import '../features/farm/presentation/farm_map_page.dart' deferred as farm_map;
+import '../features/farm/presentation/farms_page.dart' deferred as farms;
+import '../features/farm/presentation/plot_grid_page.dart' deferred as plot_grid;
 import '../features/home/home_page.dart';
 import '../features/media/media_page.dart' deferred as media;
 import '../features/notes/presentation/note_edit_page.dart' deferred as note_edit;
@@ -18,6 +21,7 @@ import '../shared/widgets/app_shell.dart';
 /// Bottom-nav / rail destinations. Add a tab = add an entry here + a branch below.
 const destinations = [
   (icon: Icons.home_outlined, selected: Icons.home, label: 'Home'),
+  (icon: Icons.agriculture_outlined, selected: Icons.agriculture, label: 'Farm'),
   (icon: Icons.sticky_note_2_outlined, selected: Icons.sticky_note_2, label: 'Notes'),
   (icon: Icons.perm_media_outlined, selected: Icons.perm_media, label: 'Files'),
   (icon: Icons.settings_outlined, selected: Icons.settings, label: 'Settings'),
@@ -67,6 +71,23 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, _, shell) => AppShell(shell: shell),
         branches: [
           StatefulShellBranch(routes: [GoRoute(path: '/', builder: (_, _) => const HomePage())]),
+          StatefulShellBranch(routes: [
+            GoRoute(
+              path: '/farm',
+              builder: (_, _) => DeferredPage(farms.loadLibrary, () => farms.FarmsPage()),
+              routes: [
+                GoRoute(
+                  path: 'plot/:plotId',
+                  builder: (_, s) => DeferredPage(plot_grid.loadLibrary,
+                      () => plot_grid.PlotGridPage(plotId: s.pathParameters['plotId']!, title: s.uri.queryParameters['title'])),
+                ),
+                GoRoute(
+                  path: ':id',
+                  builder: (_, s) => DeferredPage(farm_map.loadLibrary, () => farm_map.FarmMapPage(farmId: s.pathParameters['id']!)),
+                ),
+              ],
+            ),
+          ]),
           StatefulShellBranch(routes: [
             GoRoute(
               path: '/notes',

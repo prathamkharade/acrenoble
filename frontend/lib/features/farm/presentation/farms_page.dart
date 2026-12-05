@@ -1,0 +1,113 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../core/network/api_exception.dart';
+import '../../../l10n/gen/app_localizations.dart';
+import '../../../shared/widgets/paged_list_view.dart';
+import '../application/farm_controllers.dart';
+import '../data/farm_repository.dart';
+
+/// Farm tab: all-farms cards → schematic map (APP.md Screens).
+class FarmsPage extends ConsumerStatefulWidget {
+  const FarmsPage({super.key});
+  @override
+  ConsumerState<FarmsPage> createState() => _FarmsPageState();
+}
+
+class _FarmsPageState extends ConsumerState<FarmsPage> {
+  @override
+  void initState() {
+    super.initState();
+    // Keep the offline copy of the structure fresh; failures (offline) are fine.
+    unawaited(ref.read(farmRepositoryProvider).sync().then((_) {}, onError: (_) {}));
+  }
+
+  Future<void> _create() async {
+    final l = AppLocalizations.of(context);
+    final name = TextEditingController(), acres = TextEditingController(), place = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text(l.addFarm),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              key: const Key('farm-name'),
+              controller: name,
+              decoration: InputDecoration(labelText: l.name),
+              autofocus: true,
+            ),
+            TextField(
+              key: const Key('farm-area'),
+              controller: acres,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(labelText: l.areaAcres),
+            ),
+            TextField(
+              controller: place,
+              decoration: InputDecoration(labelText: l.villageOrCity, helperText: l.villageHelp, helperMaxLines: 3),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(l.cancel)),
+          FilledButton(key: const Key('farm-save'), onPressed: () => Navigator.pop(context, true), child: Text(l.save)),
+        ],
+      ),
+    );
+    if (ok != true || name.text.trim().isEmpty) return;
+    final a = double.tryParse(acres.text.trim());
+    try {
+      final f = await ref.read(farmsProvider.notifier).add({
+        'name': name.text.trim(),
+        if (a != null && a > 0) 'total_area_m2': a * 4046.8564224,
+        'area_unit': 'acre',
+        if (place.text.trim().isNotEmpty) 'place_text': place.text.trim(),
+      });
+      if (mounted) unawaited(context.push('/farm/${f.id}'));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiException.from(e).message)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final state = ref.watch(farmsProvider);
+    final ctrl = ref.read(farmsProvider.notifier);
+    return Scaffold(
+      appBar: AppBar(title: Text(l.farms)),
+      floatingActionButton: FloatingActionButton.extended(
+        key: const Key('farm-add'),
+        onPressed: _create,
+        icon: const Icon(Icons.add),
+        label: Text(l.addFarm),
+      ),
+      body: ContentWidth(
+        child: PagedListView<Node>(
+          state: state,
+          onRefresh: ctrl.refresh,
+          onLoadMore: ctrl.loadMore,
+          header: SearchFilterBar(
+            hint: l.search,
+            onSearch: (q) => ctrl.setQuery(state.query.copyWith(q: q, sort: q.isEmpty ? 'name' : 'relevance')),
+          ),
+          empty: EmptyState(icon: Icons.agriculture_outlined, title: l.noFarms, message: l.noFarmsBody),
+          itemBuilder: (context, f) => Card(
+            child: ListTile(
+              leading: const Icon(Icons.agriculture_outlined),
+              title: Text(f.name),
+              subtitle: f.areaM2 == null ? null : Text('${(f.areaM2! / 4046.8564224).toStringAsFixed(2)} ac'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/farm/${f.id}'),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

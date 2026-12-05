@@ -51,6 +51,14 @@ Every write of a tracked table appends to `record_history` (diff, user, time, so
 | plants | plot_id*, row_no*, pos_no*, code* (e.g. B1-F2-P3-R05-012, auto), kind(tree/vacant/blocked)*, blocked_reason lk:, status(alive/sick/dead/removed), variety cat:, rootstock cat:, planted_on, source (nursery batch / party), crop_batch_id, health(0–4), last_measures jsonb, prev_plant_id (replacement chain), flags[] | unique(plot,row,pos) where status≠removed; filters: status, variety, health, flag, row; q code; offline: per-plot packed arrays, mark status/observe offline |
 | features | farm_id*, block/field/plot ids, type lk:* (well, borewell, tank, pond, canal, river, building, shed, store, cold store, gate, road, fence, pole/line, solar array…), name*, shape/point in canvas units, attrs jsonb (depth, capacity, yield, kW, rights/permit…), asset_id | filters: type, farm · water sources and buildings are features |
 
+Implemented in M2 (`migrations/0004_structure.sql`, `internal/structure`): areas are stored in **m²**
+(`total_area_m2`, `cultivated_area_m2`, `area_m2`; `farms.area_unit` is display only). Children carry copies of
+`farm_id/block_id/field_id` for scope filtering and sync; on `plants` those copies have no FK (set by the server from
+the plot; per-row FK checks made a 50k grid 3× slower). `farms.layout_version` versions the map editor document;
+`plots.plants_version` is the packed-grid ETag. Parents are immutable (no moving fields between blocks in v1).
+Scope reads: a member scoped to blocks/fields also sees the farms/blocks that contain them (breadcrumb), but
+cannot edit them.
+
 ## Crops & observations
 | Table | Fields | Index / filters / offline |
 |---|---|---|

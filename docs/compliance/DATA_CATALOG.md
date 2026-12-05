@@ -32,6 +32,7 @@ lawful basis; if you can't name both, drop the field. Keep this file in sync wit
 | Admin TOTP secret | users.totp_secret_enc | T2 | contract | account |
 | Adult confirmation (who confirmed) | users.age_confirmed_by | pseudo | contract / legal obligation (DPDP: no children's data) | account |
 | Farm business name (may be a person's name) | orgs.name | T1 | contract | org lifetime + grace |
+| Farm place (village/city typed by the owner, optional; weather only, no GPS/address) | farms.place_text | T1 | consent by entry (field is optional, deletable) | org lifetime + grace; cleared when emptied |
 | Change history (who changed what) | record_history.diff, by_user | T1 / pseudo | contract + legal obligation (DPDP ≥ 1 y) | 3 y |
 
 ## By stakeholder (who you hold data about)
