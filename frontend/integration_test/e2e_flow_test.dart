@@ -218,7 +218,8 @@ Future<void> _tapSignIn(WidgetTester t, {bool refreshTotp = false}) async {
 }
 
 Future<void> signOutFromSettings(WidgetTester t) async {
-  await pumpUntil(t, find.text('Sign out'));
+  await pumpUntil(t, find.byType(ListView));
+  await t.scrollUntilVisible(find.text('Sign out'), 200, scrollable: find.byType(Scrollable).last);
   await t.tap(find.text('Sign out').first);
   await pumpUntil(t, find.widgetWithText(TextField, 'Username'));
 }
@@ -262,7 +263,7 @@ Future<(String, String)> enrolViaUi(WidgetTester t, String code) async {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('M0–M3: enrol, password change, permissions, catalogue, lookups, farm, record task, Today', (t) async {
+  testWidgets('M0–M4: enrol, password change, permissions, catalogue, lookups, farm, record task, Today', (t) async {
     try {
       await _flow(t);
     } on _Stop {
@@ -503,6 +504,132 @@ Future<void> _flow(WidgetTester t) async {
     await t.tap(find.text('Work').last);
     await pumpUntil(t, find.text('Water P1 $run'));
     expect(find.text('Late spray $run'), findsNothing, reason: 'done tasks leave the open list');
+
+    // ===== M4: stock, purchases with approval, inputs at FIFO, PHI
+    step('stock UI: add item');
+    await t.tap(find.text('Settings').last);
+    await pumpUntil(t, find.byKey(const Key('more-stock')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('more-stock')));
+    await pumpUntil(t, find.byKey(const Key('stock-add-item')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('stock-add-item')));
+    await pumpUntil(t, find.byKey(const Key('item-name')));
+    await settle(t);
+    await typeInto(t, find.byKey(const Key('item-name')), 'Spraymax $run');
+    await t.tap(find.byKey(const Key('item-category')));
+    await pumpUntil(t, find.text('Pesticide'));
+    await t.tap(find.text('Pesticide').last);
+    await settle(t);
+    await t.tap(find.text('kg').last); // unit picker
+    await pumpUntil(t, find.text('l'));
+    await t.tap(find.text('l').last);
+    await settle(t);
+    await t.tap(find.byKey(const Key('item-save')));
+    await pumpUntil(t, find.text('Spraymax $run'));
+    expect(find.text('0 l in stock'), findsOneWidget);
+    final (_, items) = await a.call('GET', '/v1/items?q=${Uri.encodeQueryComponent('Spraymax $run')}');
+    final itemId = ((items['items'] as List).single as Map)['id'] as String;
+
+    step('API approvals on + storekeeper purchase');
+    // [API] approvals on, purchase rule ≥ 10 000; a storekeeper (reports to the owner) buys 100 l @ 150 → pending
+    final (_, org) = await a.call('GET', '/v1/org');
+    (st, _) = await a.call('PATCH', '/v1/org/settings', {'approval_enabled': true, 'version': org['version']});
+    expect(st, 200);
+    (st, _) = await a.call('POST', '/v1/approval-rules', {'kind': 'purchase', 'min_amount': 10000});
+    expect(st, 201);
+    final (_, roles) = await a.call('GET', '/v1/org/roles');
+    final skRole = (roles['items'] as List).cast<Map<String, dynamic>>().firstWhere((r) => r['name'] == 'Storekeeper');
+    final (st6, sk) = await a.call('POST', '/v1/org/members', {
+      'name': 'Sanjay',
+      'login': 'sanjay',
+      'role_id': skRole['id'],
+      'age_confirmed': true,
+    });
+    expect(st6, 201, reason: '$sk');
+    final skTemp = await Api.login('$codeA.sanjay', sk['temporary_password'] as String);
+    (st, _) = await skTemp.call('POST', '/v1/auth/password/change', {
+      'current_password': sk['temporary_password'],
+      'new_password': _newPassword,
+    });
+    expect(st, 204);
+    final keeper = await Api.login('$codeA.sanjay', _newPassword);
+    final (st7, purchase) = await keeper.call('POST', '/v1/purchases', {
+      'submit': true,
+      'lines': [
+        {'item_id': itemId, 'qty': 100, 'price': 150},
+      ],
+    });
+    expect(st7, 201, reason: '$purchase');
+    expect(purchase['status'], 'pending');
+    (st, _) = await keeper.call('POST', '/v1/purchases/${purchase['id']}/receive', {});
+    expect(st, 409, reason: 'cannot receive before approval');
+
+    step('approvals UI: owner approves');
+    await t.tap(find.byTooltip('Back'));
+    await pumpUntil(t, find.byKey(const Key('more-approvals')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('more-approvals')));
+    await pumpUntil(t, find.textContaining('Requested by Sanjay'));
+    await t.tap(find.byKey(Key('approve-${purchase['approval_id']}')));
+    await pumpUntil(t, find.text('Nothing waiting for you'));
+    final (_, approved) = await a.call('GET', '/v1/purchases/${purchase['id']}');
+    expect(approved['status'], 'approved');
+
+    step('stock UI: receive purchase');
+    await t.tap(find.byTooltip('Back'));
+    await pumpUntil(t, find.byKey(const Key('more-stock')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('more-stock')));
+    await pumpUntil(t, find.text('Purchases'));
+    await settle(t);
+    await t.tap(find.text('Purchases'));
+    await pumpUntil(t, find.byKey(Key('receive-${purchase['id']}')));
+    await settle(t);
+    await t.tap(find.byKey(Key('receive-${purchase['id']}')));
+    await pumpUntil(t, find.textContaining('Received'));
+    await t.tap(find.text('Items'));
+    await pumpUntil(t, find.text('100 l in stock'));
+
+    step('API spray with input + PHI blocks harvest');
+    // [API] spray form has no chem fields yet: spray with label PHI 7 d uses 10 l at FIFO, harvest inside PHI → 422
+    final (_, cat) = await a.call('POST', '/v1/catalog', {
+      'kind': 'pesticide',
+      'name': 'E2E-phi $run',
+      'attrs': {'phi_days': 7, 'rei_hours': 24},
+    });
+    final (st8, spray) = await a.call('POST', '/v1/activities', {
+      'field_id': field['id'],
+      'type': typeId('spray'),
+      'title': 'PHI spray $run',
+      'chem': {'product_id': cat['id']},
+    });
+    expect(st8, 201, reason: '$spray');
+    (st, _) = await a.call('POST', '/v1/activity-inputs/${spray['id']}', {'item_id': itemId, 'qty': 10});
+    expect(st, 201);
+    final (st9, sprayDone) = await a.call('PATCH', '/v1/activities/${spray['id']}', {
+      'status': 'done',
+      'version': spray['version'],
+      'chem': {'product_id': cat['id'], 'ppe_confirmed': true},
+    });
+    expect(st9, 200, reason: '$sprayDone');
+    final (_, inputs) = await a.call('GET', '/v1/activity-inputs/${spray['id']}');
+    expect(((inputs['items'] as List).single as Map)['cost'], 1500, reason: '10 l × 150 FIFO');
+    final (st10, harvest) = await a.call('POST', '/v1/activities', {
+      'plot_id': plot['id'],
+      'type': typeId('harvest'),
+      'due_at': DateTime.now().toUtc().add(const Duration(days: 2)).toIso8601String(),
+    });
+    expect(st10, 422, reason: '$harvest');
+    expect((harvest['error'] as Map)['code'], 'phi_active');
+    expect((harvest['error'] as Map)['message'], contains('E2E-phi $run'));
+
+    step('stock UI shows the issue');
+    await t.tap(find.byTooltip('Back'));
+    await pumpUntil(t, find.byKey(const Key('more-stock')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('more-stock')));
+    await pumpUntil(t, find.text('90 l in stock'));
     step('ALL DONE');
   }
 }

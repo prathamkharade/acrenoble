@@ -21,6 +21,6 @@ class StockListController extends PagedNotifier<StockRow> {
       .list(path, query, cursor, extra: path == '/v1/approvals' ? const {'mine': 'true'} : const {});
 }
 
-final stockListProvider = NotifierProvider.family<StockListController, PagedState<StockRow>, String>(
+final stockListProvider = NotifierProvider.autoDispose.family<StockListController, PagedState<StockRow>, String>(
   StockListController.new,
 );

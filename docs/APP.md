@@ -201,7 +201,10 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   form in "+ Record" has no chem fields (product/dose/PPE) yet, so PHI/REI is API-only for now; quantities are in the item's
   unit (no unit conversion); `transfer` between stores not built; deleting a done activity does not return its issued
   inputs; item `expiring`/low-stock alerts arrive with M8 alerts; asset_purchase only marks the purchase (assets in M7).
-  Android UI e2e not extended for M4 yet.
+  (22) Done 2026-12-06: Android UI e2e covers M4 and passes (M0–M4, ~2.3 min): add item (UI), storekeeper purchase over the
+  threshold [API] → owner approves in the Approvals inbox (UI) → receive in Stock (UI) → balance 100 → spray with input at FIFO
+  + harvest inside PHI refused [API] → Stock shows 90. It found and we fixed: platform admins saw Stock/Approvals menu items
+  (pushed Sign out off-screen), Stock lists stale after reopening (provider now auto-dispose).
   (4) Kit self-signup endpoints (`/auth/register`, OTP signup) still exist; users without an org get 403
   `no_org` on org routes but can still use notes/media. Disable or gate them before M11.
   (5) Members/roles UI in Flutter still not built (API only); do it early in M2 or as its own step.
