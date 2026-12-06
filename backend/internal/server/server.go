@@ -31,6 +31,7 @@ import (
 	"app/internal/platform/refs"
 	"app/internal/records"
 	"app/internal/refdata"
+	"app/internal/sensors"
 	"app/internal/stock"
 	"app/internal/structure"
 	"app/internal/users"
@@ -70,6 +71,8 @@ func New(d *kit.Deps) *fiber.App {
 		}),
 		limiter.New(limiter.Config{ // global per-IP ceiling; per-route limits are stricter
 			Max: 300, Expiration: time.Minute,
+			// sensor ingest has its own per-IP and per-org limits (a network server posts every device from one IP)
+			Next:         func(c fiber.Ctx) bool { return strings.HasPrefix(c.Path(), "/v1/ingest") },
 			LimitReached: func(fiber.Ctx) error { return httpx.ErrRateLimited },
 		}),
 	)
@@ -112,6 +115,8 @@ func New(d *kit.Deps) *fiber.App {
 	users.Register(v1.Group("/me", requireAuth, idem), d)
 	media.Register(v1.Group("/media", requireAuth, idem), d)
 	refdata.Register(v1.Group("/ref", requireAuth), d)
+	// Sensor ingest: device tokens / org ingest keys, no user session (internal/sensors/ingest.go).
+	sensors.RegisterIngest(v1.Group("/ingest"), d)
 
 	// Platform admin panel: TOTP was verified at login for every platform role.
 	// Each module's sub-group sets which platform roles it allows (support: farms/plans;
@@ -120,6 +125,7 @@ func New(d *kit.Deps) *fiber.App {
 	orgs.RegisterAdmin(admin, d)
 	catalog.RegisterAdmin(admin, d)
 	refdata.RegisterAdmin(admin, d)
+	sensors.RegisterAdmin(admin, d)
 
 	// Org routes: perm.Load resolves membership + role and sets httpx.OrgID.
 	member := perm.Load(d.DB)
@@ -134,6 +140,7 @@ func New(d *kit.Deps) *fiber.App {
 	weather.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	insights.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	records.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
+	sensors.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	// ↑ register new org modules here: x.Register(v1.Group("/x", requireAuth, member, idem), d)
 	//   and gate each route with perm.Require("<module>.<action>").
 
@@ -169,12 +176,20 @@ func NewWorker(d *kit.Deps, email notify.EmailSender, sms notify.SMSSender) *job
 	}
 	w.Handle(kit.JobUserPurge, users.PurgeJob(d))
 	w.Handle(refs.JobRepoint, refs.Job(d.DB))
+	w.Handle(sensors.JobAlerts, func(ctx context.Context, p json.RawMessage) error {
+		var j sensors.AlertJob
+		if err := json.Unmarshal(p, &j); err != nil {
+			return jobs.Permanent{Err: err}
+		}
+		return insights.RunSensorAlerts(ctx, d.DB, j.OrgID)
+	})
 
 	w.Every(time.Hour, "privacy.retention", users.Retention(d))
 	w.Every(15*time.Minute, "work.schedules", work.GenerateAll(d.DB))
 	w.Every(15*time.Minute, "assets.maintenance", assets.GenerateAll(d.DB))
 	w.Every(time.Hour, "weather.fetch", weather.Job(d.DB, weather.NewOWM(d.Cfg.OpenWeatherKey)))
 	w.Every(time.Hour, "insights.nightly", insights.Job(d.DB))
+	w.Every(time.Hour, "sensors.rollup", sensors.Job(d.DB))
 	w.Every(10*time.Minute, "jobs.maintenance", jobs.Maintenance(d.DB))
 	return w
 }

@@ -15,32 +15,23 @@ import (
 	"app/internal/platform/history"
 	"app/internal/platform/httpx"
 	"app/internal/platform/listquery"
+	"app/internal/platform/meterkind"
 	"app/internal/platform/perm"
 )
 
 // Meters: one table for manual and (M10) sensor meters. The permission module comes from the
 // kind: water (flow, level, soil), energy (electricity, fuel, solar, cold store), weather (rain,
-// air temperature, humidity), assets (machine hours). A machine_hours meter on an asset moves the
+// air temperature, humidity), assets (machine hours), sensors (see platform/meterkind). A machine_hours meter on an asset moves the
 // asset's hour_meter forward, which drives maintenance by hours.
 
-var meterKinds = map[string]struct {
-	module     string
-	cumulative bool
-}{
-	"electricity": {"energy", true}, "water_flow": {"water", true}, "water_level": {"water", false}, "fuel": {"energy", true},
-	"rain": {"weather", false}, "soil_moisture": {"water", false}, "soil_temp": {"water", false}, "air_temp": {"weather", false},
-	"humidity": {"weather", false}, "solar": {"energy", true}, "cold_store": {"energy", false}, "machine_hours": {"assets", true},
-	"other": {"water", false},
-}
-
-func meterModule(kind string) string { return meterKinds[kind].module }
+func meterModule(kind string) string { return meterkind.Module(kind) }
 
 // kindsFor lists the kinds whose module the caller holds action on.
 func kindsFor(c fiber.Ctx, action string) []string {
 	a := perm.FromCtx(c)
 	out := []string{}
-	for k, x := range meterKinds {
-		if a.Can(x.module + "." + action) {
+	for k, x := range meterkind.Kinds {
+		if a.Can(x.Module + "." + action) {
 			out = append(out, k)
 		}
 	}
@@ -59,6 +50,8 @@ type meterIn struct {
 	TargetType opt[string]    `json:"target_type"`
 	TargetID   opt[uuid.UUID] `json:"target_id"`
 	Notes      opt[string]    `json:"notes"`
+	AlertMin   opt[float64]   `json:"alert_min"`
+	AlertMax   opt[float64]   `json:"alert_max"`
 	Version    int            `json:"version"`
 }
 
@@ -66,13 +59,13 @@ func (m *Module) checkMeter(c fiber.Ctx, in *meterIn, creating bool) (map[string
 	f, v := map[string]string{}, map[string]any{}
 	q := m.d.DB
 	if creating {
-		k, ok := meterKinds[in.Kind.V]
+		k, ok := meterkind.Kinds[in.Kind.V]
 		if !in.Kind.Set || !ok {
 			f["kind"] = "invalid"
 		} else {
 			v["kind"] = in.Kind.V
 			if !in.Cumulative.Set {
-				v["cumulative"] = k.cumulative
+				v["cumulative"] = k.Cumulative
 			}
 		}
 	}
@@ -92,6 +85,23 @@ func (m *Module) checkMeter(c fiber.Ctx, in *meterIn, creating bool) (map[string
 		}
 	}
 	text(in.Notes, "notes", 2000, f, v)
+	// alert bounds (reading_out_of_range alert, internal/insights); null clears. Both set → min < max; with only one
+	// side sent the CHECK in the migration guards the pair (409/422 there is unlikely: the UI sends both).
+	for key, o := range map[string]opt[float64]{"alert_min": in.AlertMin, "alert_max": in.AlertMax} {
+		if !o.Set {
+			continue
+		}
+		if o.Null {
+			v[key] = nil
+		} else if math.IsNaN(o.V) || math.IsInf(o.V, 0) || math.Abs(o.V) > 1e12 {
+			f[key] = "invalid"
+		} else {
+			v[key] = o.V
+		}
+	}
+	if in.AlertMin.Set && in.AlertMax.Set && !in.AlertMin.Null && !in.AlertMax.Null && in.AlertMin.V >= in.AlertMax.V {
+		f["alert_max"] = "invalid"
+	}
 	if in.TargetType.Set || in.TargetID.Set {
 		if in.TargetType.Null || in.TargetType.V == "" {
 			v["target_type"], v["target_id"] = nil, nil
@@ -187,7 +197,7 @@ func (m *Module) createMeter(c fiber.Ctx) error {
 	if err := c.Bind().Body(&in); err != nil {
 		return bad()
 	}
-	if k, ok := meterKinds[in.Kind.V]; ok && !perm.FromCtx(c).Can(k.module+".create") {
+	if k, ok := meterkind.Kinds[in.Kind.V]; ok && !perm.FromCtx(c).Can(k.Module+".create") {
 		return perm.ErrDenied
 	} else if !ok && len(kindsFor(c, "create")) == 0 {
 		return perm.ErrDenied
@@ -224,7 +234,7 @@ func (m *Module) updateMeter(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	return send409(c, m.tx(c, 200, func(tx pgx.Tx) (json.RawMessage, error) {
+	return alertRange(send409(c, m.tx(c, 200, func(tx pgx.Tx) (json.RawMessage, error) {
 		cur, err := lock(c, tx, "meters", id)
 		if err != nil {
 			return nil, err
@@ -236,7 +246,15 @@ func (m *Module) updateMeter(c fiber.Ctx) error {
 			return nil, err
 		}
 		return get(tx, id)
-	}))
+	})))
+}
+
+// alertRange turns the meters_alert_range CHECK (one bound sent, crossing the stored other one) into a 422.
+func alertRange(err error) error {
+	if err != nil && strings.Contains(err.Error(), "meters_alert_range") {
+		return validation(map[string]string{"alert_max": "invalid"})
+	}
+	return err
 }
 
 func (m *Module) deleteMeter(c fiber.Ctx) error {
@@ -384,6 +402,10 @@ func (m *Module) listReadings(c fiber.Ctx) error {
 // rollup groups a meter's readings by day/week/month in the org's time zone. For cumulative
 // meters `delta` is the use in the bucket (last − the previous bucket's last, or the last reading
 // before `from`, or the bucket's first reading); `total` sums deltas (cumulative) or values.
+// rawDays mirrors sensors.RawDays (modules do not import each other): raw sensor readings older than this are
+// deleted after the sensors job rolled them into reading_daily.
+const rawDays = 90
+
 func (m *Module) rollup(c fiber.Ctx) error {
 	id, err := idParam(c, "id")
 	if err != nil {
@@ -411,20 +433,34 @@ func (m *Module) rollup(c fiber.Ctx) error {
 		return validation(map[string]string{"from": "invalid"})
 	}
 	var j json.RawMessage
-	err = m.d.DB.QueryRow(c, `WITH tz AS (SELECT co.timezone AS z FROM orgs o JOIN countries co ON co.code=o.country_code WHERE o.id=$2),
-		r AS (SELECT date_trunc($3, r.ts AT TIME ZONE tz.z)::date AS b, r.ts, r.value FROM readings r, tz
-			WHERE r.org_id=$2 AND r.meter_id=$1 AND r.deleted_at IS NULL
-			  AND (r.ts AT TIME ZONE tz.z)::date BETWEEN $4::date AND $5::date),
-		prev AS (SELECT r.value FROM readings r, tz WHERE r.org_id=$2 AND r.meter_id=$1 AND r.deleted_at IS NULL
-			AND (r.ts AT TIME ZONE tz.z)::date < $4::date ORDER BY r.ts DESC LIMIT 1),
-		g AS (SELECT b, min(value) AS min, max(value) AS max, round(avg(value), 4) AS avg, sum(value) AS sum, count(*) AS count,
-			(array_agg(value ORDER BY ts DESC))[1] AS last, (array_agg(value ORDER BY ts))[1] AS first FROM r GROUP BY b),
-		d AS (SELECT g.*, g.last - coalesce(lag(g.last) OVER (ORDER BY g.b), (SELECT value FROM prev), g.first) AS delta FROM g)
-		SELECT jsonb_build_object('meter_id', $1::uuid, 'bucket', $3::text, 'from', $4::text, 'to', $5::text, 'cumulative', $6::bool,
-			'items', coalesce(jsonb_agg(jsonb_build_object('bucket', to_char(b, 'YYYY-MM-DD'), 'min', min, 'max', max, 'avg', avg,
-				'sum', sum, 'count', count, 'last', last, 'delta', CASE WHEN $6 THEN delta END) ORDER BY b), '[]'::jsonb),
-			'total', CASE WHEN $6 THEN coalesce(sum(delta), 0) ELSE coalesce(sum(sum), 0) END) FROM d`,
-		id, org, bucket, from, to, cumulative).Scan(&j)
+	// Days older than the raw-retention window come from reading_daily (sensors job); newer days, and older days
+	// with no rollup row (e.g. old manual readings), from raw readings. Buckets combine day stats.
+	err = m.d.DB.QueryRow(c, `WITH tz AS (SELECT co.timezone AS z, (now() AT TIME ZONE co.timezone)::date - $7::int AS cut
+				FROM orgs o JOIN countries co ON co.code=o.country_code WHERE o.id=$2),
+			raw AS (SELECT (r.ts AT TIME ZONE tz.z)::date AS day, min(r.value) AS min, max(r.value) AS max, sum(r.value) AS sum, count(*) AS count,
+				(array_agg(r.value ORDER BY r.ts))[1] AS first, (array_agg(r.value ORDER BY r.ts DESC))[1] AS last
+				FROM readings r, tz WHERE r.org_id=$2 AND r.meter_id=$1 AND r.deleted_at IS NULL
+				  AND (r.ts AT TIME ZONE tz.z)::date BETWEEN $4::date AND $5::date GROUP BY 1),
+			days AS (SELECT d.day, d.min, d.max, d.sum, d.count, d.first, d.last FROM reading_daily d, tz
+					WHERE d.meter_id=$1 AND d.org_id=$2 AND d.day BETWEEN $4::date AND $5::date AND d.day < tz.cut
+				UNION ALL
+				SELECT raw.* FROM raw, tz WHERE raw.day >= tz.cut
+					OR NOT EXISTS (SELECT 1 FROM reading_daily d WHERE d.meter_id=$1 AND d.day=raw.day)),
+			prev AS (SELECT v FROM (
+				SELECT r.value AS v, r.ts AS at FROM readings r, tz WHERE r.org_id=$2 AND r.meter_id=$1 AND r.deleted_at IS NULL
+					AND (r.ts AT TIME ZONE tz.z)::date < $4::date
+				UNION ALL
+				SELECT d.last, (d.day + 1) AT TIME ZONE tz.z - interval '1 microsecond' FROM reading_daily d, tz
+					WHERE d.meter_id=$1 AND d.org_id=$2 AND d.day < $4::date) p ORDER BY at DESC LIMIT 1),
+			g AS (SELECT date_trunc($3, day)::date AS b, min(min) AS min, max(max) AS max, round(sum(sum) / sum(count), 4) AS avg,
+				sum(sum) AS sum, sum(count) AS count, (array_agg(last ORDER BY day DESC))[1] AS last, (array_agg(first ORDER BY day))[1] AS first
+				FROM days GROUP BY 1),
+			d AS (SELECT g.*, g.last - coalesce(lag(g.last) OVER (ORDER BY g.b), (SELECT v FROM prev), g.first) AS delta FROM g)
+			SELECT jsonb_build_object('meter_id', $1::uuid, 'bucket', $3::text, 'from', $4::text, 'to', $5::text, 'cumulative', $6::bool,
+				'items', coalesce(jsonb_agg(jsonb_build_object('bucket', to_char(b, 'YYYY-MM-DD'), 'min', min, 'max', max, 'avg', avg,
+					'sum', sum, 'count', count, 'last', last, 'delta', CASE WHEN $6 THEN delta END) ORDER BY b), '[]'::jsonb),
+				'total', CASE WHEN $6 THEN coalesce(sum(delta), 0) ELSE coalesce(sum(sum), 0) END) FROM d`,
+		id, org, bucket, from, to, cumulative, rawDays-1).Scan(&j)
 	if err != nil {
 		return err
 	}

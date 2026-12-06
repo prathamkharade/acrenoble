@@ -361,6 +361,12 @@ func (m *Module) listAlerts(c fiber.Ctx) error {
 	default:
 		return httpx.Err(422, "validation_failed", "Invalid status")
 	}
+	for _, k := range []string{"rule", "severity"} { // optional exact filters
+		if v := c.Query(k); v != "" {
+			args = append(args, v)
+			sql += ` AND t.` + k + `=$` + strconv.Itoa(len(args))
+		}
+	}
 	if a.Visibility == "assigned" && !a.IsOwner {
 		sql += ` AND (t.assignee_id IS NULL OR t.assignee_id=$` + strconv.Itoa(len(args)+1) + `)`
 		args = append(args, a.UserID)

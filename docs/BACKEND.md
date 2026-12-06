@@ -19,7 +19,15 @@ Use the `/add-entity` skill, or by hand: add a spec to `internal/work/spec.go` (
   `refs.Declare(refs.Lookup|refs.Catalog, refs.Column{Table, Column, Array})` (in the module's `init`). Admin merges
   enqueue `refs.repoint`, which rewrites every declared column. Undeclared columns keep the old (merged) id.
 - **Catalogue attrs**: per-kind schemas live in `internal/catalog/schema.go`; add a key there before using it.
-- **Plan limits**: `orgs.checkMemberLimit` (members, M1); area/plants (M2) and sensors (M10) must add their own check.
+- **Plan limits**: `orgs.checkMemberLimit` (members, M1); area/plants (M2); sensors: `sensors.checkSensorLimit` (M10,
+  locks the org row; deleted devices free a slot, disabled ones do not).
+- **Sensors** (`internal/sensors`, M10): models (`sensor_models`, admin) name a decoder from `sensors/decode` (pure:
+  `fixed` big-endian fields, `json` values only) and a metric spec; add a decoder there + a unit test for a new
+  payload format. Devices get one meter per metric; ingest (`/v1/ingest*`, token auth, outside the user-auth group and
+  the global per-IP limiter) writes `readings` with source `sensor`. Jobs: `sensors.rollup` (hourly; per org once a
+  local day: `reading_daily`, delete raw sensor rows > 90 d, monthly `readings` partitions with rows moved out of
+  DEFAULT) and `sensors.alerts` (queued by ingest → `insights.RunSensorAlerts`). Meter kinds live in
+  `platform/meterkind` and the migration CHECK (a test keeps them equal). Simulator: `go run ./cmd/simulate -token dv_…`.
 - **Admin roles**: each admin sub-group sets its roles (`/orgs`, `/plans`: super_admin+support; `/catalog`,
   `/lookups`, `/lookup-values`, `/countries`, `/regions`, `/units`: super_admin+catalog_editor).
 - **History**: every write of an org table calls `history.Record(ctx, tx, history.Entry{…})` in the same transaction.

@@ -125,6 +125,15 @@ jsonb keyed by `test_param` codes). Weather: `weather_points` (0.1° grid, platf
 `weather_geocodes` (sha256 of the place query → point, never the text), `farms.weather_query_hash`,
 `weather_daily` (api rows by point; manual rows by org+farm).
 
+Implemented in M10 (`migrations/0013_sensors.sql`, `internal/sensors`): `sensor_models` has `code`, `decoder` (Go
+name: `fixed`/`json`) and `metrics` jsonb [{key, kind (meter kind or `battery`), unit, label, cumulative?, bytes, signed,
+scale, min, max, alert_min?, alert_max?}]. `devices` carry `farm_id*`, `token_hash` (keyed HMAC), status
+active/disabled, last_seen/battery/rssi/snr; one meter per metric (`meters.device_id` + `metric_key`, unique per
+device); battery stays on the device. `meters.alert_min/alert_max` (any meter). `ingest_keys` (org webhook tokens,
+hash only). `reading_daily` (meter, local day: min/max/avg/sum/count/first/last; forever); raw `source=sensor` rows go
+after 90 days. `readings` now has monthly partitions `readings_yYYYYmMM` (UTC) made by the `sensors.rollup` job.
+Meter kinds: `internal/platform/meterkind` (= the CHECK).
+
 ## Knowledge, compliance, risk
 | Table | Fields | Notes |
 |---|---|---|

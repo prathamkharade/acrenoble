@@ -32,6 +32,15 @@ Struct validation on every body; JSON body limit 1 MiB; parameterised SQL only; 
 uploads go to storage with random keys, type sniffed from bytes, size checked after upload, non-media served
 as `attachment`, SVG treated as document; ffmpeg restricted (`-protocol_whitelist file`, demuxer whitelist).
 
+## Sensor ingest (M10)
+Devices and network servers never hold user sessions. Device tokens (`dv_` + 24 random chars) and org ingest keys
+(`ik_…`) are shown once and stored only as a keyed HMAC (`Keys.Index`, unique index → constant-time lookup); rotate,
+disable or delete revokes at once (delete overwrites the hash). A device token works only for its own device's
+meters; an ingest key only resolves devEUIs inside its own org. Limits: 6,000 requests/min per IP before any token
+lookup, 600/min per org after it (the global 300/min/IP limiter skips `/v1/ingest`, because one network server posts
+every device from one IP), ≤ 500 readings per request, 1 MiB body, timestamps now−30 d…now+1 h, values outside the
+model's physical range rejected. Bodies and tokens are never logged. No GPS/location sensors (RULES §10).
+
 ## Transport & headers
 TLS by Caddy (auto-renew), HSTS preload, HTTP/3, CSP, X-Content-Type-Options, Referrer-Policy,
 Permissions-Policy, COOP, frame-ancestors none. Cloudflare in front: hide origin IP, WAF, DDoS.

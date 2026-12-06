@@ -192,6 +192,16 @@ class _Assets extends AssetsRepository {
       AssetRow({'id': 'as1', 'name': 'Mahindra Arjun Novo 605 DI-i with front loader', 'hour_meter': 12345.5,
         'service_due': true, 'status': 'in_repair', 'version': 1}),
     ],
+    '/v1/devices' => [
+      AssetRow({'id': 'd1', 'name': '$_long soil probe', 'ext_id': '70b3d57ed0000001', 'silent': true,
+        'last_seen': '2026-12-06T06:00:00Z', 'battery': 12, 'model': {'model': 'Soil moisture + temperature + EC, 2 depths'},
+        'meters': [
+          {'metric_key': 'moisture_15', 'name': '$_long soil probe · Moisture 15 cm', 'unit': '%', 'last_value': 9.5, 'alert_min': 15},
+          {'metric_key': 'ec_15', 'name': 'Soil EC', 'unit': 'dS/m', 'last_value': 1.25, 'alert_min': 0.2, 'alert_max': 4},
+        ]}),
+      AssetRow({'id': 'd2', 'name': 'Tank', 'ext_id': 'b0000000000000aa', 'silent': false, 'last_seen': '2026-12-06T06:00:00Z',
+        'battery': 88, 'model': {'model': 'Tank level (ultrasonic)'}, 'meters': []}),
+    ],
     _ => [
       AssetRow({'id': 'm1', 'name': '$_long pump electricity meter', 'unit': 'kWh', 'last_value': 123456.7,
         'last_ts': '2026-12-06T06:00:00Z'}),
@@ -211,6 +221,12 @@ class _Assets extends AssetsRepository {
   };
   @override
   Future<List<AssetOption>> lookups(String list, String lang) async => const [AssetOption('t1', 'Tractor (4-wheel, above 40 HP)')];
+  @override
+  Future<List<AssetOption>> sensorModels() async =>
+      const [AssetOption('sm1', 'Generic · Drip line pressure + inline EC/pH with a long vendor model name')];
+  @override
+  Future<Map<String, dynamic>> createDevice(String modelId, String extId, String name) async =>
+      {'id': 'd9', 'token': 'dv_${'x' * 32}'};
 }
 
 class _Records extends RecordsRepository {
@@ -376,6 +392,8 @@ void main() {
     'Log hours dialog': () => const AssetsPage(),
     'Add reading dialog': () => const AssetsPage(),
     'Add weather dialog': () => const AssetsPage(),
+    'Sensors': () => const AssetsPage(),
+    'Add sensor dialog + token': () => const AssetsPage(),
     'Records: away': () => const RecordsPage(),
     'Records: documents': () => const RecordsPage(),
     'Records: incidents': () => const RecordsPage(),
@@ -440,6 +458,40 @@ void main() {
             expect(find.byKey(Key(k)).hitTestable(), findsOneWidget);
             final save = find.widgetWithText(FilledButton, lang == 'hi' ? 'सहेजें' : 'Save');
             expect(save.hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Sensors' || p.key == 'Add sensor dialog + token') {
+            await t.tap(find.byType(Tab).at(3));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('sensor-add')).hitTestable(), findsOneWidget);
+            if (p.key == 'Sensors') {
+              await t.tap(find.byKey(const Key('sensor-$_long soil probe')));
+              await t.pumpAndSettle();
+              expect(find.textContaining('70b3d57ed0000001'), findsOneWidget, reason: 'sheet open');
+              await t.scrollUntilVisible(
+                find.byKey(const Key('sensor-metric-moisture_15')),
+                80,
+                scrollable: find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first,
+              );
+              await t.pumpAndSettle();
+              expect(find.byKey(const Key('sensor-metric-moisture_15')).hitTestable(), findsOneWidget);
+            } else {
+              await t.tap(find.byKey(const Key('sensor-add')));
+              await t.pumpAndSettle();
+              for (final k in ['sensor-model', 'sensor-ext', 'sensor-name', 'sensor-save']) {
+                await t.ensureVisible(find.byKey(Key(k)));
+                await t.pumpAndSettle();
+                expect(find.byKey(Key(k)).hitTestable(), findsOneWidget, reason: k);
+              }
+              await t.enterText(find.byKey(const Key('sensor-ext')), '70b3d57ed0000002');
+              await t.enterText(find.byKey(const Key('sensor-name')), 'Drip line 1');
+              await t.tap(find.byKey(const Key('sensor-save')));
+              await t.pumpAndSettle();
+              for (final k in ['sensor-token', 'sensor-token-done']) {
+                await t.ensureVisible(find.byKey(Key(k)));
+                await t.pumpAndSettle();
+                expect(find.byKey(Key(k)).hitTestable(), findsOneWidget, reason: k);
+              }
+            }
           }
           if (p.key == 'Add reading dialog' || p.key == 'Add weather dialog') {
             final reading = p.key == 'Add reading dialog';

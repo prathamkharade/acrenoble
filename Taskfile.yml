@@ -68,6 +68,10 @@ tasks:
     desc: Run Flutter web on http://localhost:5000
     dir: frontend
     cmds: [flutter run -d chrome --web-port 5000]
+  sim:
+    desc: 'Simulate a sensor: SIM_DEVICE_TOKEN=dv_… task sim -- -n 10 -set moisture_15=9.5 (any model; see cmd/simulate)'
+    dir: backend
+    cmds: ['go run ./cmd/simulate {{.CLI_ARGS}}']
   mobile:
     desc: Run on a connected Android device/emulator (emulator reaches your PC at 10.0.2.2)
     dir: frontend

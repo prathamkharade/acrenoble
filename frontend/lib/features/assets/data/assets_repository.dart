@@ -86,6 +86,23 @@ class AssetsRepository {
     return res != null;
   }
 
+  /// Active sensor models (catalogue) as (id, "vendor model").
+  Future<List<AssetOption>> sensorModels() async {
+    try {
+      final r = await _dio.get<Map<String, dynamic>>('/v1/sensor-models');
+      return [
+        for (final m in (r.data!['items'] as List).cast<Map<String, dynamic>>())
+          AssetOption(m['id'] as String, '${m['vendor']} · ${m['model']}'),
+      ];
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
+
+  /// Registers a device; the answer carries its token once (`token`).
+  Future<Map<String, dynamic>> createDevice(String modelId, String extId, String name) =>
+      _call('POST', '/v1/devices', {'id': const Uuid().v7(), 'model_id': modelId, 'ext_id': extId, 'name': name});
+
   Future<Map<String, dynamic>> weather() async {
     const key = 'weather:default';
     try {

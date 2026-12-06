@@ -308,9 +308,32 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   toolbar row. Flutter 796/796 (screen sizes: 2 tests files, ~900 cases), flutter analyze clean, `flutter build web
   --release` builds; Android e2e passed 3 runs in a row before and 3 after these UI fixes. TODO 24's "not covered:
   admin panel and map edit mode" is closed. iOS was not run (no macOS here; same Flutter widgets, CI later).
-- Next: **M10** (sensors: sensor-model catalogue + decoders, devices/tokens, `POST /v1/ingest`, webhook adapter, rollups,
-  threshold alerts, device health, simulator CLI).
-- Open TODOs: (29) M9 scope cuts: no document upload, certification, inspection, risk, ecology, training or cover-plan
+- **M10 done (2026-12-07)**: migration 0013 (sensor_models seeded with 18 models covering every RULES §10 kind except
+  M12 collars; devices with HMAC token hash; ingest_keys; reading_daily; meters gain metric_key/alert_min/alert_max and
+  15 new kinds; `orgs.sensors_rolled_on`). `internal/platform/meterkind` is now the one Go list of meter kinds (assets,
+  insights, sensors; a test keeps it equal to the CHECK). `internal/sensors`: `/v1/sensor-models`, admin
+  `/v1/admin/sensor-models`, `/v1/devices` (one meter per metric, token once, rotate, disable, plan `max_sensors`),
+  `/v1/ingest-keys`; ingest `/v1/ingest` (device token, values or raw payloads, batch ≤ 500, retries stored once,
+  physical-range check), `/v1/ingest/chirpstack` + `/v1/ingest/ttn` (org ingest key); `sensors/decode` (decoders
+  `fixed`, `json`); `sensors.rollup` job (reading_daily, 90-day raw retention, monthly partitions moving rows out of
+  DEFAULT, closes TODO 7's readings part); `sensors.alerts` job. Insights: rules reading_out_of_range (manual meters
+  too), sensor_silent (6 h), sensor_battery (< 20 %), `/v1/alerts?rule=&severity=` filters. Rollup endpoint reads
+  reading_daily past the raw window. Simulator: `go run ./cmd/simulate -token dv_…` (`internal/sensors/sim`; healthy
+  values inside alert bounds, `-set key=v` to force one). Flutter: Machines & water → Sensors tab (health, battery, latest
+  value + bounds per metric, add sensor → token shown once). Milestone check `TestSensorsFlow`: simulator posts dry soil
+  (9.5 % < 15) → 3 readings on the meter + queued job opens reading_out_of_range; wet soil resolves it; every catalogue
+  model simulated end to end (5 readings × each metric accepted, none rejected); passed 3 runs in a row. Go: all tests
+  incl. e2e pass on PG 18, go vet clean; Flutter 832/832 (36 new screen-size cases), analyze clean. Not run: Android
+  e2e for the Sensors tab, govulncheck (same reason as M9); no new dependencies.
+- Next: **M10b** (automation after sensors run in the field) or **M11** (demo account, hosting) — pick at session start.
+- Open TODOs: (30) M10 scope cuts: no vendor-cloud pollers (solar inverter, pump starter models exist with the `json`
+  decoder; data must be pushed to `/v1/ingest` for now); solar < 70 % of the 7-day median rule not built; readings and
+  reading_daily not yet in `/v1/export` (Data Act CSV/JSON export); no FCM push for sensor alerts (TODO 28); no sensor
+  charts in Flutter (latest values only), no device edit/rotate/disable/delete or ingest-key screens (API only), no
+  meter alert-bound editor in Flutter; manual readings added for days older than 89 days after that day was rolled up are
+  not in reading_daily (rollups prefer the frozen row); per-org ingest limit is in-memory per API instance; Android UI
+  e2e not extended to sensors.
+  (29) M9 scope cuts: no document upload, certification, inspection, risk, ecology, training or cover-plan
   screens in Flutter (API only; upload = kit media flow then POST /v1/documents); absences need `members.view` in the UI
   to pick a person (Supervisors can list but not mark); tasks created *after* an absence starts (schedules, maintenance
   job, new assignments) are not redirected to the cover; no push/notice to the cover person; attachments do not check

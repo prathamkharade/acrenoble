@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"app/internal/platform/db"
+	"app/internal/platform/meterkind"
 )
 
 // Alert rules (RULES §6). Each rule returns the subjects that currently match; RunAlerts opens new alerts,
@@ -25,7 +27,10 @@ type found struct {
 
 type rule func(ctx context.Context, q db.Querier, org uuid.UUID, th Thresholds) ([]found, error)
 
-var rules = []rule{stockRules, budgetRule, overdueRule, receivableRule, yieldDropRule, expiryRule}
+var rules = []rule{stockRules, budgetRule, overdueRule, receivableRule, yieldDropRule, expiryRule, sensorRules}
+
+// sensorRuleNames are the rules sensorRules can return (RunSensorAlerts resolves only these).
+var sensorRuleNames = []string{"reading_out_of_range", "sensor_silent", "sensor_battery"}
 
 // thresholds merges the org's overrides onto the defaults.
 func thresholds(ctx context.Context, q db.Querier, org uuid.UUID) (Thresholds, error) {
@@ -40,12 +45,23 @@ func thresholds(ctx context.Context, q db.Querier, org uuid.UUID) (Thresholds, e
 
 // RunAlerts evaluates every rule for one org.
 func RunAlerts(ctx context.Context, q db.Querier, org uuid.UUID) error {
+	return run(ctx, q, org, rules, nil)
+}
+
+// RunSensorAlerts evaluates only the sensor rules (ingest enqueues it when a value is outside a meter's
+// bounds or a silent device speaks again), so the alert opens or resolves within seconds, not overnight.
+func RunSensorAlerts(ctx context.Context, q db.Querier, org uuid.UUID) error {
+	return run(ctx, q, org, []rule{sensorRules}, sensorRuleNames)
+}
+
+// run upserts what the rules find and resolves live alerts that no longer match; only (onlyRules) when given.
+func run(ctx context.Context, q db.Querier, org uuid.UUID, rs []rule, onlyRules []string) error {
 	th, err := thresholds(ctx, q, org)
 	if err != nil {
 		return err
 	}
-	var live []string
-	for _, r := range rules {
+	live := []string{}
+	for _, r := range rs {
 		fs, err := r(ctx, q, org, th)
 		if err != nil {
 			return err
@@ -67,7 +83,8 @@ func RunAlerts(ctx context.Context, q db.Querier, org uuid.UUID) error {
 		}
 	}
 	_, err = q.Exec(ctx, `UPDATE alerts SET status='resolved', resolved_at=now(), version=version+1
-		WHERE org_id=$1 AND status <> 'resolved' AND NOT ((rule || ':' || dedupe_key) = ANY($2))`, org, live)
+		WHERE org_id=$1 AND status <> 'resolved' AND NOT ((rule || ':' || dedupe_key) = ANY($2))
+		  AND ($3::text[] IS NULL OR rule = ANY($3))`, org, live, onlyRules)
 	return err
 }
 
@@ -246,3 +263,65 @@ func expiryRule(ctx context.Context, q db.Querier, org uuid.UUID, th Thresholds)
 			Title: trim(title, 160) + ": expires " + on.Format("2006-01-02"), Params: map[string]any{"expires_on": on.Format("2006-01-02")}}, nil
 	})
 }
+
+// sensorRules (RULES §6): a meter's latest reading outside its alert bounds (manual or sensor, last 7 days);
+// an active device silent for SilentHours (never-seen devices too, once SilentHours after they were added);
+// device battery below BatteryLowPct.
+func sensorRules(ctx context.Context, q db.Querier, org uuid.UUID, th Thresholds) ([]found, error) {
+	out, err := collect(ctx, q, `SELECT mt.id, mt.name, mt.kind, mt.unit, mt.last_value, mt.alert_min, mt.alert_max, mt.last_ts
+		FROM meters mt WHERE mt.org_id=$1 AND mt.deleted_at IS NULL AND mt.last_value IS NOT NULL AND mt.last_ts > now() - interval '7 days'
+		  AND (mt.last_value < mt.alert_min OR mt.last_value > mt.alert_max)
+		  AND (mt.device_id IS NULL OR EXISTS (SELECT 1 FROM devices d WHERE d.id=mt.device_id AND d.deleted_at IS NULL AND d.status='active'))
+		LIMIT 500`, []any{org}, func(r pgx.Rows) (found, error) {
+		var id uuid.UUID
+		var name, kind, unit string
+		var v float64
+		var lo, hi *float64
+		var ts time.Time
+		if err := r.Scan(&id, &name, &kind, &unit, &v, &lo, &hi, &ts); err != nil {
+			return found{}, err
+		}
+		f := found{Rule: "reading_out_of_range", Key: id.String(), Severity: "medium", Entity: "meters", EntityID: &id,
+			Module: meterkind.Module(kind), Params: map[string]any{"value": v, "unit": unit, "at": ts, "alert_min": lo, "alert_max": hi}}
+		if kind == "cold_store" || kind == "smoke" {
+			f.Severity = "high"
+		}
+		if lo != nil && v < *lo {
+			f.Title = fmt.Sprintf("%s: %s %s, below %s", name, num(v), unit, num(*lo))
+		} else {
+			f.Title = fmt.Sprintf("%s: %s %s, above %s", name, num(v), unit, num(*hi))
+		}
+		return f, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	dev, err := collect(ctx, q, `SELECT d.id, d.name, d.last_seen, d.battery,
+			coalesce(d.last_seen, d.created_at) < now() - make_interval(hours => $2), d.battery < $3
+		FROM devices d WHERE d.org_id=$1 AND d.deleted_at IS NULL AND d.status='active'
+		  AND (coalesce(d.last_seen, d.created_at) < now() - make_interval(hours => $2) OR d.battery < $3)
+		LIMIT 500`, []any{org, th.SilentHours, th.BatteryLowPct}, func(r pgx.Rows) (found, error) {
+		var id uuid.UUID
+		var name string
+		var seen *time.Time
+		var bat *float64
+		var silent, low bool
+		if err := r.Scan(&id, &name, &seen, &bat, &silent, &low); err != nil {
+			return found{}, err
+		}
+		f := found{Key: id.String(), Entity: "devices", EntityID: &id, Module: "sensors"}
+		if silent { // a silent device's battery level is stale; silence is the alert
+			f.Rule, f.Severity, f.Title = "sensor_silent", "medium", name+": no data"
+			f.Params = map[string]any{"last_seen": seen, "hours": th.SilentHours}
+		} else {
+			f.Rule, f.Severity, f.Title = "sensor_battery", "low", fmt.Sprintf("%s: battery %s%%", name, num(*bat))
+			f.Params = map[string]any{"battery": *bat}
+		}
+		_ = low
+		return f, nil
+	})
+	return append(out, dev...), err
+}
+
+// num prints a reading without float noise (23.4, 8, 0.25).
+func num(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }

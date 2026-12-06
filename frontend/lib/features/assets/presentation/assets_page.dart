@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -18,7 +19,8 @@ void _snack(BuildContext context, Object e) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiException.from(e).message)));
 
 /// More → Machines & water: machines (service due, log hours, report breakdown), meters (add a
-/// reading, offline) and the farm's weather (last 7 days + forecast, add today's rain offline).
+/// reading, offline), the farm's weather (last 7 days + forecast, add today's rain offline) and sensors
+/// (health, latest values, add a device and show its token once).
 class AssetsPage extends ConsumerStatefulWidget {
   const AssetsPage({super.key});
 
@@ -43,6 +45,7 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
       if (ref.watch(canProvider('assets.view'))) 'machines',
       if (ref.watch(canProvider('water.view')) || ref.watch(canProvider('energy.view'))) 'meters',
       if (ref.watch(canProvider('weather.view'))) 'weather',
+      if (ref.watch(canProvider('sensors.view'))) 'sensors',
     ];
     if (tabs.join() != _tabs.join()) {
       _tc?.dispose();
@@ -63,6 +66,12 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
         icon: Icons.water_drop_outlined,
         label: l.addWeather,
       ),
+      'sensors' when ref.watch(canProvider('sensors.create')) => AdaptiveFab(
+        key: const Key('sensor-add'),
+        onPressed: _addSensor,
+        icon: Icons.sensors,
+        label: l.addSensor,
+      ),
       _ => null,
     };
     return Scaffold(
@@ -76,6 +85,7 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
                 text: switch (t) {
                   'machines' => l.machines,
                   'meters' => l.meters,
+                  'sensors' => l.sensors,
                   _ => l.weather,
                 },
               ),
@@ -131,6 +141,11 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
                     onTap: () => _addReading(r),
                   ),
                 ),
+              ),
+              'sensors' => _List(
+                path: '/v1/devices',
+                empty: EmptyState(icon: Icons.sensors_outlined, title: l.noSensors),
+                item: (c, r) => _SensorTile(r),
               ),
               _ => const _WeatherTab(),
             },
@@ -332,6 +347,107 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
     await ref.read(assetListProvider('/v1/meters').notifier).refresh();
   }
 
+  Future<void> _addSensor() async {
+    final l = AppLocalizations.of(context);
+    final repo = ref.read(assetsRepositoryProvider);
+    List<AssetOption> models;
+    try {
+      models = await repo.sensorModels();
+    } catch (e) {
+      if (mounted) _snack(context, e);
+      return;
+    }
+    if (!mounted || models.isEmpty) return;
+    final name = TextEditingController(), ext = TextEditingController();
+    var model = models.first.id;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dc) => StatefulBuilder(
+        builder: (dc, set) => AlertDialog(
+          title: Text(l.addSensor),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                key: const Key('sensor-model'),
+                initialValue: model,
+                isExpanded: true,
+                decoration: InputDecoration(labelText: l.sensorModel),
+                items: [
+                  for (final m in models)
+                    DropdownMenuItem(
+                      value: m.id,
+                      child: Text(m.label, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (v) => set(() => model = v ?? model),
+              ),
+              TextField(
+                key: const Key('sensor-ext'),
+                controller: ext,
+                decoration: InputDecoration(labelText: l.deviceId),
+              ),
+              TextField(
+                key: const Key('sensor-name'),
+                controller: name,
+                decoration: InputDecoration(labelText: l.name),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dc).pop(false), child: Text(l.cancel)),
+            FilledButton(
+              key: const Key('sensor-save'),
+              onPressed: () => Navigator.of(dc).pop(true),
+              child: Text(l.save),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted || name.text.trim().isEmpty || ext.text.trim().isEmpty) return;
+    try {
+      final dev = await repo.createDevice(model, ext.text.trim(), name.text.trim());
+      final token = dev['token'] as String?;
+      if (token != null && mounted) await _showToken(token);
+    } catch (e) {
+      if (mounted) _snack(context, e);
+    }
+    await ref.read(assetListProvider('/v1/devices').notifier).refresh();
+  }
+
+  Future<void> _showToken(String token) {
+    final l = AppLocalizations.of(context);
+    return showDialog<void>(
+      context: context,
+      builder: (dc) => AlertDialog(
+        title: Text(l.deviceToken),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(l.deviceTokenHelp),
+            const SizedBox(height: Tokens.md),
+            SelectableText(token, key: const Key('sensor-token')),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Clipboard.setData(ClipboardData(text: token)),
+            child: Text(l.copyToken),
+          ),
+          FilledButton(
+            key: const Key('sensor-token-done'),
+            onPressed: () => Navigator.of(dc).pop(),
+            child: Text(l.done),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _addWeather() async {
     final l = AppLocalizations.of(context);
     final farm = ref.read(weatherProvider).value?['farm_id'];
@@ -414,6 +530,84 @@ class _WeatherTab extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// A device: health (silent / last data / battery) and, on tap, each metric's latest value and alert bounds.
+class _SensorTile extends StatelessWidget {
+  const _SensorTile(this.r);
+  final AssetRow r;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final silent = r.json['silent'] == true;
+    final seen = r.json['last_seen'] as String?;
+    final bat = r.json['battery'] as num?;
+    final model = (r.json['model'] as Map?)?['model'] as String? ?? '';
+    return Card(
+      child: ListTile(
+        key: Key('sensor-${r.name}'),
+        leading: Icon(silent ? Icons.sensors_off_outlined : Icons.sensors, color: silent ? scheme.error : null),
+        title: Text(r.name, overflow: TextOverflow.ellipsis),
+        subtitle: Wrap(
+          spacing: Tokens.sm,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(model, overflow: TextOverflow.ellipsis),
+            if (silent)
+              Chip(
+                avatar: Icon(Icons.warning_amber_outlined, size: 18, color: scheme.error),
+                label: Text(seen == null ? l.neverSeen : l.sensorSilent),
+                visualDensity: VisualDensity.compact,
+              )
+            else if (seen != null)
+              Text(l.lastSeen(_when(seen))),
+            if (bat != null) Text(l.battery(_fmt(bat))),
+          ],
+        ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          showDragHandle: true,
+          builder: (_) => SafeArea(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.only(bottom: Tokens.md),
+              children: [
+                ListTile(title: Text(r.name), subtitle: Text('$model · ${r.json['ext_id'] ?? ''}')),
+                for (final m in ((r.json['meters'] as List?) ?? const []).cast<Map<String, dynamic>>())
+                  ListTile(
+                    key: Key('sensor-metric-${m['metric_key']}'),
+                    dense: true,
+                    title: Text(m['name'] as String? ?? '', overflow: TextOverflow.ellipsis),
+                    subtitle: Text(
+                      [
+                        if (m['alert_min'] != null) l.alertBelow(_fmt(m['alert_min'] as num)),
+                        if (m['alert_max'] != null) l.alertAbove(_fmt(m['alert_max'] as num)),
+                      ].join(' · '),
+                    ),
+                    trailing: Text('${_fmt(m['last_value'] as num?)} ${m['unit'] ?? ''}'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "14:05" today, else the date.
+String _when(String iso) {
+  final t = DateTime.tryParse(iso)?.toLocal();
+  if (t == null) return '';
+  final n = DateTime.now();
+  String two(int x) => x.toString().padLeft(2, '0');
+  return t.year == n.year && t.month == n.month && t.day == n.day
+      ? '${two(t.hour)}:${two(t.minute)}'
+      : '${t.year}-${two(t.month)}-${two(t.day)}';
 }
 
 class _List extends ConsumerWidget {

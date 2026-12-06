@@ -52,6 +52,7 @@ lawful basis; if you can't name both, drop the field. Keep this file in sync wit
 | Adult confirmation (who confirmed) | users.age_confirmed_by | pseudo | contract / legal obligation (DPDP: no children's data) | account |
 | Farm business name (may be a person's name) | orgs.name | T1 | contract | org lifetime + grace |
 | Farm place (village/city typed by the owner, optional; weather only, no GPS/address) | farms.place_text | T1 | consent by entry (field is optional, deletable) | org lifetime + grace; cleared when emptied. Sent once to OpenWeatherMap geocoding (no ids); we keep only a sha256 of the query (`weather_geocodes`) and a shared rounded point |
+| Sensor devices, readings, rollups (radio id/devEUI, model, placement on a field/feature/asset, battery, signal; values) | devices, meters, readings, reading_daily, ingest_keys | not personal data (no GPS/location, no person; who added a device is in record_history) | contract | devices: until deleted; raw sensor readings 90 d, daily rollups org lifetime + grace |
 | Change history (who changed what) | record_history.diff, by_user | T1 / pseudo | contract + legal obligation (DPDP ≥ 1 y) | 3 y |
 
 ## By stakeholder (who you hold data about)

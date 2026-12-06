@@ -90,16 +90,19 @@ func Percentile(xs []float64, p float64) float64 {
 
 // Thresholds are the per-org alert settings (orgs.alert_thresholds), defaults from RULES §6.
 type Thresholds struct {
-	PlantDropPct   float64 `json:"plant_drop_pct"`    // plant ≥ 40 % below its own average
-	YieldDropPct   float64 `json:"yield_drop_pct"`    // field/batch ≥ 25 % below last year
-	InputOverPct   float64 `json:"input_over_pct"`    // input/acre > 150 % of the median
-	BudgetWarnPct  float64 `json:"budget_warn_pct"`   // 90
-	ExpiryDays     int     `json:"expiry_days"`       // 30
-	OverdueTaskDay int     `json:"overdue_task_days"` // task overdue by ≥ N days (1)
+	PlantDropPct   float64 `json:"plant_drop_pct"`      // plant ≥ 40 % below its own average
+	YieldDropPct   float64 `json:"yield_drop_pct"`      // field/batch ≥ 25 % below last year
+	InputOverPct   float64 `json:"input_over_pct"`      // input/acre > 150 % of the median
+	BudgetWarnPct  float64 `json:"budget_warn_pct"`     // 90
+	ExpiryDays     int     `json:"expiry_days"`         // 30
+	OverdueTaskDay int     `json:"overdue_task_days"`   // task overdue by ≥ N days (1)
+	SilentHours    int     `json:"sensor_silent_hours"` // active device not heard from (6)
+	BatteryLowPct  float64 `json:"battery_low_pct"`     // device battery below (20)
 }
 
 func DefaultThresholds() Thresholds {
-	return Thresholds{PlantDropPct: 40, YieldDropPct: 25, InputOverPct: 150, BudgetWarnPct: 90, ExpiryDays: 30, OverdueTaskDay: 1}
+	return Thresholds{PlantDropPct: 40, YieldDropPct: 25, InputOverPct: 150, BudgetWarnPct: 90, ExpiryDays: 30, OverdueTaskDay: 1,
+		SilentHours: 6, BatteryLowPct: 20}
 }
 
 // PlantYieldLow: this season ≥ dropPct below the plant's own average of earlier seasons (needs ≥ 2), or below

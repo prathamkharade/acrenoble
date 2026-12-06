@@ -127,6 +127,9 @@ Our side (M10): `sensor_models` catalogue (admin adds new models + decoder), `de
 (HMAC hash), `POST /v1/ingest` (batched JSON), ChirpStack/TTN webhook adapters, per-org rate limits, rollups,
 90-day raw retention, device health (silent/battery) alerts, simulator CLI for every model. GPS trackers
 are excluded by the no-location rule. Before buying, verify the band (WPC) and get current vendor quotes.
+Built in M10 (see API.md): every row above except M12 collars is a seeded model; a new model = admin form (spec +
+`fixed`/`json` decoder) or, for a new payload format, a decoder in `internal/sensors/decode`. Vendor-cloud pollers
+(solar, pump starters) are not built yet: those models take pushed JSON values.
 
 ## 11. Framework changes (research outcome)
 Added: crop batch/season concept; unified activity ledger with cost lines; data provenance; approvals;
