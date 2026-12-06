@@ -48,6 +48,7 @@ var Registry = []Module{
 	{"people", "people", crud, false},
 	{"attendance", "people", crud, false},
 	{"worker_money", "people", crudApp, true},
+	{"cover", "people", []string{View, Create, Edit, Delete}, false}, // cover plans + absences (M9)
 	{"assets", "assets", crudApp, false},
 	{"water", "assets", crud, false},
 	{"energy", "assets", crud, false},
@@ -142,7 +143,7 @@ func Templates() []Template {
 		{Name: "Manager", SeeMoney: true, Visibility: "all",
 			Permissions: except(pick(allMods, nil), "roles.create", "roles.edit", "roles.delete", "settings.edit", "members.delete")},
 		{Name: "Supervisor", Visibility: "all",
-			Permissions: append(pick(fieldMods, rw), pick([]string{"tasks_assign", "people", "stock", "assets", "water", "energy", "documents", "knowledge", "alerts"}, []string{View, Create, Edit})...)},
+			Permissions: append(pick(fieldMods, rw), pick([]string{"tasks_assign", "people", "stock", "assets", "water", "energy", "documents", "knowledge", "alerts", "cover", "compliance"}, []string{View, Create, Edit})...)},
 		{Name: "Field worker", Visibility: "assigned",
 			Permissions: append(append(pick([]string{"activities", "observations", "harvest", "attendance"}, []string{View, Create}),
 				"activities.edit"), // tick own tasks done; visibility=assigned limits it to their rows

@@ -25,6 +25,8 @@ import 'package:app/features/insights/presentation/insights_page.dart';
 import 'package:app/features/money/data/money_repository.dart';
 import 'package:app/features/money/presentation/money_page.dart';
 import 'package:app/features/money/presentation/worker_page.dart';
+import 'package:app/features/records/data/records_repository.dart';
+import 'package:app/features/records/presentation/records_page.dart';
 import 'package:app/features/stock/data/stock_repository.dart';
 import 'package:app/features/stock/presentation/approvals_page.dart';
 import 'package:app/features/stock/presentation/stock_page.dart';
@@ -211,6 +213,34 @@ class _Assets extends AssetsRepository {
   Future<List<AssetOption>> lookups(String list, String lang) async => const [AssetOption('t1', 'Tractor (4-wheel, above 40 HP)')];
 }
 
+class _Records extends RecordsRepository {
+  _Records() : super(Dio(), Outbox(Dio()));
+  @override
+  Future<PageData<RecordRow>> list(String path, ListQuery q, String? cursor) async => PageData(switch (path) {
+    '/v1/absences' => [
+      RecordRow({'id': 'ab1', 'user_name': 'Ramachandran Subramanian', 'from_date': '2026-12-08', 'to_date': '2026-12-12',
+        'cover_name': 'Sitalakshmi Venkataraman', 'version': 1}),
+    ],
+    '/v1/documents' => [
+      RecordRow({'id': 'd1', 'title': '$_long 7/12 land record extract', 'expires_on': '2026-01-01', 'version': 1}),
+    ],
+    '/v1/incidents' => [
+      RecordRow({'id': 'i1', 'kind': 'outbreak', 'severity': 'critical', 'date': '2026-12-06',
+        'description': 'Fruit fly outbreak across the north orchard terraces after unseasonal rain', 'version': 1}),
+    ],
+    '/v1/waste-records' => [
+      RecordRow({'id': 'w1', 'qty': 1250.5, 'unit': 'kg', 'date': '2026-12-06', 'flagged': true, 'version': 1}),
+    ],
+    _ => [
+      RecordRow({'id': 'k1', 'kind': 'sop', 'title': '$_long spray safety', 'body': 'Gloves, mask, boots.', 'version': 1}),
+    ],
+  });
+  @override
+  Future<List<RecordOption>> members() async => const [RecordOption('u1', 'Ramachandran Subramanian (Field supervisor)')];
+  @override
+  Future<List<RecordOption>> lookups(String list, String lang) async => const [RecordOption('v1', 'Empty chemical containers (triple rinsed)')];
+}
+
 class _Harvest extends HarvestRepository {
   _Harvest() : super(Dio(), Outbox(Dio()));
   @override
@@ -284,6 +314,7 @@ Future<void> _pump(WidgetTester t, Size size, Widget page, {double scale = 1, St
         moneyRepositoryProvider.overrideWithValue(_Money()),
         harvestRepositoryProvider.overrideWithValue(_Harvest()),
         assetsRepositoryProvider.overrideWithValue(_Assets()),
+        recordsRepositoryProvider.overrideWithValue(_Records()),
         insightsRepositoryProvider.overrideWithValue(_Insights()),
         orgFormatProvider.overrideWith(_Format.new),
         orgAccessProvider.overrideWith(_Owner.new),
@@ -344,6 +375,12 @@ void main() {
     'Log hours dialog': () => const AssetsPage(),
     'Add reading dialog': () => const AssetsPage(),
     'Add weather dialog': () => const AssetsPage(),
+    'Records: away': () => const RecordsPage(),
+    'Records: documents': () => const RecordsPage(),
+    'Records: incidents': () => const RecordsPage(),
+    'Mark away dialog': () => const RecordsPage(),
+    'Report incident dialog': () => const RecordsPage(),
+    'Record waste dialog': () => const RecordsPage(),
     'Insights': () => const InsightsPage(),
     'Alerts': () => const InsightsPage(),
     'Search': () => const InsightsPage(),
@@ -414,6 +451,37 @@ void main() {
               await t.ensureVisible(find.byKey(Key(k)));
               await t.pumpAndSettle();
               expect(find.byKey(Key(k)).hitTestable(), findsOneWidget, reason: k);
+            }
+          }
+          if (p.key.startsWith('Records') || p.key.endsWith('incident dialog') || p.key == 'Record waste dialog' || p.key == 'Mark away dialog') {
+            final tab = switch (p.key) {
+              'Records: documents' => 2,
+              'Records: incidents' || 'Report incident dialog' => 3,
+              'Record waste dialog' => 4,
+              _ => 0,
+            };
+            if (tab > 0) {
+              await t.ensureVisible(find.byType(Tab).at(tab));
+              await t.pumpAndSettle();
+              await t.tap(find.byType(Tab).at(tab));
+              await t.pumpAndSettle();
+            }
+            final fab = switch (tab) { 0 => 'records-away', 3 => 'records-incident', 4 => 'records-waste', _ => '' };
+            if (fab.isNotEmpty) expect(find.byKey(Key(fab)).hitTestable(), findsOneWidget, reason: fab);
+            final keys = switch (p.key) {
+              'Mark away dialog' => ['away-person', 'away-dates', 'away-save'],
+              'Report incident dialog' => ['incident-kind', 'incident-severity', 'incident-desc', 'incident-save'],
+              'Record waste dialog' => ['waste-stream', 'waste-qty', 'waste-unit', 'waste-method', 'waste-save'],
+              _ => <String>[],
+            };
+            if (keys.isNotEmpty) {
+              await t.tap(find.byKey(Key(fab)));
+              await t.pumpAndSettle();
+              for (final k in keys) {
+                await t.ensureVisible(find.byKey(Key(k)));
+                await t.pumpAndSettle();
+                expect(find.byKey(Key(k)).hitTestable(), findsOneWidget, reason: k);
+              }
             }
           }
           if (p.key == 'Add machine dialog') {

@@ -216,7 +216,20 @@ func (m *Module) export(c fiber.Ctx) error {
 			WHERE p.user_id=$1 AND a.deleted_at IS NULL ORDER BY a.date`,
 		"expenses_paid_by_me": `SELECT e.date, e.amount, e.method, e.status, e.notes FROM expenses e WHERE e.paid_by=$1 AND e.deleted_at IS NULL ORDER BY e.date`,
 		"activities_assigned": `SELECT a.id::text AS id, a.title, a.status, a.due_at, a.done_at, a.created_at FROM activities a WHERE a.assignee_id=$1 AND a.deleted_at IS NULL ORDER BY a.created_at`,
-		"alerts_assigned":     `SELECT al.rule, al.title, al.status, al.opened_at, al.resolved_at FROM alerts al WHERE al.assignee_id=$1 ORDER BY al.opened_at`,
+		// Knowledge & risk (M9)
+		"absences": `SELECT a.from_date, a.to_date, (SELECT code FROM lookup_values WHERE id=a.reason) AS reason, a.notes,
+			(SELECT name FROM users WHERE id=a.cover_user_id) AS cover, a.reassigned, a.created_at FROM absences a
+			WHERE a.user_id=$1 AND a.deleted_at IS NULL ORDER BY a.from_date`,
+		"absences_covered": `SELECT a.from_date, a.to_date, a.reassigned FROM absences a WHERE a.cover_user_id=$1 AND a.deleted_at IS NULL ORDER BY a.from_date`,
+		"cover_plans": `SELECT (p.user_id=$1) AS my_plan, ($1 = ANY(p.backups)) AS i_am_backup, p.duties, p.handover_notes, p.created_at
+			FROM cover_plans p WHERE (p.user_id=$1 OR $1 = ANY(p.backups)) AND p.deleted_at IS NULL`,
+		"training_records": `SELECT k.title, tr.date, tr.trainer, tr.notes FROM training_records tr JOIN people p ON p.id=tr.person_id
+			JOIN knowledge k ON k.id=tr.knowledge_id WHERE p.user_id=$1 AND tr.deleted_at IS NULL ORDER BY tr.date`,
+		"risks_owned": `SELECT r.description, r.mitigation, r.review_on, r.created_at FROM risks r WHERE r.owner_id=$1 AND r.deleted_at IS NULL`,
+		"incidents_reported": `SELECT i.date, i.kind, i.severity, i.description, i.actions, i.created_at FROM incidents i
+			WHERE i.created_by=$1 AND i.deleted_at IS NULL ORDER BY i.date`,
+		"documents_filed": `SELECT d.title, d.notes, d.created_at FROM documents d WHERE d.created_by=$1 AND d.deleted_at IS NULL ORDER BY d.created_at`,
+		"alerts_assigned": `SELECT al.rule, al.title, al.status, al.opened_at, al.resolved_at FROM alerts al WHERE al.assignee_id=$1 ORDER BY al.opened_at`,
 	}
 	for key, q := range sections {
 		rows, err := m.d.DB.Query(c, q, uid)

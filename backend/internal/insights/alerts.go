@@ -25,7 +25,7 @@ type found struct {
 
 type rule func(ctx context.Context, q db.Querier, org uuid.UUID, th Thresholds) ([]found, error)
 
-var rules = []rule{stockRules, budgetRule, overdueRule, receivableRule, yieldDropRule}
+var rules = []rule{stockRules, budgetRule, overdueRule, receivableRule, yieldDropRule, expiryRule}
 
 // thresholds merges the org's overrides onto the defaults.
 func thresholds(ctx context.Context, q db.Querier, org uuid.UUID) (Thresholds, error) {
@@ -221,5 +221,28 @@ func yieldDropRule(ctx context.Context, q db.Querier, org uuid.UUID, th Threshol
 		return found{Rule: "yield_drop", Key: id.String(), Severity: "medium", Entity: "crop_batches", EntityID: &id, Module: "crops",
 			Title:  strings.TrimSpace(name + ": yield per acre down " + fmt.Sprintf("%.0f%%", -pct)),
 			Params: map[string]any{"yield_per_acre": cur, "previous": prev, "previous_batch": prevName, "pct_change": pct}}, nil
+	})
+}
+
+// expiryRule: a vault document or a certification expires within ExpiryDays (or has expired) in the org's days.
+func expiryRule(ctx context.Context, q db.Querier, org uuid.UUID, th Thresholds) ([]found, error) {
+	return collect(ctx, q, `SELECT 'documents', d.id, d.title, d.expires_on FROM documents d
+		  JOIN orgs o ON o.id=d.org_id JOIN countries co ON co.code=o.country_code
+		  WHERE d.org_id=$1 AND d.deleted_at IS NULL AND d.expires_on <= (now() AT TIME ZONE co.timezone)::date + $2::int
+		UNION ALL
+		SELECT 'certifications', c.id, coalesce(lv.labels->>'en', 'Certification') || CASE WHEN c.number <> '' THEN ' ' || c.number ELSE '' END,
+		  c.valid_to FROM certifications c JOIN lookup_values lv ON lv.id=c.type
+		  JOIN orgs o ON o.id=c.org_id JOIN countries co ON co.code=o.country_code
+		  WHERE c.org_id=$1 AND c.deleted_at IS NULL AND c.valid_to <= (now() AT TIME ZONE co.timezone)::date + $2::int
+		LIMIT 500`, []any{org, th.ExpiryDays}, func(r pgx.Rows) (found, error) {
+		var table, title string
+		var id uuid.UUID
+		var on time.Time
+		if err := r.Scan(&table, &id, &title, &on); err != nil {
+			return found{}, err
+		}
+		module := map[string]string{"documents": "documents", "certifications": "compliance"}[table]
+		return found{Rule: "expiring", Key: id.String(), Severity: "medium", Entity: table, EntityID: &id, Module: module,
+			Title: trim(title, 160) + ": expires " + on.Format("2006-01-02"), Params: map[string]any{"expires_on": on.Format("2006-01-02")}}, nil
 	})
 }

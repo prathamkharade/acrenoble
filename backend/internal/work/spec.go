@@ -33,6 +33,7 @@ const (
 	tUser                // users id of an active member of the org
 	tBatch               // crop_batches id in the org
 	tActivity            // activities id in the org
+	tSOP                 // knowledge id (SOP/protocol) in the org
 )
 
 type col struct {
@@ -158,7 +159,7 @@ var entities = map[string]*entity{
 		cols: []col{{name: "type", t: tLookup, list: "activity_type"}, {name: "title", t: tText, max: 200},
 			{name: "crop_batch_id", t: tBatch}, {name: "assignee_id", t: tUser}, {name: "priority", t: tEnum, opts: priorities},
 			{name: "due_at", t: tTime}, {name: "status", t: tEnum, opts: []string{"todo", "in_progress", "done", "cancelled", "blocked"}},
-			{name: "done_at", t: tTime}, {name: "chem", t: tObject, max: 4000}, sourceCol, notesCol},
+			{name: "done_at", t: tTime}, {name: "chem", t: tObject, max: 4000}, {name: "sop_id", t: tSOP}, sourceCol, notesCol},
 		required: []string{"type"},
 		sorts: map[string]sortDef{"due_at": {dueSort, 1}, "priority": {priorityRank, 2}, "updated_at": {"t.updated_at", 1},
 			"created_at": {"t.created_at", 1}},
@@ -316,6 +317,8 @@ func decode(ctx context.Context, q db.Querier, org uuid.UUID, c col, raw json.Ra
 		err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM crop_batches WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL)`, id, org).Scan(&ok)
 	case tActivity:
 		err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM activities WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL)`, id, org).Scan(&ok)
+	case tSOP:
+		err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM knowledge WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL)`, id, org).Scan(&ok)
 	}
 	if err != nil {
 		return nil, "", err

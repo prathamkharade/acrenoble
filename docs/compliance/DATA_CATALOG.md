@@ -39,6 +39,12 @@ lawful basis; if you can't name both, drop the field. Keep this file in sync wit
 | Worker money ledger (advances, wages, repayments; method only, no account numbers) | worker_ledger.amount, effect, method, notes | T1 (financial) | contract (business record) | org lifetime + grace; never deleted (reversing entries); exported under `worker_ledger` |
 | Expenses (who paid, amount) | expenses.paid_by, amount, notes | T1 | contract (business record) | org lifetime + grace; exported under `expenses_paid_by_me` |
 | Alerts (generated title may contain a party or task name; who it is assigned to) | alerts.title, alerts.assignee_id | T1 | contract | org lifetime + grace; exported under `alerts_assigned` |
+| Absences (who is away, dates, coarse reason; no medical details) and who covered | absences.user_id, from_date, to_date, reason, notes, cover_user_id; activities.covered_user_id | T1 | contract (work organisation) | org lifetime + grace; exported under `absences`, `absences_covered` |
+| Cover plans (backups, duties, handover notes) | cover_plans.user_id, backups, duties, handover_notes | T1 | contract | org lifetime + grace; exported under `cover_plans` |
+| Training records (who was trained on what, trainer name) | training_records.person_id, trainer | T1 | contract | org lifetime + grace; exported under `training_records` |
+| Incidents (free-text description/actions may name people; no medical details, UI says so) | incidents.description, actions, created_by | T1 | contract + legitimate interest (safety log) | org lifetime + grace; exported under `incidents_reported` |
+| Risk owner | risks.owner_id | T1 | contract | org lifetime + grace; exported under `risks_owned` |
+| Documents vault and attachments (titles/notes/captions free text; files are media of the uploader) | documents.title, notes; attachments.caption; knowledge.body | T1 | contract | org lifetime + grace; a file stays while a live document/attachment uses it; purged with the uploader's account (document keeps its row, file 410); exported under `documents_filed`, `media` |
 | Approval requests and decisions (who asked, who decided, comment) | approvals.requested_by, decided_by, comment | T1 | contract + legal obligation (processing log) | org lifetime + grace; exported under `approvals` |
 | Username (`<orgcode>.<login>`) | users.username | T1 | contract | account + grace |
 | Org membership (org, role, title, reports_to, scope) | users.org_id, memberships | T1 | contract with the org | org lifetime + grace |

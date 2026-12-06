@@ -175,6 +175,15 @@ func (m *Module) delete(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+	// org records (documents vault, attachments) may point at this upload: keep it while they are live
+	var inUse bool
+	if err := m.d.DB.QueryRow(c, `SELECT EXISTS(SELECT 1 FROM documents WHERE media_id=$1 AND deleted_at IS NULL)
+		OR EXISTS(SELECT 1 FROM attachments WHERE media_id=$1 AND deleted_at IS NULL)`, mm.ID).Scan(&inUse); err != nil {
+		return err
+	}
+	if inUse {
+		return httpx.Err(409, "in_use", "This file is still filed in a document or attached to a record")
+	}
 	keys := []string{mm.storageKey}
 	for _, v := range mm.variants {
 		keys = append(keys, v.Key)
@@ -204,6 +213,16 @@ func (m *Module) load(c fiber.Ctx, rawID string, owner uuid.UUID) (Media, error)
 		return Media{}, httpx.ErrNotFound
 	}
 	return scan(m.d.DB.QueryRow(c, `SELECT `+cols+` FROM media WHERE id=$1 AND owner_id=$2`, id, owner))
+}
+
+// ByID loads any upload with a short-lived URL. Callers must already have checked that the caller may see
+// the org record that points at it (documents vault, attachments).
+func ByID(c fiber.Ctx, d *kit.Deps, id uuid.UUID) (Media, error) {
+	x, err := scan(d.DB.QueryRow(c, `SELECT `+cols+` FROM media WHERE id=$1`, id))
+	if err != nil || d.Store == nil { // no store: API tests
+		return x, err
+	}
+	return (&Module{d}).present(c, x), nil
 }
 
 // present attaches short-lived URLs (1h) — or CDN URLs for public media.

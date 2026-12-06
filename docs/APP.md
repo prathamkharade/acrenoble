@@ -276,8 +276,36 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   It found that the More list keeps its scroll position, so the step scrolls it to the top first. New
   `test/insights_test.dart` (permissions per tab, each reason once, partial note, empty/not-computed/error states, resolve
   removes the alert); Flutter 574/574; `flutter build web --release` builds with Insights as a deferred chunk.
-- Next: **M9** (documents vault + attachments, knowledge/SOPs, cover plans + absences, waste, ecology, certifications, risks).
-- Open TODOs: (28) M8 scope cuts: **no FCM push** (in-app alerts only; needs a Firebase service account secret +
+- **M9 done (2026-12-06)**: migration 0012 (documents, attachments, knowledge, training_records, cover_plans, absences,
+  waste_records, ecology_records, certifications, inspections, risks, incidents; lookups document_type, absence_reason,
+  waste_stream, waste_method, cert_type, activity_type `corrective`; activities FK `sop_id` → knowledge and
+  `cover_absence_id`/`covered_user_id`; new permission module `cover` view/create/edit/delete for Partner/Manager, rw for
+  Supervisor, view for Viewer). `internal/records`: one spec-driven org CRUD for all M9 tables (spec.go: typed fields,
+  lookups/catalogue/refs/members/arrays/units/own-media checks, create-only fields, client ids, version 409, history,
+  scope + assigned visibility on place tables, `loss` hidden without see_money). Absences reassign the member's open
+  tasks due inside the dates (org-local days) to an explicit cover or the first free backup (own plan, then role plan),
+  re-run on edit, give back on delete. Documents vault on kit media (`media.ByID`; media DELETE → 409 `in_use`), file URL
+  endpoint, attachments on 21 entity types (no image on people). Alert rule `expiring` (documents, certifications);
+  search adds documents + knowledge; export adds absences, cover plans, training, incidents, risks, documents. Flutter:
+  More → **Records & cover** (Away: mark someone away → "N tasks moved to X"; SOPs: read + add; Documents with
+  expiry; Incidents and Waste recorded through the Outbox), en+hi. Checks: e2e `TestRecordsFlow` (milestone: absence
+  days 3–5 moves the 2 open tasks inside it to Sita, skipping Mohan who is away; outside/done tasks stay; one history
+  row each; shortening gives one back; delete gives all back; away explicit cover 422; role plan fallback; other org
+  404/422; Field worker 404 on absences; expiring alerts for document + expired certificate; burn flagged; viewer
+  sees no loss; no person photos) + all Go tests on PG 18; screen matrix adds Records (6 cases × 18; Flutter 682/682);
+  go vet and flutter analyze clean. govulncheck not re-run (the installed binary is older than Go 1.27; `go run …@latest`
+  was not allowed in this session); no new Go or Dart dependencies.
+- Next: **M10** (sensors: sensor-model catalogue + decoders, devices/tokens, `POST /v1/ingest`, webhook adapter, rollups,
+  threshold alerts, device health, simulator CLI). Before or with it: Android UI e2e step for M9 (mark away → task moves).
+- Open TODOs: (29) M9 scope cuts: no document upload, certification, inspection, risk, ecology, training or cover-plan
+  screens in Flutter (API only; upload = kit media flow then POST /v1/documents); absences need `members.view` in the UI
+  to pick a person (Supervisors can list but not mark); tasks created *after* an absence starts (schedules, maintenance
+  job, new assignments) are not redirected to the cover; no push/notice to the cover person; attachments do not check
+  the target row's scope/assigned visibility, only module view + org; writes to place tables do not check the member's
+  farm scope (reads do); media DELETE 409 not covered by an API test (media routes need object storage); Supervisor gets
+  `compliance` rw only in new orgs (migration updates `cover` only); weather events → incidents still manual; inspection
+  non-compliances are linked tasks only (no structured findings list).
+  (28) M8 scope cuts: **no FCM push** (in-app alerts only; needs a Firebase service account secret +
   device-token table) and no daily digest; **"Ask your farm" not built**; no charts yet (numbers + YoY via API only;
   Flutter has no YoY/plant page); rules not built: plant yield anomaly, input overuse (formula exists, no
   activity-input-per-acre gathering), PHI/REI as alerts (still enforced on write), no attendance by 6 pm, worker balance,

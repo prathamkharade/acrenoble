@@ -128,11 +128,11 @@ jsonb keyed by `test_param` codes). Weather: `weather_points` (0.1° grid, platf
 ## Knowledge, compliance, risk
 | Table | Fields | Notes |
 |---|---|---|
-| documents | title*, type lk:*, media_id*, issued_on, expires_on, tags[], links via attachments | filters: type, expiring, linked entity · q title/tags |
+| documents | title*, type lk:*, media_id* (uploader's media; SET NULL on account purge), issued_on, expires_on, tags[], links via attachments | filters: type, expiring, linked entity · q title/tags |
 | attachments | entity*, entity_id*, media_id* or document_id | any record can hold files/photos |
 | knowledge | kind*(sop/protocol/manual/training/lesson), title*, body (markdown), version, crops cat:[], activity_types lk:[], docs | q full text; offline read |
 | training_records | person_id*, knowledge_id*, date*, trainer | |
-| cover_plans / absences | role or person* → backups[] ordered, duties, handover notes / person*, from*, to*, reason lk: | absence reassigns open tasks; absences T1 |
+| cover_plans / absences | user_id or role_id* (one live plan each) → backups[] ordered members, duties, handover notes / user_id*, from_date*, to_date*, reason lk:, cover_user_id, reassigned | absence moves the member's open tasks due inside it (org-local days) to the first free backup (own plan, then role plan); tasks keep `cover_absence_id` + `covered_user_id` and go back when the absence is changed or removed; absences T1 |
 | waste_records | stream lk:*, qty*, unit*, date*, method lk:* (compost/reuse/recycle/return/landfill/burn⚑), destination, source target | |
 | ecology_records | kind*(pollinator/beehive/beneficial/wildlife/tree_planting/habitat/conservation), target, count, date*, subject cat: | |
 | certifications / inspections | type lk:*, body, number, valid_from/to, scope / date*, authority, findings, non_compliances → activities (corrective), closed | expiry reminders |

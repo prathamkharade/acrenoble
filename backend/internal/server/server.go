@@ -29,6 +29,7 @@ import (
 	"app/internal/platform/notify"
 	"app/internal/platform/perm"
 	"app/internal/platform/refs"
+	"app/internal/records"
 	"app/internal/refdata"
 	"app/internal/stock"
 	"app/internal/structure"
@@ -132,6 +133,7 @@ func New(d *kit.Deps) *fiber.App {
 	assets.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	weather.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	insights.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
+	records.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	// ↑ register new org modules here: x.Register(v1.Group("/x", requireAuth, member, idem), d)
 	//   and gate each route with perm.Require("<module>.<action>").
 
