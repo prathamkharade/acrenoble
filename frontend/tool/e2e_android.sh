@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Device end-to-end test (M0–M3+) on the Android emulator against a real Go API and a throwaway Postgres 18.
+# One command, hard time limits, everything it starts is stopped again (also on failure / Ctrl-C).
+#
+#   bash frontend/tool/e2e_android.sh            # from the repo root (Git Bash on Windows, or Linux/macOS)
+#
+# Typical time: ~2.5 min (first run on a new machine ~10 min: Gradle downloads the NDK/platform once).
+# Needs: Android SDK with AVD "acre_api30" (Android 11 ATD image; create it with the commands in
+# docs/TESTING.md), Docker (on Windows: inside WSL), Go, Flutter. Uses ports 8080 (API) and 55433 (DB).
+# The secrets below are throwaway test values (same as CI), never used outside tests.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+AVD=${E2E_AVD:-acre_api30}
+TEST_TIMEOUT=${E2E_TIMEOUT:-600}   # seconds for build + test; the run is killed after this
+BOOT_TIMEOUT=180
+LOG_DIR=${E2E_LOG_DIR:-$ROOT/frontend/build/e2e}
+mkdir -p "$LOG_DIR"
+LOG=$LOG_DIR/e2e_android.log
+API_LOG=$LOG_DIR/api.log
+
+SDK=${ANDROID_SDK_ROOT:-${ANDROID_HOME:-${LOCALAPPDATA:-$HOME}/Android/Sdk}}
+[ -d "$SDK" ] || SDK="$HOME/Library/Android/sdk"
+ADB="$SDK/platform-tools/adb"; EMU="$SDK/emulator/emulator"
+[ -x "$ADB.exe" ] && ADB="$ADB.exe" && EMU="$EMU.exe"
+
+if command -v docker >/dev/null 2>&1; then DOCKER=(docker); else DOCKER=(wsl -e docker); fi
+DB=e2e-android-pg
+EXE=""; [[ "$(uname -s)" == MINGW* || "$(uname -s)" == MSYS* ]] && EXE=.exe
+API_BIN="$LOG_DIR/app$EXE"
+API_PID=""; STARTED_EMU=0
+
+cleanup() {
+  [ -n "$API_PID" ] && kill "$API_PID" 2>/dev/null || true
+  "${DOCKER[@]}" stop "$DB" >/dev/null 2>&1 || true
+  [ "$STARTED_EMU" = 1 ] && "$ADB" -s emulator-5554 emu kill >/dev/null 2>&1 || true
+}
+trap cleanup EXIT INT TERM
+
+say() { printf '\n== %s\n' "$*"; }
+
+if curl -sf -m 2 localhost:8080/healthz >/dev/null 2>&1; then
+  echo "Port 8080 is already serving an API. Stop it first (this test needs a fresh database)." >&2; exit 1
+fi
+
+say "Postgres 18 (throwaway, port 55433)"
+"${DOCKER[@]}" rm -f "$DB" >/dev/null 2>&1 || true
+"${DOCKER[@]}" run -d --rm --name "$DB" -e POSTGRES_USER=app -e POSTGRES_PASSWORD=app -e POSTGRES_DB=app_e2e \
+  -p 55433:5432 postgres:18-alpine >/dev/null
+for i in $(seq 1 30); do "${DOCKER[@]}" exec "$DB" pg_isready -U app >/dev/null 2>&1 && break; sleep 1; done
+
+say "Android emulator ($AVD)"
+if ! "$ADB" devices | grep -q "^emulator-5554"; then
+  "$EMU" -avd "$AVD" -no-window -no-audio -no-boot-anim -no-snapshot-save -gpu swiftshader_indirect >"$LOG_DIR/emulator.log" 2>&1 &
+  STARTED_EMU=1
+fi
+
+say "API"
+(cd "$ROOT/backend" && go build -o "$API_BIN" ./cmd/app)
+export APP_ENV=dev HTTP_ADDR=":8080" DATABASE_URL="postgres://app:app@localhost:55433/app_e2e?sslmode=disable" \
+  CORS_ORIGINS="http://localhost:5000" JWT_SECRET="test-secret-test-secret-test-secret-123" \
+  DATA_ENC_KEY="MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=" \
+  DATA_INDEX_KEY="ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=" EMAIL_PROVIDER=console S3_ACCESS_KEY=""
+sleep 2
+"$API_BIN" >"$API_LOG" 2>&1 &
+API_PID=$!
+for i in $(seq 1 60); do curl -sf -m 2 localhost:8080/v1/app/config >/dev/null 2>&1 && break; sleep 1; done
+curl -sf -m 2 localhost:8080/v1/app/config >/dev/null || { echo "API did not start, see $API_LOG" >&2; exit 1; }
+ADMIN_PW=e2e-admin-password-123
+SECRET=$(printf '%s' "$ADMIN_PW" | "$API_BIN" create-admin e2eadmin super_admin | sed -nE 's/.*secret=([A-Z2-7]+).*/\1/p')
+[ -n "$SECRET" ] || { echo "create-admin gave no TOTP secret" >&2; exit 1; }
+
+say "Waiting for the emulator to boot (max ${BOOT_TIMEOUT}s)"
+timeout "$BOOT_TIMEOUT" "$ADB" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 1; done'
+
+say "Test (max ${TEST_TIMEOUT}s, full log: $LOG)"
+cd "$ROOT/frontend"
+set +e
+timeout "$TEST_TIMEOUT" flutter test integration_test/e2e_flow_test.dart -d emulator-5554 \
+  --dart-define=ENV=dev --dart-define=API_BASE_URL=http://10.0.2.2:8080 \
+  --dart-define=E2E_ADMIN_USER=e2eadmin --dart-define=E2E_ADMIN_PASSWORD="$ADMIN_PW" \
+  --dart-define=E2E_TOTP_SECRET="$SECRET" "$@" 2>&1 | tee "$LOG" | grep --line-buffered -E "E2E STEP|E2E failed|Built |All tests passed|Some tests failed"
+rc=${PIPESTATUS[0]}
+set -e
+if [ "$rc" = 124 ]; then echo "TIMED OUT after ${TEST_TIMEOUT}s (last step above). Log: $LOG" >&2
+elif [ "$rc" != 0 ]; then grep -A8 "E2E failed" "$LOG" | head -12 >&2 || true; echo "FAILED. Log: $LOG, API log: $API_LOG" >&2
+else echo "PASSED"; fi
+exit "$rc"

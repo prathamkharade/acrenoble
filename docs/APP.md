@@ -217,4 +217,10 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   stage-log UI or schedule UI in Flutter yet (API only); task board/calendar views not built (list only); no edit form
   for an existing task beyond "mark done"; observation photos wait for media on org data.
   (18) Offline record → Today: a task created offline shows in the Work list with a badge but not in Today until synced.
-  (19) Browser e2e (`integration_test/e2e_flow_test.dart`) was not re-run in M3 (tabs renamed Home→Today, Notes→Work).
+  (19) Done 2026-12-06: M0–M3 verified. Go: all API e2e flows pass on PG 18. UI: `e2e_flow_test.dart` now covers M2/M3
+  (add farm UI, record task via "+ Record", overdue in Today, tick done, Work list) and passes on the Android emulator
+  (API 30, `bash frontend/tool/e2e_android.sh`, ~2.5 min). It found and we fixed: dialogs/sheets in Farm screens
+  closing the page instead of themselves (crash on phones), Work list overwritten by a racing first load, Today/Work
+  out of sync after "done", Field worker role unable to tick its own tasks (migration 0006). Browser e2e: CI only.
+  (20) Flutter does not load the member's rights (`/v1/org/access`) yet: tabs/buttons a role lacks are still shown
+  and the server refuses (now with a message). Build an access provider with the Members/roles UI (TODO 16).

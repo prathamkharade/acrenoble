@@ -3,9 +3,10 @@
 | Layer | Tool | Where | Run |
 |---|---|---|---|
 | Go unit | `testing` + testify | `backend/**/_test.go` (secure, listquery, notify…) | `task test:api:unit` |
-| API end-to-end | Fiber `app.Test` + real Postgres | `backend/internal/server/server_test.go` | `task test:api` (needs `task infra:up`) |
+| API end-to-end | Fiber `app.Test` + real Postgres | `backend/internal/server/*_test.go` (one flow per milestone) | `task test:api` (needs `task infra:up`) |
 | Flutter unit/widget | flutter_test + mocktail | `frontend/test/` | `task test:web` |
-| Flutter integration | integration_test | `frontend/integration_test/` | `task test:e2e` (device/emulator); web: `task test:e2e:web` (real API + Mailpit; chromedriver matching your Chrome on :4444) |
+| Device end-to-end | integration_test on the Android emulator + real API | `frontend/integration_test/e2e_flow_test.dart` | `task test:e2e` = `bash frontend/tool/e2e_android.sh` |
+| Browser end-to-end | same test in Chrome | same file | CI only (job `e2e-web`); locally only if a web-only bug needs it |
 | Load | k6 (Docker, no install) | `infra/k6/smoke.js` | `task test:load` |
 | Static / vulns | go vet, govulncheck, flutter analyze, gitleaks | CI | `task lint` |
 | Security headers | securityheaders.com, SSL Labs | prod URL | manual, per release |
@@ -13,3 +14,47 @@
 
 Rules: every bug fix gets a failing test first; every new endpoint gets a line in the e2e flow; CI must be green
 to deploy. Mock HTTP in Flutter tests by overriding `dioProvider` in `ProviderScope(overrides: [...])`.
+
+## Which test to run, and how long it may take
+Every run has a hard time limit. If a run is not finished inside its limit, stop it and look at the last
+`E2E STEP:` line in the log; never let a test run on.
+
+| Test | When | Command | Normal time | Hard limit |
+|---|---|---|---|---|
+| Go unit | every change | `go test ./internal/<pkg>/...` | seconds | 2 min |
+| Flutter unit/widget | every Flutter change | `flutter test test/<file>` · all: `flutter test` | < 1 min | 3 min |
+| API end-to-end (all milestones) | backend changes, end of milestone | `TEST_DATABASE_URL=… go test -count=1 -p 1 ./...` (DB: Postgres 18) | ~20 s | 5 min |
+| Device end-to-end (M0–M3+) | end of milestone, UI flows changed | `bash frontend/tool/e2e_android.sh` | ~2.5 min | 10 min (built into the script) |
+| Browser end-to-end | CI | (CI) | 6+ min, slow | don't run locally by default |
+
+### Device end-to-end on the Android emulator (the main UI check)
+`frontend/tool/e2e_android.sh` does everything and cleans up after itself (also on failure): a throwaway
+Postgres 18 (Docker; on Windows inside WSL, port 55433), the Go API on :8080 with a fresh super admin + TOTP,
+boots the emulator headless, runs `integration_test/e2e_flow_test.dart`, prints each `E2E STEP`, and stops
+everything. Logs: `frontend/build/e2e/` (`e2e_android.log`, `api.log`, `emulator.log`). Extra flutter args pass
+through, e.g. `--dart-define=E2E_STOP_AFTER="farm UI: add farm"`.
+
+Emulator: **Android 11 (API 30), AOSP ATD image** (Google's image for automated tests: fast boot, low RAM),
+Pixel 3a screen, 2 GB RAM, i.e. an older budget phone like many farmers use. One-time setup (Windows, Git Bash;
+uses Android Studio's Java):
+```
+export JAVA_HOME="C:/Program Files/Android/Android Studio/jbr"; SDK="$LOCALAPPDATA/Android/Sdk"
+yes | "$SDK/cmdline-tools/latest/bin/sdkmanager.bat" "system-images;android-30;aosp_atd;x86_64" platform-tools emulator
+echo no | "$SDK/cmdline-tools/latest/bin/avdmanager.bat" create avd -n acre_api30 -k "system-images;android-30;aosp_atd;x86_64" -d pixel_3a
+# then set hw.ramSize=2048 in %USERPROFILE%/.android/avd/acre_api30.avd/config.ini
+```
+The first build on a new machine takes ~10 min (Gradle downloads the NDK and SDK platform once); after that ~20 s.
+Debug builds allow plain http to the API (`android/app/src/debug/AndroidManifest.xml`); release stays https-only.
+
+### Why not the browser test locally
+`flutter drive -d chrome` rebuilds the whole web app every run and runs it as slow debug JavaScript; one run took
+6 min when it worked and once hung for 30+ min. The same test file runs on the emulator in ~2 min and finds the
+same bugs plus phone-only ones (it found three in M3: dialogs closing the wrong page, a list overwritten by a
+racing load, Today and Work showing different task states).
+
+### Writing device-safe UI steps
+- After a navigation, `await settle(t)` before checking that the old page is gone (Android animates pages out).
+- Don't wait for rows that may be off-screen on a small phone; scroll to the row you need.
+- Dialogs and sheets close with their own context (`builder: (dialogCtx) => … Navigator.pop(dialogCtx)`), never the
+  page's `context`: on phones the dialog lives on a different navigator.
+- Steps whose screens don't exist yet call the API with the user's own login and are marked `[API]`.

@@ -1,4 +1,4 @@
-// Browser end-to-end test for milestones M0 and M1: the real app in Chrome against the real API.
+// Browser end-to-end test for milestones M0–M3: the real app in Chrome against the real API.
 //
 // UI steps drive screens that exist; steps whose screens are not built yet (role/member editor,
 // farmer catalogue picker) call the API with the user's own login and are marked [API].
@@ -44,10 +44,14 @@ Future<void> pumpUntil(WidgetTester t, Finder f, {Duration timeout = const Durat
       .whereType<Text>()
       .map((t) => t.data)
       .join(', ');
-  final pickers = find.byType(DropdownMenu<String>).evaluate().map((e) {
-    final d = e.widget as DropdownMenu<String>;
-    return '${d.dropdownMenuEntries.length} entries (${d.dropdownMenuEntries.take(8).map((x) => x.label).join('/')})';
-  }).join('; ');
+  final pickers = find
+      .byType(DropdownMenu<String>)
+      .evaluate()
+      .map((e) {
+        final d = e.widget as DropdownMenu<String>;
+        return '${d.dropdownMenuEntries.length} entries (${d.dropdownMenuEntries.take(8).map((x) => x.label).join('/')})';
+      })
+      .join('; ');
   final focus = FocusManager.instance.primaryFocus?.toString() ?? 'none';
   throw TestFailure(
     'Timed out waiting for $f\n  inputs: [$inputs]\n  menu items: [$menu]\n  pickers: [$pickers]\n  focus: $focus',
@@ -258,7 +262,7 @@ Future<(String, String)> enrolViaUi(WidgetTester t, String code) async {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('M0 + M1: enrol, forced password change, permissions, catalogue approval, lookup rename', (t) async {
+  testWidgets('M0–M3: enrol, password change, permissions, catalogue, lookups, farm, record task, Today', (t) async {
     try {
       await _flow(t);
     } on _Stop {
@@ -309,6 +313,7 @@ Future<void> _flow(WidgetTester t) async {
     await typeInto(t, find.widgetWithText(TextField, 'Repeat new password'), _newPassword);
     await t.tap(find.text('Save password'));
     await pumpUntil(t, find.text('Settings'));
+    await settle(t); // Android animates the old page out: let the transition finish before checking it is gone
     expect(find.text('Set your own password'), findsNothing);
     expect(find.text('Admin panel'), findsNothing, reason: 'farmers never reach the admin panel');
 
@@ -394,7 +399,7 @@ Future<void> _flow(WidgetTester t) async {
     await typeInto(t, find.widgetWithText(TextField, 'English label'), 'E2E soil $run');
     await t.tap(find.text('Save'));
     // New values go to the end of the list; earlier runs make it longer than the screen, so scroll to it.
-    await pumpUntil(t, find.textContaining('Loam')); // list reloaded (a seeded soil type)
+    await settle(t); // the list reloads; on a phone a seeded row like 'Loam' may be off-screen, so don't wait for one
     for (var i = 0; i < 30 && find.textContaining('E2E soil $run').evaluate().isEmpty; i++) {
       await t.drag(find.byType(ListView).last, const Offset(0, -300));
       await settle(t);
@@ -413,6 +418,91 @@ Future<void> _flow(WidgetTester t) async {
     final (_, soil) = await a.call('GET', '/v1/ref/lookups/soil_type');
     final v = (soil['items'] as List).cast<Map<String, dynamic>>().firstWhere((x) => x['code'] == 'e2e$run');
     expect((v['labels'] as Map)['en'], 'E2E renamed $run');
+
+    step('owner opens Today');
+    // ===== M2 + M3: the owner works in the farmer app
+    await t.tap(find.byTooltip('Settings'));
+    await signOutFromSettings(t);
+    await signIn(t, ownerA, _newPassword);
+    await pumpUntil(t, find.text('Today')); // sign-in returns to the last page (Settings): open the Today tab
+    await t.tap(find.text('Today').last);
+    await pumpUntil(t, find.text('Nothing due today'));
+
+    step('farm UI: add farm');
+    // M2: add a farm in the Farm tab (UI); it opens its schematic map
+    await t.tap(find.text('Farm').last);
+    await pumpUntil(t, find.byKey(const Key('farm-add')));
+    await t.tap(find.byKey(const Key('farm-add')));
+    await pumpUntil(t, find.byKey(const Key('farm-name')));
+    await typeInto(t, find.byKey(const Key('farm-name')), 'Home $run');
+    await typeInto(t, find.byKey(const Key('farm-area')), '2');
+    await t.tap(find.byKey(const Key('farm-save')));
+    await pumpUntil(t, find.textContaining('Home $run'));
+    final (_, farms) = await a.call('GET', '/v1/farms?q=${Uri.encodeQueryComponent('Home $run')}');
+    final farmId = ((farms['items'] as List).single as Map)['id'] as String;
+
+    step('API block/field/plot + overdue task');
+    // [API] M2: block → field → plot (the map editor's add-shape flow is covered by widget tests)
+    final (_, block) = await a.call('POST', '/v1/blocks', {'farm_id': farmId, 'name': 'North'});
+    final (_, field) = await a.call('POST', '/v1/fields', {'block_id': block['id'], 'name': 'Field $run'});
+    final (st4, plot) = await a.call('POST', '/v1/plots', {'field_id': field['id'], 'name': 'P1'});
+    expect(st4, 201, reason: '$plot');
+    final (_, types) = await a.call('GET', '/v1/ref/lookups/activity_type');
+    String typeId(String code) =>
+        ((types['items'] as List).cast<Map<String, dynamic>>().firstWhere((x) => x['code'] == code))['id'] as String;
+    final (st5, lateTask) = await a.call('POST', '/v1/activities', {
+      'field_id': field['id'],
+      'type': typeId('spray'),
+      'title': 'Late spray $run',
+      'due_at': DateTime.now().toUtc().subtract(const Duration(days: 2)).toIso8601String(),
+    });
+    expect(st5, 201, reason: '$lateTask');
+
+    step('record a task in the UI');
+    // M3: "+ Record" from Today → activity with place + type (UI), through the Outbox
+    await t.tap(find.text('Today').last);
+    await pumpUntil(t, find.byKey(const Key('record')));
+    await t.tap(find.byKey(const Key('record')));
+    await pumpUntil(t, find.byKey(const Key('record-activity')));
+    await t.tap(find.byKey(const Key('record-activity')));
+    await pumpUntil(t, find.byKey(const Key('record-place')));
+    await t.pump(const Duration(seconds: 2)); // structure sync + activity types load
+    await settle(t);
+    await t.tap(find.byKey(const Key('record-place')));
+    await pumpUntil(t, find.textContaining('Field $run › P1'));
+    await t.tap(find.textContaining('Field $run › P1').last);
+    await settle(t);
+    await t.tap(find.byKey(const Key('record-type')));
+    await pumpUntil(t, find.text('Irrigation'));
+    await t.tap(find.text('Irrigation').last);
+    await settle(t);
+    await typeInto(t, find.byKey(const Key('record-title')), 'Water P1 $run');
+    await t.tap(find.byKey(const Key('record-save')));
+    await pumpUntil(t, find.text('Saved'));
+
+    step('Today shows overdue + new task');
+    // M3: the overdue task appears in Today under "Overdue"; the new one (due today 18:00) is listed too
+    await pumpUntil(t, find.text('Late spray $run'));
+    await pumpUntil(t, find.text('Water P1 $run'));
+    expect(find.textContaining('Overdue ('), findsOneWidget);
+    final (_, tasks) = await a.call('GET', '/v1/activities?q=${Uri.encodeQueryComponent('Water P1 $run')}');
+    final created = (tasks['items'] as List).single as Map;
+    expect(created['plot_id'], plot['id']);
+    expect(created['field_id'], field['id'], reason: 'ancestors derived from the plot');
+
+    step('tick overdue task done');
+    await t.tap(find.byKey(Key('done-${lateTask['id']}')));
+    await settle(t);
+    await pumpUntil(t, find.text('Water P1 $run'));
+    expect(find.text('Late spray $run'), findsNothing);
+    final (_, done) = await a.call('GET', '/v1/activities/${lateTask['id']}');
+    expect(done['status'], 'done');
+    expect(done['done_at'], isNotNull);
+
+    step('Work tab lists open tasks');
+    await t.tap(find.text('Work').last);
+    await pumpUntil(t, find.text('Water P1 $run'));
+    expect(find.text('Late spray $run'), findsNothing, reason: 'done tasks leave the open list');
     step('ALL DONE');
   }
 }

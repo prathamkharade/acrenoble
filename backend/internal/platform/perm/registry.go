@@ -143,7 +143,9 @@ func Templates() []Template {
 		{Name: "Supervisor", Visibility: "all",
 			Permissions: append(pick(fieldMods, rw), pick([]string{"tasks_assign", "people", "stock", "assets", "water", "energy", "documents", "knowledge"}, []string{View, Create, Edit})...)},
 		{Name: "Field worker", Visibility: "assigned",
-			Permissions: append(pick([]string{"activities", "observations", "harvest", "attendance"}, []string{View, Create}), pick([]string{"catalog", "structure", "plants", "crops", "knowledge", "weather"}, []string{View})...)},
+			Permissions: append(append(pick([]string{"activities", "observations", "harvest", "attendance"}, []string{View, Create}),
+				"activities.edit"), // tick own tasks done; visibility=assigned limits it to their rows
+				pick([]string{"catalog", "structure", "plants", "crops", "knowledge", "weather"}, []string{View})...)},
 		{Name: "Accountant", SeeMoney: true, Visibility: "all",
 			Permissions: append(pick(moneyMods, nil), pick([]string{"people", "stock", "catalog", "reports", "documents"}, []string{View, Export})...)},
 		{Name: "Storekeeper", Visibility: "all",

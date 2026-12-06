@@ -6,6 +6,7 @@ import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../../../shared/widgets/paged_list_view.dart' show ContentWidth, EmptyState;
 import '../application/work_controllers.dart';
+import '../data/work_repository.dart';
 import 'record_sheet.dart';
 import 'task_tile.dart';
 
@@ -13,6 +14,16 @@ import 'task_tile.dart';
 /// Kept in the main bundle: it is the first screen after sign-in.
 class TodayPage extends ConsumerWidget {
   const TodayPage({super.key});
+
+  static Future<void> _done(BuildContext context, TodayController ctrl, WorkRow r) async {
+    try {
+      await ctrl.markDone(r);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiException.from(e).message)));
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -48,12 +59,12 @@ class TodayPage extends ConsumerWidget {
                   EmptyState(icon: Icons.wb_sunny_outlined, title: l.nothingDue, message: l.nothingDueBody),
                 if (d.overdue.isNotEmpty) ...[
                   Text('${l.overdue} (${d.overdue.length})', key: const Key('today-overdue'), style: t.titleMedium),
-                  for (final r in d.overdue) TaskTile(row: r, onDone: () => ctrl.markDone(r)),
+                  for (final r in d.overdue) TaskTile(row: r, onDone: () => _done(context, ctrl, r)),
                   const SizedBox(height: Tokens.md),
                 ],
                 if (d.dueToday.isNotEmpty) ...[
                   Text('${l.dueToday} (${d.dueToday.length})', style: t.titleMedium),
-                  for (final r in d.dueToday) TaskTile(row: r, onDone: () => ctrl.markDone(r)),
+                  for (final r in d.dueToday) TaskTile(row: r, onDone: () => _done(context, ctrl, r)),
                 ],
                 if (d.openObservations != null && d.openObservations! > 0) ...[
                   const SizedBox(height: Tokens.md),

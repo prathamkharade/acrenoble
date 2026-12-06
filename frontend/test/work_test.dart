@@ -1,3 +1,4 @@
+import 'package:app/core/network/api_exception.dart';
 import 'package:app/core/offline/outbox.dart';
 import 'package:app/features/work/data/work_repository.dart';
 import 'package:app/features/work/presentation/today_page.dart';
@@ -10,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 class _FakeRepo extends WorkRepository {
   _FakeRepo() : super(Dio(), Outbox(Dio()));
   final updates = <(String, Map<String, dynamic>)>[];
+  bool refuse = false;
 
   @override
   Future<TodayData> today() async => TodayData.fromJson({
@@ -40,6 +42,7 @@ class _FakeRepo extends WorkRepository {
 
   @override
   Future<WorkRow?> update(String table, WorkRow row, Map<String, dynamic> changes) async {
+    if (refuse) throw ApiException('permission_denied', 'You do not have permission', status: 403);
     updates.add((row.id, {...changes, 'version': row.version}));
     return null;
   }
@@ -74,6 +77,25 @@ void main() {
     expect(find.text('Spray F1'), findsNothing);
     expect(repo.updates.single.$1, 'a1');
     expect(repo.updates.single.$2, {'status': 'done', 'version': 1});
+  });
+
+  testWidgets('a refused mark-done puts the task back and says why', (t) async {
+    final repo = _FakeRepo()..refuse = true;
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [workRepositoryProvider.overrideWithValue(repo)],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: TodayPage(),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('done-a1')));
+    await t.pumpAndSettle();
+    expect(find.text('Spray F1'), findsOneWidget);
+    expect(find.text('You do not have permission'), findsOneWidget);
   });
 
   test('WorkRow open/overdue', () {

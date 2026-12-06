@@ -103,7 +103,7 @@ class _FarmMapPageState extends ConsumerState<FarmMapPage> {
     final kind = _field != null ? 'plots' : (_block != null ? 'fields' : 'blocks');
     final choice = await showModalBottomSheet<String>(
       context: context,
-      builder: (_) => SafeArea(
+      builder: (sheetCtx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -115,13 +115,13 @@ class _FarmMapPageState extends ConsumerState<FarmMapPage> {
                 'fields' => l.addField,
                 _ => l.addBlock,
               }),
-              onTap: () => Navigator.pop(context, kind),
+              onTap: () => Navigator.pop(sheetCtx, kind),
             ),
             ListTile(
               key: const Key('add-feature'),
               leading: const Icon(Icons.water_drop_outlined),
               title: Text(l.addFeature),
-              onTap: () => Navigator.pop(context, 'features'),
+              onTap: () => Navigator.pop(sheetCtx, 'features'),
             ),
           ],
         ),

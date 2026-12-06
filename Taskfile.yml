@@ -92,11 +92,10 @@ tasks:
     dir: frontend
     cmds: [flutter test]
   test:e2e:
-    desc: Flutter integration test on a device/emulator (flutter devices to list)
-    dir: frontend
-    cmds: [flutter test integration_test]
+    desc: Device end-to-end (M0–M3+) on the Android emulator with a real API + throwaway DB; ~2.5 min, 10 min hard limit (docs/TESTING.md)
+    cmds: [bash frontend/tool/e2e_android.sh]
   test:e2e:web:
-    desc: Browser e2e (sign up via Mailpit code, create a note). Needs infra:up, `task api`, chromedriver --port=4444
+    desc: Browser e2e (slow, 6+ min; CI runs it). Needs infra:up, `task api`, chromedriver --port=4444
     dir: frontend
     cmds:
       - flutter drive --driver=test_driver/integration_test.dart --target=integration_test/app_test.dart -d chrome --web-port 5000

@@ -166,16 +166,16 @@ class _PlotGridViewState extends ConsumerState<PlotGridView> {
     final l = AppLocalizations.of(context);
     final pick = await showModalBottomSheet<String>(
       context: context,
-      builder: (_) => SafeArea(
+      builder: (sheetCtx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(title: Text(g.code(i))),
-            ListTile(leading: const Icon(Icons.table_rows_outlined), title: Text(l.selectRow), onTap: () => Navigator.pop(context, 'row')),
+            ListTile(leading: const Icon(Icons.table_rows_outlined), title: Text(l.selectRow), onTap: () => Navigator.pop(sheetCtx, 'row')),
             ListTile(
               leading: const Icon(Icons.view_column_outlined),
               title: Text(l.selectColumn),
-              onTap: () => Navigator.pop(context, 'col'),
+              onTap: () => Navigator.pop(sheetCtx, 'col'),
             ),
           ],
         ),
@@ -189,7 +189,7 @@ class _PlotGridViewState extends ConsumerState<PlotGridView> {
     final l = AppLocalizations.of(context);
     final pick = await showModalBottomSheet<String>(
       context: context,
-      builder: (_) => SafeArea(
+      builder: (sheetCtx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -200,7 +200,7 @@ class _PlotGridViewState extends ConsumerState<PlotGridView> {
               ('blocked', l.kindBlocked),
               ('flagged', l.flagged),
             ])
-              ListTile(title: Text(l.selectAll(label)), onTap: () => Navigator.pop(context, k)),
+              ListTile(title: Text(l.selectAll(label)), onTap: () => Navigator.pop(sheetCtx, k)),
           ],
         ),
       ),
@@ -223,7 +223,7 @@ class _PlotGridViewState extends ConsumerState<PlotGridView> {
     final l = AppLocalizations.of(context);
     final action = await showModalBottomSheet<String>(
       context: context,
-      builder: (_) => SafeArea(
+      builder: (sheetCtx) => SafeArea(
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -238,7 +238,7 @@ class _PlotGridViewState extends ConsumerState<PlotGridView> {
                 ('removed', l.markRemoved, Icons.delete_outline),
                 ('replant', l.replant, Icons.park_outlined),
               ])
-                ListTile(key: Key('bulk-$a'), leading: Icon(icon), title: Text(label), onTap: () => Navigator.pop(context, a)),
+                ListTile(key: Key('bulk-$a'), leading: Icon(icon), title: Text(label), onTap: () => Navigator.pop(sheetCtx, a)),
             ],
           ),
         ),

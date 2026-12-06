@@ -22,7 +22,8 @@ update `docs/APP.md` Progress (done / next / open TODOs) and touched docs → co
 | Why things are the way they are | `docs/ARCHITECTURE.md#decisions` |
 
 ## Commands (Taskfile — works on Windows/WSL/Linux)
-`task infra:up` (Postgres+Mailpit) · `task api` · `task web` · `task test` · `task test:api` (e2e, needs DB) · `task lint` · `task db:pii-report`
+`task infra:up` (Postgres+Mailpit) · `task api` · `task web` · `task test` · `task test:api` (e2e, needs DB) · `task test:e2e` (Android emulator, ~2.5 min) · `task lint` · `task db:pii-report`
+Tests: `docs/TESTING.md` says which test to run when and its hard time limit. Never run the browser e2e locally by default.
 
 ## Non-negotiable rules
 - PUBLIC repo, all rights reserved: no secrets, real data, credentials or internal hostnames in git; new secrets → `.env.example` (empty/`DEV-ONLY`) + prod guard in `config.validate()` + test; permissive-licence deps only (`docs/app/RULES.md` §15).

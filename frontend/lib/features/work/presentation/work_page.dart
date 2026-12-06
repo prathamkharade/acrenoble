@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../../../shared/widgets/paged_list_view.dart';
 import '../application/work_controllers.dart';
@@ -43,8 +44,15 @@ class WorkPage extends ConsumerWidget {
               item: (c, r) => TaskTile(
                 row: r,
                 onDone: () async {
-                  await ref.read(workRepositoryProvider).update('activities', r, {'status': 'done'});
+                  try {
+                    await ref.read(workRepositoryProvider).update('activities', r, {'status': 'done'});
+                  } catch (e) {
+                    if (c.mounted) {
+                      ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(ApiException.from(e).message)));
+                    }
+                  }
                   await ref.read(workListProvider('activities').notifier).refresh();
+                  ref.invalidate(todayProvider);
                 },
               ),
             ),

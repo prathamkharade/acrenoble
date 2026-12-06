@@ -30,7 +30,7 @@ class _FarmsPageState extends ConsumerState<FarmsPage> {
     final name = TextEditingController(), acres = TextEditingController(), place = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (sheetCtx) => AlertDialog(
         title: Text(l.addFarm),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -54,8 +54,8 @@ class _FarmsPageState extends ConsumerState<FarmsPage> {
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(l.cancel)),
-          FilledButton(key: const Key('farm-save'), onPressed: () => Navigator.pop(context, true), child: Text(l.save)),
+          TextButton(onPressed: () => Navigator.pop(sheetCtx, false), child: Text(l.cancel)),
+          FilledButton(key: const Key('farm-save'), onPressed: () => Navigator.pop(sheetCtx, true), child: Text(l.save)),
         ],
       ),
     );

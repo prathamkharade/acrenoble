@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/pagination/paged.dart';
@@ -32,7 +34,13 @@ class TodayController extends AsyncNotifier<TodayData> {
         ),
       );
     }
-    await ref.read(workRepositoryProvider).update('activities', row, {'status': 'done'});
+    try {
+      await ref.read(workRepositoryProvider).update('activities', row, {'status': 'done'});
+      ref.invalidate(workListProvider('activities')); // the Work tab shows open tasks: reload it
+    } catch (_) {
+      await refresh(); // put the task back (e.g. 403 or a version conflict)
+      rethrow;
+    }
   }
 }
 
@@ -57,6 +65,9 @@ class WorkListController extends PagedNotifier<WorkRow> {
   Future<WorkRow> record(Map<String, dynamic> body) async {
     final r = await ref.read(workRepositoryProvider).record(table, body);
     upsertLocal(r, (a, b) => a.id == b.id);
+    // The first load may have started before this save reached the server and would then
+    // overwrite the row added above: reload once the save is done (offline rows are merged in).
+    unawaited(refresh());
     return r;
   }
 }
