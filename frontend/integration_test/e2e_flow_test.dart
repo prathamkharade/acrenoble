@@ -977,6 +977,102 @@ Future<void> _flow(WidgetTester t) async {
     final today = (w['days'] as List).first as Map;
     expect(today['source'], 'manual');
     expect(today['rain_mm'], 7);
+
+    // ===== M8: batch with no area (API) → Insights shows cost/kg and why yield/acre is missing (UI) → low-stock
+    // alert acknowledged (UI) → global search opens the field (UI)
+    step('API crop batch on East (no area), lot, expense, low-stock item');
+    final (_, crops) = await a.call('GET', '/v1/catalog?filter[kind]=crop&filter[status]=approved&limit=1');
+    final cropId = ((crops['items'] as List).first as Map)['id'];
+    final (stB, batch) = await a.call('POST', '/v1/crop-batches', {
+      'farm_id': farmId,
+      'crop_id': cropId,
+      'name': 'Batch $run',
+      'start_date': DateTime.now().subtract(const Duration(days: 30)).toIso8601String().substring(0, 10),
+    });
+    expect(stB, 201, reason: '$batch');
+    await a.call('POST', '/v1/batch-areas', {'batch_id': batch['id'], 'field_id': east['id']});
+    final (stL, _) = await a.call('POST', '/v1/lots', {
+      'qty': 100,
+      'unit': 'kg',
+      'crop_batch_id': batch['id'],
+      'sources': [
+        {'plot_id': p2['id']},
+      ],
+    });
+    expect(stL, 201);
+    final (_, cats) = await a.call('GET', '/v1/ref/lookups/expense_category');
+    final fuel = ((cats['items'] as List).cast<Map<String, dynamic>>().firstWhere((x) => x['code'] == 'fuel'))['id'];
+    final (stE, _) = await a.call('POST', '/v1/expenses', {
+      'date': DateTime.now().toIso8601String().substring(0, 10),
+      'category': fuel,
+      'amount': 1000,
+      'target_type': 'crop_batch',
+      'target_id': batch['id'],
+    });
+    expect(stE, 201);
+    final (_, icats) = await a.call('GET', '/v1/ref/lookups/item_category');
+    final (stI, _) = await a.call('POST', '/v1/items', {
+      'name': 'Low $run',
+      'category': ((icats['items'] as List).first as Map)['id'],
+      'unit': 'kg',
+      'min_stock': 5,
+    });
+    expect(stI, 201);
+
+    step('insights UI: cost/kg and the missing-area reason');
+    await t.tap(find.text('Settings').last);
+    await settle(t);
+    while (find.byTooltip('Back').evaluate().isNotEmpty) {
+      await t.tap(find.byTooltip('Back').last);
+      await settle(t);
+    }
+    // The More list keeps its scroll position (M7 scrolled down to Machines & water): back to the top first.
+    await pumpUntil(t, find.byKey(const Key('more-assets')));
+    await t.fling(find.byType(ListView).first, const Offset(0, 2000), 3000);
+    await settle(t);
+    await pumpUntil(t, find.byKey(const Key('more-insights')));
+    await t.ensureVisible(find.byKey(const Key('more-insights')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('more-insights')));
+    await pumpUntil(t, find.byKey(const Key('insights-recompute')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('insights-recompute')));
+    await pumpUntil(t, find.textContaining('Area of Field East $run not entered'));
+    final card = find.byKey(Key('batch-Batch $run'));
+    expect(
+      find.descendant(of: card, matching: find.byKey(const Key('metric-cost_per_kg'))).evaluate().map((e) => (e.widget as Text).data),
+      ['10'],
+    );
+
+    step('alerts UI: acknowledge low stock');
+    await t.tap(find.text('Alerts'));
+    await pumpUntil(t, find.byKey(const Key('alert-menu-stock_low')));
+    await settle(t);
+    expect(find.textContaining('Low $run: below minimum stock'), findsOneWidget);
+    await t.tap(find.byKey(const Key('alert-menu-stock_low')));
+    await settle(t);
+    await t.tap(find.text('Seen').last);
+    final (_, al) = await () async {
+      for (var i = 0; i < 50; i++) {
+        await t.pump(const Duration(milliseconds: 200));
+        final r = await a.call('GET', '/v1/alerts');
+        final low = (r.$2['items'] as List).cast<Map<String, dynamic>>().where((x) => x['rule'] == 'stock_low');
+        if (low.isNotEmpty && low.first['status'] == 'ack') return r;
+      }
+      throw TestFailure('alert not acknowledged');
+    }();
+    expect(al['items'], isNotEmpty);
+
+    step('search UI: find the field');
+    await t.tap(find.byKey(const Key('insights-search')));
+    await settle(t);
+    await t.enterText(find.byType(TextField).last, 'East $run');
+    await pumpUntil(t, find.byKey(Key('search-field-East $run')));
+    await t.tap(find.byKey(Key('search-field-East $run')));
+    await settle(t);
+    await t.pump(const Duration(seconds: 2));
+    await settle(t);
+    expect(find.textContaining('Page not found'), findsNothing);
     step('ALL DONE');
   }
 }

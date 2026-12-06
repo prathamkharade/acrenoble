@@ -270,6 +270,12 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   YoY 500→400; viewer sees no money metrics/evidence, cannot export or change alerts; 3 alerts open, ack, no duplicate,
   resolved when min stock cleared; other org 404 / no hits; CSV BOM + rows) + formula/anomaly unit tests; all Go tests
   on PG 18; screen matrix adds Insights, Alerts, Search (30 screens × 18 = 540 cases; Flutter 571/571); go vet, govulncheck, flutter analyze clean.
+  Follow-up 2026-12-06: Android UI e2e covers M8 and passed 3 runs in a row (M0–M8, ~4.5 min): batch on a field with no
+  area + lot 100 kg + expense 1000 + low-stock item (API) → More → Insights → Update now shows cost/kg 10 and "Area of
+  Field East … not entered" (UI) → Alerts: low stock → Seen (UI, API confirms ack) → search "East …" opens the farm (UI).
+  It found that the More list keeps its scroll position, so the step scrolls it to the top first. New
+  `test/insights_test.dart` (permissions per tab, each reason once, partial note, empty/not-computed/error states, resolve
+  removes the alert); Flutter 574/574; `flutter build web --release` builds with Insights as a deferred chunk.
 - Next: **M9** (documents vault + attachments, knowledge/SOPs, cover plans + absences, waste, ecology, certifications, risks).
 - Open TODOs: (28) M8 scope cuts: **no FCM push** (in-app alerts only; needs a Firebase service account secret +
   device-token table) and no daily digest; **"Ask your farm" not built**; no charts yet (numbers + YoY via API only;
