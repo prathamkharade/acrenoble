@@ -170,5 +170,17 @@
   "purchaseStatus_received": "प्राप्त",
   "purchaseStatus_paid": "भुगतान हुआ",
   "purchaseStatus_cancelled": "रद्द",
-  "purchaseStatus_rejected": "अस्वीकृत"
+  "purchaseStatus_rejected": "अस्वीकृत",
+  "product": "दवा / उत्पाद",
+  "dose": "मात्रा",
+  "doseInvalid": "0 से अधिक मात्रा लिखें",
+  "doseAboveMax": "मात्रा लेबल की अधिकतम सीमा ({max}) से अधिक है",
+  "ppeConfirm": "सुरक्षा उपकरण (PPE) पहने",
+  "ppeBody": "छिड़काव के समय दस्ताने, मास्क और पूरे कपड़े पहने गए थे।",
+  "ppeYes": "हाँ, पहने थे",
+  "ppeRequired": "छिड़काव पूरा करने से पहले सुरक्षा उपकरण की पुष्टि करें",
+  "phiDays": "कटाई से पहले {n} दिन रुकें",
+  "reiHours": "{n} घंटे खेत में न जाएँ",
+  "notSynced": "ऑफ़लाइन की गई एक प्रविष्टि सेव नहीं हुई: {reason}",
+  "doseMax": "अधिकतम {v}"
 }

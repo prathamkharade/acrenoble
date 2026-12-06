@@ -130,3 +130,7 @@ final outboxProvider = Provider<Outbox>((ref) {
   }, fireImmediately: true);
   return outbox;
 });
+
+/// Writes the server refused after an offline replay (e.g. harvest inside a spray's PHI).
+/// The shell shows each one so nothing disappears silently.
+final outboxFailureProvider = StreamProvider<(PendingWrite, ApiException)>((ref) => ref.watch(outboxProvider).failures);

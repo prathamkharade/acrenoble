@@ -6,6 +6,7 @@ import '../../app/router.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/offline/connectivity.dart';
 import '../../core/offline/outbox.dart';
+import '../../l10n/gen/app_localizations.dart';
 
 /// Adaptive navigation: bottom bar (phones) → rail (tablets) → extended rail
 /// (desktop web). Same destinations everywhere = predictable navigation.
@@ -21,6 +22,17 @@ class AppShell extends ConsumerWidget {
     final width = MediaQuery.sizeOf(context).width;
     final online = ref.watch(onlineProvider).value ?? true;
     ref.watch(outboxProvider); // start replaying queued writes
+    ref.listen(outboxFailureProvider, (_, next) {
+      final f = next.value;
+      if (f == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 10),
+          showCloseIcon: true,
+          content: Text(AppLocalizations.of(context).notSynced(f.$2.message)),
+        ),
+      );
+    });
     final body = Column(children: [
       if (!online) const OfflineBanner(),
       Expanded(child: shell),

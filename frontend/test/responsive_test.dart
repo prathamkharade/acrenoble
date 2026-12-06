@@ -1,0 +1,229 @@
+// Every field-work screen at real device sizes (small phone → laptop), with large text and
+// in Hindi: no overflow, nothing cut off, the main actions reachable. Flutter reports any
+// RenderFlex overflow as an exception, which fails the test.
+import 'dart:io';
+
+import 'package:app/core/access/org_access.dart';
+import 'package:app/core/offline/outbox.dart';
+import 'package:app/core/pagination/paged.dart';
+import 'package:app/core/storage/local_cache.dart';
+import 'package:app/features/auth/presentation/change_password_page.dart';
+import 'package:app/features/auth/presentation/sign_in_page.dart';
+import 'package:app/features/farm/data/farm_repository.dart';
+import 'package:app/features/farm/domain/plot_grid.dart';
+import 'package:app/features/farm/presentation/farm_map_page.dart';
+import 'package:app/features/farm/presentation/farms_page.dart';
+import 'package:app/features/farm/presentation/plot_grid_page.dart';
+import 'package:app/features/stock/data/stock_repository.dart';
+import 'package:app/features/stock/presentation/approvals_page.dart';
+import 'package:app/features/stock/presentation/stock_page.dart';
+import 'package:app/features/work/data/work_repository.dart';
+import 'package:app/features/work/presentation/record_sheet.dart';
+import 'package:app/features/work/presentation/today_page.dart';
+import 'package:app/features/work/presentation/work_page.dart';
+import 'package:app/l10n/gen/app_localizations.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
+import 'package:dio/dio.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:form_builder_validators/form_builder_validators.dart';
+import 'package:material_ui/material_ui.dart';
+
+const _long = 'Spray the whole north orchard block against mango hopper before the rain';
+
+Map<String, dynamic> _task(String id, {Map<String, dynamic>? chem}) => {
+  'id': id,
+  'title': '$_long $id',
+  'status': 'todo',
+  'priority': 'urgent',
+  'version': 1,
+  'due_at': '2026-12-05T12:30:00Z',
+  'overdue': true,
+  'chem': ?chem,
+};
+
+class _Work extends WorkRepository {
+  _Work() : super(Dio(), Outbox(Dio()));
+  @override
+  Future<TodayData> today() async => TodayData.fromJson({
+    'date': '2026-12-06',
+    'overdue': [_task('a1', chem: {'product_id': 'c1'}), _task('a2')],
+    'due_today': [_task('a3')],
+    'open_observations': 12,
+  });
+  @override
+  Future<PageData<WorkRow>> list(String table, ListQuery q, String? cursor, {Map<String, String> extra = const {}}) async =>
+      PageData([WorkRow(_task('w1')), WorkRow({..._task('w2'), 'name': _long, 'kind': 'disease', 'date': '2026-12-06', 'severity': 4})]);
+}
+
+class _Farm extends FarmRepository {
+  _Farm() : super(Dio(), Outbox(Dio()));
+  @override
+  Future<List<Map<String, dynamic>>> lookups(String key) async => [
+    {'id': 't-spray', 'code': 'spray', 'labels': {'en': 'Spray', 'hi': 'छिड़काव'}},
+    {'id': 't-irr', 'code': 'irrigation', 'labels': {'en': 'Irrigation', 'hi': 'सिंचाई'}},
+  ];
+  @override
+  Future<List<Map<String, dynamic>>> chemProducts() async => [
+    {
+      'id': 'c1',
+      'name': 'Imidacloprid 17.8% SL extra long trade name for testing wrap',
+      'attrs': {'phi_days': 7, 'rei_hours': 24, 'dose_max': 2, 'dose_unit': 'ml/l'},
+    },
+  ];
+  @override
+  Future<int> sync() async => 0;
+  @override
+  Future<PageData<Node>> listFarms(ListQuery q, String? cursor) async => PageData([
+    Node({'id': 'f1', 'name': 'Home farm with a rather long name $_long', 'area_m2': 80937, 'place_text': 'Nashik'}),
+  ]);
+  @override
+  Future<FarmLayout> layout(String farmId) async => FarmLayout.fromJson({
+    'farm': {'id': 'f1', 'name': 'Home farm', 'canvas': {'w': 1000, 'h': 1000, 'grid': 10}, 'layout_version': 1},
+    'blocks': [
+      {'id': 'b1', 'name': 'North orchard block', 'area_m2': 30000},
+      {'id': 'b2', 'name': 'B', 'area_m2': 1000},
+    ],
+    'fields': [{'id': 'fl1', 'block_id': 'b1', 'name': 'F1', 'area_m2': 8000}],
+    'plots': [],
+    'features': [],
+  });
+  @override
+  Future<PackedGrid> plants(String plotId) async => _grid(40, 60);
+}
+
+PackedGrid _grid(int rows, int perRow) {
+  final n = rows * perRow;
+  return PackedGrid.fromJson({
+    'plot_id': 'p1',
+    'plants_version': 1,
+    'layout': {'rows': rows, 'per_row': perRow, 'code_prefix': 'B1-F1-P1', 'stagger': false},
+    'ids': [for (var i = 0; i < n; i++) 'id$i'],
+    'row': [for (var r = 1; r <= rows; r++) for (var p = 1; p <= perRow; p++) r],
+    'pos': [for (var r = 1; r <= rows; r++) for (var p = 1; p <= perRow; p++) p],
+    'kind': List.filled(n, 0),
+    'status': List.filled(n, 0),
+    'health': List.filled(n, -1),
+    'variety': List.filled(n, -1),
+    'varieties': <String>[],
+    'flagged': <int>[],
+  });
+}
+
+class _Stock extends StockRepository {
+  _Stock() : super(Dio());
+  @override
+  Future<PageData<StockRow>> list(String path, ListQuery q, String? cursor, {Map<String, String> extra = const {}}) async =>
+      PageData(switch (path) {
+        '/v1/items' => [StockRow({'id': 'i1', 'name': '$_long item', 'unit': 'kg', 'balance': 123456.75, 'low': true})],
+        '/v1/purchases' => [
+          StockRow({'id': 'p1', 'party_name': 'Shri Ganesh Agro Kendra and Fertiliser Depot', 'date': '2026-12-06', 'status': 'approved', 'total': 1234567.5, 'lines': [{}, {}]}),
+        ],
+        _ => [StockRow({'id': 'ap1', 'summary': 'Purchase of 12 line(s) $_long', 'requester_name': 'Sanjay Kumar Patil', 'amount': 1234567.5})],
+      });
+}
+
+class _Owner extends OrgAccessController {
+  @override
+  Future<OrgAccess> build() async => const OrgAccess(isOwner: true);
+}
+
+const _sizes = <String, Size>{
+  'small phone 320×568': Size(320, 568),
+  'phone 360×800': Size(360, 800),
+  'large phone 412×915': Size(412, 915),
+  'phone landscape 800×360': Size(800, 360),
+  'tablet 800×1280': Size(800, 1280),
+  'laptop 1366×768': Size(1366, 768),
+};
+
+Future<void> _pump(WidgetTester t, Size size, Widget page, {double scale = 1, String lang = 'en'}) async {
+  t.view.physicalSize = size;
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
+  await t.pumpWidget(
+    ProviderScope(
+      overrides: [
+        workRepositoryProvider.overrideWithValue(_Work()),
+        farmRepositoryProvider.overrideWithValue(_Farm()),
+        stockRepositoryProvider.overrideWithValue(_Stock()),
+        orgAccessProvider.overrideWith(_Owner.new),
+      ],
+      child: MaterialApp(
+        locale: Locale(lang),
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          FormBuilderLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (c, child) => MediaQuery(
+          data: MediaQuery.of(c).copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        ),
+        home: page,
+      ),
+    ),
+  );
+  await t.pumpAndSettle();
+}
+
+
+
+void main() {
+  setUpAll(() async {
+    dotenv.loadFromString(envString: 'APP_NAME=AcreNoble\nAPI_BASE_URL=http://localhost:8080');
+    await LocalCache.initAt(Directory.systemTemp.createTempSync('resp').path);
+  });
+  final pages = <String, Widget Function()>{
+    'Today': () => const TodayPage(),
+    'Work': () => const WorkPage(),
+    'Stock': () => const StockPage(),
+    'Approvals': () => const ApprovalsPage(),
+    'Record': () => const RecordForm(table: 'activities'),
+    'Sign in': () => const SignInPage(),
+    'Farms': () => const FarmsPage(),
+    'Farm map': () => const FarmMapPage(farmId: 'f1'),
+    'Plot grid': () => const PlotGridPage(plotId: 'p1', title: 'North orchard › F1 › P1'),
+    'Change password': () => const ChangePasswordPage(),
+  };
+  for (final s in _sizes.entries) {
+    for (final p in pages.entries) {
+      for (final (scale, lang) in [(1.0, 'en'), (1.5, 'en'), (1.3, 'hi')]) {
+        testWidgets('${p.key} · ${s.key} · text ×$scale · $lang', (t) async {
+          await _pump(t, s.value, p.value(), scale: scale, lang: lang);
+          if (p.key == 'Record') {
+            // choose Spray: product, dose and PPE appear
+            await t.tap(find.byKey(const Key('record-type')));
+            await t.pumpAndSettle();
+            await t.tap(find.text(lang == 'hi' ? 'छिड़काव' : 'Spray').last);
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('record-product')), findsOneWidget);
+            await t.tap(find.byKey(const Key('record-product')));
+            await t.pumpAndSettle();
+            await t.tap(find.textContaining('Imidacloprid').last);
+            await t.pumpAndSettle();
+            await t.scrollUntilVisible(
+              find.byKey(const Key('record-ppe')),
+              100,
+              scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first,
+            );
+            expect(find.byKey(const Key('record-save')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Today') {
+            await t.drag(find.byType(ListView).first, const Offset(0, -300));
+            await t.pumpAndSettle();
+            await t.dragUntilVisible(find.byKey(const Key('done-a1')), find.byType(ListView).first, const Offset(0, 40));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('done-a1')).hitTestable(), findsOneWidget, reason: 'Mark done must not sit under the + Record button');
+          }
+          expect(t.takeException(), isNull);
+        });
+      }
+    }
+  }
+}

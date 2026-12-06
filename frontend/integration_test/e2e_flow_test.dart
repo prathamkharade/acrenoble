@@ -630,6 +630,65 @@ Future<void> _flow(WidgetTester t) async {
     await settle(t);
     await t.tap(find.byKey(const Key('more-stock')));
     await pumpUntil(t, find.text('90 l in stock'));
+
+    step('record a spray in the UI');
+    // "+ Record" → Spray → product (label PHI/REI shown) + dose; planned for today
+    Future<void> openRecord(String type) async {
+      await t.tap(find.text('Today').last);
+      await pumpUntil(t, find.byKey(const Key('record')));
+      await settle(t);
+      await t.tap(find.byKey(const Key('record')));
+      await pumpUntil(t, find.byKey(const Key('record-activity')));
+      await t.tap(find.byKey(const Key('record-activity')));
+      await pumpUntil(t, find.byKey(const Key('record-place')));
+      await t.pump(const Duration(seconds: 2));
+      await settle(t);
+      await t.tap(find.byKey(const Key('record-place')));
+      await pumpUntil(t, find.textContaining('Field $run › P1'));
+      await t.tap(find.textContaining('Field $run › P1').last);
+      await settle(t);
+      await t.tap(find.byKey(const Key('record-type')));
+      await pumpUntil(t, find.text(type));
+      await t.tap(find.text(type).last);
+      await settle(t);
+    }
+
+    await openRecord('Spray');
+    await pumpUntil(t, find.byKey(const Key('record-product')));
+    await t.tap(find.byKey(const Key('record-product')));
+    await pumpUntil(t, find.text('E2E-phi $run'));
+    await t.tap(find.text('E2E-phi $run').last);
+    await settle(t);
+    expect(find.textContaining('Wait 7 days before harvest'), findsOneWidget);
+    await typeInto(t, find.byKey(const Key('record-dose')), '1.5');
+    await typeInto(t, find.byKey(const Key('record-title')), 'UI spray $run');
+    await t.tap(find.byKey(const Key('record-save')));
+    await pumpUntil(t, find.text('UI spray $run'));
+    final (_, uiSprays) = await a.call('GET', '/v1/activities?q=${Uri.encodeQueryComponent('UI spray $run')}');
+    final uiSpray = (uiSprays['items'] as List).single as Map;
+    expect((uiSpray['chem'] as Map)['product_id'], cat['id']);
+    expect((uiSpray['chem'] as Map)['phi_days'], 7, reason: 'label PHI copied by the server');
+
+    step('tick spray done: PPE prompt');
+    await noSnackBar(t);
+    await t.scrollUntilVisible(find.byKey(Key('done-${uiSpray['id']}')), 150, scrollable: find.byType(Scrollable).first);
+    await settle(t);
+    await t.tap(find.byKey(Key('done-${uiSpray['id']}')));
+    await pumpUntil(t, find.byKey(const Key('ppe-yes')));
+    await t.tap(find.byKey(const Key('ppe-yes')));
+    await settle(t);
+    final (_, sprayed) = await a.call('GET', '/v1/activities/${uiSpray['id']}');
+    expect(sprayed['status'], 'done');
+    expect((sprayed['chem'] as Map)['ppe_confirmed'], true);
+
+    step('harvest in UI refused inside PHI');
+    await openRecord('Harvest');
+    await typeInto(t, find.byKey(const Key('record-title')), 'Pick P1 $run');
+    await t.tap(find.byKey(const Key('record-save')));
+    await pumpUntil(t, find.textContaining('waiting period (PHI)'));
+    expect(find.byKey(const Key('record-save')), findsOneWidget, reason: 'the form stays open so the user can change the date');
+    final (_, picks) = await a.call('GET', '/v1/activities?q=${Uri.encodeQueryComponent('Pick P1 $run')}');
+    expect(picks['items'], isEmpty);
     step('ALL DONE');
   }
 }

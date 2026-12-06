@@ -214,5 +214,22 @@
   "purchaseStatus_received": "Received",
   "purchaseStatus_paid": "Paid",
   "purchaseStatus_cancelled": "Cancelled",
-  "purchaseStatus_rejected": "Rejected"
+  "purchaseStatus_rejected": "Rejected",
+  "product": "Product",
+  "dose": "Dose",
+  "doseInvalid": "Enter a dose greater than 0",
+  "doseAboveMax": "Dose is above the label maximum ({max})",
+  "@doseAboveMax": {"placeholders": {"max": {"type": "String"}}},
+  "ppeConfirm": "Protective gear (PPE) worn",
+  "ppeBody": "Gloves, mask and full clothing were worn while spraying.",
+  "ppeYes": "Yes, it was worn",
+  "ppeRequired": "Confirm protective gear before marking a spray done",
+  "phiDays": "Wait {n} days before harvest",
+  "@phiDays": {"placeholders": {"n": {"type": "String"}}},
+  "reiHours": "Keep out {n} h",
+  "@reiHours": {"placeholders": {"n": {"type": "String"}}},
+  "notSynced": "An entry made offline was not saved: {reason}",
+  "@notSynced": {"placeholders": {"reason": {"type": "String"}}},
+  "doseMax": "Max {v}",
+  "@doseMax": {"placeholders": {"v": {"type": "String"}}}
 }

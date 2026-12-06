@@ -173,11 +173,7 @@ class _PlotGridViewState extends ConsumerState<PlotGridView> {
           children: [
             ListTile(title: Text(g.code(i))),
             ListTile(leading: const Icon(Icons.table_rows_outlined), title: Text(l.selectRow), onTap: () => Navigator.pop(sheetCtx, 'row')),
-            ListTile(
-              leading: const Icon(Icons.view_column_outlined),
-              title: Text(l.selectColumn),
-              onTap: () => Navigator.pop(sheetCtx, 'col'),
-            ),
+            ListTile(leading: const Icon(Icons.view_column_outlined), title: Text(l.selectColumn), onTap: () => Navigator.pop(sheetCtx, 'col')),
           ],
         ),
       ),
@@ -267,15 +263,20 @@ class _PlotGridViewState extends ConsumerState<PlotGridView> {
             spacing: Tokens.sm,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              DropdownButton<ColourBy>(
-                value: _by,
-                onChanged: (v) => setState(() => _by = v ?? _by),
-                items: [
-                  DropdownMenuItem(value: ColourBy.status, child: Text(l.colourByStatus)),
-                  DropdownMenuItem(value: ColourBy.health, child: Text(l.colourByHealth)),
-                  DropdownMenuItem(value: ColourBy.variety, child: Text(l.colourByVariety)),
-                  DropdownMenuItem(value: ColourBy.flag, child: Text(l.colourByFlag)),
-                ],
+              // Narrow phone or large text: the picker takes the full row so its label can shrink.
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width - 2 * Tokens.sm),
+                child: DropdownButton<ColourBy>(
+                  isExpanded: MediaQuery.sizeOf(context).width / MediaQuery.textScalerOf(context).scale(1) < 400,
+                  value: _by,
+                  onChanged: (v) => setState(() => _by = v ?? _by),
+                  items: [
+                    DropdownMenuItem(value: ColourBy.status, child: Text(l.colourByStatus)),
+                    DropdownMenuItem(value: ColourBy.health, child: Text(l.colourByHealth)),
+                    DropdownMenuItem(value: ColourBy.variety, child: Text(l.colourByVariety)),
+                    DropdownMenuItem(value: ColourBy.flag, child: Text(l.colourByFlag)),
+                  ],
+                ),
               ),
               FilterChip(
                 key: const Key('grid-select-mode'),
@@ -285,8 +286,7 @@ class _PlotGridViewState extends ConsumerState<PlotGridView> {
               ),
               TextButton.icon(onPressed: _selectWhere, icon: const Icon(Icons.filter_alt_outlined), label: Text(l.selectWhere)),
               if (sel.isNotEmpty) TextButton(onPressed: _ctl.clear, child: Text(l.clearSelection)),
-              if (widget.state.queued > 0)
-                Chip(avatar: const Icon(Icons.cloud_off, size: 18), label: Text(l.queuedChanges(widget.state.queued))),
+              if (widget.state.queued > 0) Chip(avatar: const Icon(Icons.cloud_off, size: 18), label: Text(l.queuedChanges(widget.state.queued))),
             ],
           ),
         ),
@@ -308,9 +308,7 @@ class _PlotGridViewState extends ConsumerState<PlotGridView> {
                     if (i >= 0) _rowOrColumn(i);
                   },
                   onPanStart: _selectMode ? (d) => setState(() => _dragStart = _toGrid(d.localPosition)) : null,
-                  onPanUpdate: _selectMode && _dragStart != null
-                      ? (d) => setState(() => _drag = Rect.fromPoints(_dragStart!, _toGrid(d.localPosition)))
-                      : null,
+                  onPanUpdate: _selectMode && _dragStart != null ? (d) => setState(() => _drag = Rect.fromPoints(_dragStart!, _toGrid(d.localPosition))) : null,
                   onPanEnd: _selectMode
                       ? (_) {
                           if (_drag != null) _ctl.select(g.inRect(_drag!));
@@ -395,7 +393,7 @@ class _Legend extends StatelessWidget {
                   child: icon == null ? null : Icon(icon, size: 14, color: Theme.of(context).colorScheme.onSurface),
                 ),
                 const SizedBox(width: Tokens.xs),
-                Text(label),
+                Flexible(child: Text(label)), // wraps on narrow phones / large text
               ],
             ),
         ],

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/app_theme.dart';
 import '../../core/pagination/paged.dart';
+import 'adaptive_fab.dart';
 
 /// Generic list with pull-to-refresh, infinite scroll, empty/error/offline
 /// states. Pair with a [PagedNotifier]:
@@ -73,7 +74,7 @@ class _PagedListViewState<T> extends State<PagedListView<T>> {
           if (s.error != null) {
             return TextButton(onPressed: widget.onLoadMore, child: const Text('Could not load more — retry'));
           }
-          return const SizedBox(height: Tokens.xxl);
+          return const SizedBox(height: fabClearance); // room under the floating button
         },
       );
     }

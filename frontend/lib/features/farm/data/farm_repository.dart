@@ -148,13 +148,7 @@ class FarmRepository {
   }
 
   /// Saves shapes; a stale layout_version throws [LayoutConflict] with the server's copy.
-  Future<FarmLayout> saveLayout(
-    String farmId,
-    int layoutVersion,
-    List<({String kind, Node node})> changed, {
-    Size? canvas,
-    double? grid,
-  }) async {
+  Future<FarmLayout> saveLayout(String farmId, int layoutVersion, List<({String kind, Node node})> changed, {Size? canvas, double? grid}) async {
     try {
       final r = await _dio.put<Map<String, dynamic>>(
         '/v1/farms/$farmId/layout',
@@ -162,8 +156,7 @@ class FarmRepository {
           'layout_version': layoutVersion,
           if (canvas != null) 'canvas': {'w': canvas.width, 'h': canvas.height, 'grid': grid ?? 10},
           'items': [
-            for (final c in changed)
-              {'kind': c.kind, 'id': c.node.id, 'shape': c.node.json['shape'], if (c.kind == 'blocks') 'colour': c.node.colour},
+            for (final c in changed) {'kind': c.kind, 'id': c.node.id, 'shape': c.node.json['shape'], if (c.kind == 'blocks') 'colour': c.node.colour},
           ],
         },
       );
@@ -192,10 +185,7 @@ class FarmRepository {
     try {
       final r = await _dio.get<Map<String, dynamic>>(
         '/v1/plots/$plotId/plants',
-        options: Options(
-          headers: {if (cached?['etag'] != null) 'If-None-Match': cached!['etag']},
-          validateStatus: (s) => s != null && (s < 300 || s == 304),
-        ),
+        options: Options(headers: {if (cached?['etag'] != null) 'If-None-Match': cached!['etag']}, validateStatus: (s) => s != null && (s < 300 || s == 304)),
       );
       if (r.statusCode == 304 && cached != null) return PackedGrid.fromJson((cached['body'] as Map).cast<String, dynamic>());
       await LocalCache.putJson(key, {'etag': r.headers.value('etag'), 'body': r.data});
@@ -242,14 +232,34 @@ class FarmRepository {
     }
   }
 
+  /// Crop-protection products the org can use (approved or its own), banned ones left out.
+  /// Cached so a spray can be recorded offline.
+  Future<List<Map<String, dynamic>>> chemProducts() async {
+    const key = 'catalog:chem';
+    List<Map<String, dynamic>> rows(Map<String, dynamic> d) => [
+      for (final x in (d['items'] as List))
+        if ((x as Map)['reg_status'] != 'banned') x.cast<String, dynamic>(),
+    ];
+    try {
+      final r = await _dio.get<Map<String, dynamic>>(
+        '/v1/catalog',
+        queryParameters: {'filter[kind][in]': 'pesticide,fungicide,herbicide,bio_input', 'sort': 'name', 'limit': 100},
+      );
+      await LocalCache.putJson(key, r.data);
+      return rows(r.data!);
+    } catch (e) {
+      final cached = LocalCache.getJson<Map<String, dynamic>>(key);
+      if (cached != null) return rows(cached);
+      throw ApiException.from(e);
+    }
+  }
+
   /// Delta sync of structure rows (GET /v1/sync): keeps the farm list readable offline.
   Future<int> sync() async {
     final since = LocalCache.getJson<String>('sync:since');
     final r = await _dio.get<Map<String, dynamic>>('/v1/sync', queryParameters: {'since': ?since});
     final data = r.data!;
-    final store = (LocalCache.getJson<Map<String, dynamic>>('sync:rows') ?? {}).map(
-      (k, v) => MapEntry(k, (v as Map).cast<String, dynamic>()),
-    );
+    final store = (LocalCache.getJson<Map<String, dynamic>>('sync:rows') ?? {}).map((k, v) => MapEntry(k, (v as Map).cast<String, dynamic>()));
     var n = 0;
     for (final t in const ['farms', 'blocks', 'fields', 'plots', 'features']) {
       final rows = store.putIfAbsent(t, () => <String, dynamic>{});

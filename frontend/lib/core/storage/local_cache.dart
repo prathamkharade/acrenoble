@@ -17,6 +17,13 @@ class LocalCache {
     _prefs = await Hive.openBox<String>('prefs');
   }
 
+  /// Tests: open the boxes in [dir] (no path_provider in widget tests).
+  static Future<void> initAt(String dir) async {
+    Hive.init(dir);
+    _cache = await Hive.openBox<String>('cache');
+    _prefs = await Hive.openBox<String>('prefs');
+  }
+
   static Future<void> putJson(String key, Object? value) =>
       _cache.put(key, jsonEncode({'v': value, 't': DateTime.now().toIso8601String()}));
 

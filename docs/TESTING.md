@@ -22,6 +22,7 @@ Every run has a hard time limit. If a run is not finished inside its limit, stop
 | Test | When | Command | Normal time | Hard limit |
 |---|---|---|---|---|
 | Go unit | every change | `go test ./internal/<pkg>/...` | seconds | 2 min |
+| Screen sizes | any UI change | `flutter test test/responsive_test.dart` (10 screens × 6 sizes 320×568 → 1366×768 × text 1.0/1.5/Hindi 1.3; fails on overflow or a hidden Mark done) | 20 s | 2 min |
 | Flutter unit/widget | every Flutter change | `flutter test test/<file>` · all: `flutter test` | < 1 min | 3 min |
 | API end-to-end (all milestones) | backend changes, end of milestone | `TEST_DATABASE_URL=… go test -count=1 -p 1 ./...` (DB: Postgres 18) | ~20 s | 5 min |
 | Device end-to-end (M0–M3+) | end of milestone, UI flows changed | `bash frontend/tool/e2e_android.sh` | ~2.5 min | 10 min (built into the script) |

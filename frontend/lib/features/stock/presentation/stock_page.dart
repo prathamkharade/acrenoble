@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/access/org_access.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
+import '../../../shared/widgets/adaptive_fab.dart';
 import '../../../shared/widgets/paged_list_view.dart';
 import '../application/stock_controllers.dart';
 import '../data/stock_repository.dart';
@@ -45,12 +46,7 @@ class StockPage extends ConsumerWidget {
         ),
         floatingActionButton: !canAdd
             ? null
-            : FloatingActionButton.extended(
-                key: const Key('stock-add-item'),
-                onPressed: () => _addItem(context, ref),
-                icon: const Icon(Icons.add),
-                label: Text(l.addItem),
-              ),
+            : AdaptiveFab(key: const Key('stock-add-item'), onPressed: () => _addItem(context, ref), icon: Icons.add, label: l.addItem),
         body: TabBarView(
           children: [
             _StockList(

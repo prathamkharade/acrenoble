@@ -197,14 +197,25 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   districts with centroids in M7.
   (3) Done in M4 (approval engine). M5 must call `approvals.Request` for payment/expense/worker_advance and register appliers.
   (21) M4 scope cuts: no purchase create/edit form, party screens, approval-rule editor or manual stock-move form in
-  Flutter (API only); stock issue/receive are online-only (not through the Outbox yet, RULES §8 wants them offline); spray
-  form in "+ Record" has no chem fields (product/dose/PPE) yet, so PHI/REI is API-only for now; quantities are in the item's
+  Flutter (API only); stock issue/receive are online-only (not through the Outbox yet, RULES §8 wants them offline);
+  activity inputs are added through the API only (no picker in "+ Record" yet); quantities are in the item's
   unit (no unit conversion); `transfer` between stores not built; deleting a done activity does not return its issued
   inputs; item `expiring`/low-stock alerts arrive with M8 alerts; asset_purchase only marks the purchase (assets in M7).
   (22) Done 2026-12-06: Android UI e2e covers M4 and passes (M0–M4, ~2.3 min): add item (UI), storekeeper purchase over the
   threshold [API] → owner approves in the Approvals inbox (UI) → receive in Stock (UI) → balance 100 → spray with input at FIFO
   + harvest inside PHI refused [API] → Stock shows 90. It found and we fixed: platform admins saw Stock/Approvals menu items
   (pushed Sign out off-screen), Stock lists stale after reopening (provider now auto-dispose).
+  (23) Done 2026-12-06: spray UI. "+ Record" → Spray shows product (catalogue crop-protection items, cached offline, banned
+  left out) with the label's PHI/REI/max dose, dose, PPE; client checks dose ≤ label max and PPE before "already done".
+  Ticking a spray done (Today/Work) asks "PPE worn?" and sends `chem.ppe_confirmed`. Server refusals (PHI, REI, approval)
+  show their message and keep the form open. Offline writes the server later refuses now show a 10 s snackbar ("not
+  saved: <reason>") instead of vanishing. Android e2e adds: record spray (UI) → tick done with PPE prompt (UI) → harvest
+  on the same plot refused with the PHI reason (UI); passes (M0–M4, ~2.6 min).
+  (24) Done 2026-12-06: screen sizes. `test/responsive_test.dart` renders Today, Work, Stock, Approvals, Record (spray),
+  Sign in, Change password, Farms, Farm map and Plot grid at 320×568, 360×800, 412×915, 800×360, 800×1280, 1366×768 with
+  text ×1.0, ×1.5 and Hindi ×1.3 (180 cases). Fixed: "+ Record"/"Add item" buttons covered a row's Mark done on small
+  phones with large text (now icon-only below 360 dp of effective width + 96 px list clearance); plot-grid legend and
+  colour-by picker overflowed at ×1.5. Not covered there: admin panel (desktop-first) and the map editor's edit mode.
   (4) Kit self-signup endpoints (`/auth/register`, OTP signup) still exist; users without an org get 403
   `no_org` on org routes but can still use notes/media. Disable or gate them before M11.
   (5) Members/roles UI in Flutter still not built (API only); do it early in M2 or as its own step.

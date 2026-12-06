@@ -15,7 +15,7 @@ class TodayController extends AsyncNotifier<TodayData> {
   }
 
   /// Tick a task done. Optimistic: the row leaves the list at once; offline it is queued.
-  Future<void> markDone(WorkRow row) async {
+  Future<void> markDone(WorkRow row, [Map<String, dynamic> changes = const {'status': 'done'}]) async {
     final cur = state.value;
     if (cur != null) {
       state = AsyncData(
@@ -35,7 +35,7 @@ class TodayController extends AsyncNotifier<TodayData> {
       );
     }
     try {
-      await ref.read(workRepositoryProvider).update('activities', row, {'status': 'done'});
+      await ref.read(workRepositoryProvider).update('activities', row, changes);
       ref.invalidate(workListProvider('activities')); // the Work tab shows open tasks: reload it
     } catch (_) {
       await refresh(); // put the task back (e.g. 403 or a version conflict)
@@ -59,8 +59,7 @@ class WorkListController extends PagedNotifier<WorkRow> {
   };
 
   @override
-  Future<PageData<WorkRow>> fetch(ListQuery query, String? cursor) =>
-      ref.read(workRepositoryProvider).list(table, query, cursor);
+  Future<PageData<WorkRow>> fetch(ListQuery query, String? cursor) => ref.read(workRepositoryProvider).list(table, query, cursor);
 
   Future<WorkRow> record(Map<String, dynamic> body) async {
     final r = await ref.read(workRepositoryProvider).record(table, body);
@@ -72,6 +71,4 @@ class WorkListController extends PagedNotifier<WorkRow> {
   }
 }
 
-final workListProvider = NotifierProvider.family<WorkListController, PagedState<WorkRow>, String>(
-  WorkListController.new,
-);
+final workListProvider = NotifierProvider.family<WorkListController, PagedState<WorkRow>, String>(WorkListController.new);

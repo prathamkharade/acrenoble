@@ -4,10 +4,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/access/org_access.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
+import '../../../shared/widgets/adaptive_fab.dart';
 import '../../../shared/widgets/paged_list_view.dart';
 import '../application/work_controllers.dart';
 import '../data/work_repository.dart';
 import 'record_sheet.dart';
+import 'spray.dart';
 import 'task_tile.dart';
 import 'work_labels.dart';
 
@@ -35,12 +37,7 @@ class WorkPage extends ConsumerWidget {
         ),
         floatingActionButton: !canRecord
             ? null
-            : FloatingActionButton.extended(
-          key: const Key('work-record'),
-          onPressed: () => showRecordSheet(context, ref),
-          icon: const Icon(Icons.add),
-          label: Text(l.record),
-        ),
+            : AdaptiveFab(key: const Key('work-record'), onPressed: () => showRecordSheet(context, ref), icon: Icons.add, label: l.record),
         body: TabBarView(
           children: [
             _WorkList(
@@ -51,16 +48,18 @@ class WorkPage extends ConsumerWidget {
                 onDone: !canDone
                     ? null
                     : () async {
-                  try {
-                    await ref.read(workRepositoryProvider).update('activities', r, {'status': 'done'});
-                  } catch (e) {
-                    if (c.mounted) {
-                      ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(ApiException.from(e).message)));
-                    }
-                  }
-                  await ref.read(workListProvider('activities').notifier).refresh();
-                  ref.invalidate(todayProvider);
-                },
+                        final changes = await doneChanges(c, r);
+                        if (changes == null) return;
+                        try {
+                          await ref.read(workRepositoryProvider).update('activities', r, changes);
+                        } catch (e) {
+                          if (c.mounted) {
+                            ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(ApiException.from(e).message)));
+                          }
+                        }
+                        await ref.read(workListProvider('activities').notifier).refresh();
+                        ref.invalidate(todayProvider);
+                      },
               ),
             ),
             _WorkList(
@@ -71,11 +70,7 @@ class WorkPage extends ConsumerWidget {
                   leading: const Icon(Icons.bug_report_outlined),
                   title: Text(kindLabel(l, r.kind ?? 'pest')),
                   subtitle: Text(
-                    [
-                      r.json['date'] ?? '',
-                      if (r.json['severity'] != null) '${l.severity}: ${r.json['severity']}',
-                      if (r.pending) l.waitingToSync,
-                    ].join(' · '),
+                    [r.json['date'] ?? '', if (r.json['severity'] != null) '${l.severity}: ${r.json['severity']}', if (r.pending) l.waitingToSync].join(' · '),
                   ),
                 ),
               ),
@@ -115,8 +110,7 @@ class _WorkList extends ConsumerWidget {
         onLoadMore: ctrl.loadMore,
         header: SearchFilterBar(
           hint: AppLocalizations.of(context).search,
-          onSearch: (q) =>
-              ctrl.setQuery(state.query.copyWith(q: q, sort: q.isEmpty ? ctrl.initialQuery.sort : 'relevance')),
+          onSearch: (q) => ctrl.setQuery(state.query.copyWith(q: q, sort: q.isEmpty ? ctrl.initialQuery.sort : 'relevance')),
         ),
         empty: empty,
         itemBuilder: item,
