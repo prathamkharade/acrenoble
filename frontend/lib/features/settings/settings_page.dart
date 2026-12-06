@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/preferences.dart';
 import '../../app/theme/app_theme.dart';
+import '../../core/access/org_access.dart';
 import '../../core/config/env.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
@@ -46,6 +47,10 @@ class SettingsPage extends ConsumerWidget {
           if (user != null) ListTile(leading: const CircleAvatar(child: Icon(Icons.person)), title: Text(user.displayName), subtitle: Text(user.username ?? user.email ?? '')),
           if (user != null && user.isPlatformAdmin)
             ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: Text(l.adminPanel), onTap: () => context.go('/admin')),
+          if (ref.watch(canProvider('stock.view')))
+            ListTile(key: const Key('more-stock'), leading: const Icon(Icons.inventory_2_outlined), title: Text(l.stock), onTap: () => context.go('/settings/stock')),
+          if (ref.watch(canProvider('approvals.view')))
+            ListTile(key: const Key('more-approvals'), leading: const Icon(Icons.verified_outlined), title: Text(l.approvals), onTap: () => context.go('/settings/approvals')),
           _Header(l.appearance),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Tokens.md),

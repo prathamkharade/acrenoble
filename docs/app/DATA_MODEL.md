@@ -70,8 +70,8 @@ cannot edit them.
 ## Work (the activity ledger — one table for planned tasks and done work)
 | Table | Fields | Index / filters / offline |
 |---|---|---|
-| activities | type lk:* (land prep, sowing, irrigation, fertigation, spray, pruning, weeding, harvest, repair, machine work, soil sample, other…), title, targets* (default: selected place), crop_batch_id (derived), assignee (user/person/team)*, created_by*, priority(low/normal/high/urgent)* default normal, due_at, status(todo/in_progress/done/cancelled/blocked)*, done_at, approval_status, schedule_id, sop_id, chem{product, dose, dilution, method, target subject, REI/PHI days, ppe_confirmed, weather snapshot} | filters: status, type, assignee, priority, due range, field, batch, overdue · sorts: due, priority, updated · q title · offline yes |
-| activity_inputs | activity_id*, item_id*, qty*, unit*, cost (FIFO from stock) | → stock_moves issue |
+| activities | type lk:* (land prep, sowing, irrigation, fertigation, spray, pruning, weeding, harvest, repair, machine work, soil sample, other…), title, targets* (default: selected place), crop_batch_id (derived), assignee (user/person/team)*, created_by*, priority(low/normal/high/urgent)* default normal, due_at, status(todo/in_progress/done/cancelled/blocked)*, done_at, approval_status, schedule_id, sop_id, chem{product, dose, dilution, method, target subject, phi_days, rei_hours (copied from the label), ppe_confirmed, weather snapshot} | filters: status, type, assignee, priority, due range, field, batch, overdue · sorts: due, priority, updated · q title · offline yes |
+| activity_inputs | activity_id*, item_id*, qty* (item unit), cost (FIFO, once issued), issued | → stock_moves issue when the activity is done, return when reopened |
 | activity_labour | activity_id*, person/team*, hours or units*, wage cost | → worker_ledger wage_earned (piece/daily) |
 | activity_machine | activity_id*, asset_id*, hours, meter_start/end, fuel_qty, area_covered | |
 | activity_resources | activity_id*, kind(water/energy/fuel)*, qty*, unit*, source feature/meter | water/energy per batch |
@@ -83,7 +83,7 @@ cannot edit them.
 | items | name*, category lk:* (seed, fertilizer, pesticide…, fuel, spare, packaging, tool, ppe), catalog_id cat:, unit*, min_stock, reorder_qty, store feature, default_price | filters: category, low stock, expiring · q name/brand |
 | stock_moves | item_id*, kind*(purchase_in/issue/return/adjust/damage/transfer/harvest_in/sale_out), qty*, unit_cost, batch_no, expiry_on, store, ref(entity,id), date* | balance view item_stock; FIFO/FEFO · offline issue/receive |
 | parties | kind*(supplier/buyer/service/labour_contractor/lab/vet/transporter), name*, contact_name, phone, gstin, terms, credit_days, rating 1–5, products[] | contact_name T1, phone T2 · filters: kind, rating · q |
-| purchases | party_id, date*, status*(draft/pending/approved/ordered/received/paid/cancelled), lines(item*, qty*, price, tax), total, paid, invoice doc, is_asset | filters: status, party, date, unpaid |
+| purchases | party_id, date*, status*(draft/pending/approved/ordered/received/paid/cancelled/rejected), lines(item*, qty*, price, tax), total, paid, invoice doc, is_asset | filters: status, party, date, unpaid |
 
 ## People & money
 | Table | Fields | Index / filters / offline |

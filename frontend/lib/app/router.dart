@@ -13,6 +13,8 @@ import '../features/farm/presentation/farms_page.dart' deferred as farms;
 import '../features/farm/presentation/plot_grid_page.dart' deferred as plot_grid;
 import '../features/media/media_page.dart' deferred as media;
 import '../features/settings/settings_page.dart' deferred as settings;
+import '../features/stock/presentation/approvals_page.dart' deferred as approvals;
+import '../features/stock/presentation/stock_page.dart' deferred as stock;
 import '../features/work/presentation/today_page.dart';
 import '../features/work/presentation/work_page.dart' deferred as work;
 import '../shared/widgets/app_shell.dart';
@@ -115,6 +117,13 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: '/settings',
                 builder: (_, _) => DeferredPage(settings.loadLibrary, () => settings.SettingsPage()),
+                routes: [
+                  GoRoute(path: 'stock', builder: (_, _) => DeferredPage(stock.loadLibrary, () => stock.StockPage())),
+                  GoRoute(
+                    path: 'approvals',
+                    builder: (_, _) => DeferredPage(approvals.loadLibrary, () => approvals.ApprovalsPage()),
+                  ),
+                ],
               ),
             ],
           ),

@@ -15,6 +15,7 @@ import (
 	recoverer "github.com/gofiber/fiber/v3/middleware/recover"
 	"github.com/gofiber/fiber/v3/middleware/requestid"
 
+	"app/internal/approvals"
 	"app/internal/auth"
 	"app/internal/catalog"
 	"app/internal/media"
@@ -26,6 +27,7 @@ import (
 	"app/internal/platform/perm"
 	"app/internal/platform/refs"
 	"app/internal/refdata"
+	"app/internal/stock"
 	"app/internal/structure"
 	"app/internal/users"
 	"app/internal/work"
@@ -120,6 +122,8 @@ func New(d *kit.Deps) *fiber.App {
 	catalog.Register(v1.Group("/catalog", requireAuth, member, idem), d)
 	structure.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	work.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
+	stock.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
+	approvals.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	// ↑ register new org modules here: x.Register(v1.Group("/x", requireAuth, member, idem), d)
 	//   and gate each route with perm.Require("<module>.<action>").
 

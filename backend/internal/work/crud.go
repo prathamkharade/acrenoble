@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"app/internal/approvals"
 	"app/internal/platform/db"
 	"app/internal/platform/history"
 	"app/internal/platform/httpx"
@@ -42,6 +43,7 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 		r.Patch("/:id", perm.Require(e.module+".edit"), m.update(e))
 		r.Delete("/:id", perm.Require(e.module+".delete"), m.delete(e))
 	}
+	approvals.OnDecision("activities", decideActivity)
 	group("/today").Get("/", perm.Require("activities.view"), m.today)
 	group("/work-sync").Get("/", perm.Require("activities.view"), m.sync)
 	group("/schedules-run").Post("/", perm.Require("activities.create"), m.runSchedulesNow)
@@ -482,6 +484,11 @@ func (m *Module) create(e *entity) fiber.Handler {
 				return err
 			}
 		}
+		if e.table == "activities" {
+			if err := afterActivity(c, tx, a, org, id, true); err != nil {
+				return err
+			}
+		}
 		j, err := m.fetch(c, tx, e, id, true)
 		if err != nil {
 			return err
@@ -576,6 +583,12 @@ func (m *Module) update(e *entity) fiber.Handler {
 				return err
 			}
 		}
+		if e.table == "activities" {
+			_, chemChanged := vals["chem"]
+			if err := afterActivity(c, tx, a, org, id, chemChanged); err != nil {
+				return err
+			}
+		}
 		j, err := m.fetch(c, tx, e, id, true)
 		if err != nil {
 			return err
@@ -610,6 +623,11 @@ func (m *Module) delete(e *entity) fiber.Handler {
 		for _, ch := range e.children {
 			if _, err := tx.Exec(c, `UPDATE `+ch+` SET deleted_at=now(), updated_by=$3, version=version+1
 				WHERE batch_id=$1 AND org_id=$2 AND deleted_at IS NULL`, id, org, by); err != nil {
+				return err
+			}
+		}
+		if e.table == "activities" {
+			if err := approvals.Cancel(c, tx, "activities", id); err != nil {
 				return err
 			}
 		}

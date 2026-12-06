@@ -178,12 +178,30 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   offline with a "waiting to sync" badge). Outbox now re-queues with the same Idempotency-Key and treats
   `already_exists` as applied. en+hi. e2e `TestWorkFlow` passes on Postgres 18 (offline create replayed once with
   Idempotency-Key, overdue task in Today for worker and manager); Flutter 24/24.
-- Next: **M4** (items, stock ledger, parties, purchases, approval engine, input consumption, PHI/REI).
+- **M4 done (2026-12-06)**: migration 0007 (lookup item_category; items, stock_moves (append-only, signed qty) + view
+  item_stock, parties (phone T2), purchases + purchase_lines, approval_rules, approvals, activity_inputs). `internal/approvals`:
+  `Request()` inside the module's write tx (org `approval_enabled`, owners auto-approve, highest matching min_amount),
+  inbox with `can_decide` (rule user → rule role → requester's reports_to; never your own), decide applies the module's
+  `OnDecision` applier in the same tx, rules CRUD (settings.edit). `internal/stock`: items with balance/low/expiring,
+  manual moves, FIFO issue cost (`stock.Post`), parties, purchases draft → submit → pending/approved → receive
+  (purchase_in at price × tax) → pay → paid, cancel; activity inputs issued when the activity is done, returned when
+  reopened/removed. `internal/work/chem.go`: banned product, dose > label max, PPE before done, label PHI/REI copied into
+  chem, harvest blocked inside PHI on overlapping places (`phi_active` with product, sprayed date, safe_from), spray refused
+  when a harvest is planned inside its PHI, REI blocks other work, `chemical_application` approval holds start/done.
+  Amounts hidden without see_money. Flutter: Settings → Stock (items with balance + low-stock badge, add item, purchases
+  with submit/receive) and Approvals inbox; en+hi. e2e `TestStockFlow` passes on PG 18 (all Go tests pass); Flutter 29/29.
+- Next: **M5** (people, attendance, worker ledger, expenses, payments, budgets).
 - Open TODOs: (1) M0 check deviation: no money endpoints exist yet, so "404 on money" is proven with
   `members.view` off + `see_money=false` in `/v1/org/access`; add a money-module 404 case in M5.
   (2) Districts not seeded (states only): admins can now add them (`POST /v1/admin/regions`); bulk-import IN
   districts with centroids in M7.
-  (3) `approval_rules`/`approvals` tables deferred to M4 (approval engine).
+  (3) Done in M4 (approval engine). M5 must call `approvals.Request` for payment/expense/worker_advance and register appliers.
+  (21) M4 scope cuts: no purchase create/edit form, party screens, approval-rule editor or manual stock-move form in
+  Flutter (API only); stock issue/receive are online-only (not through the Outbox yet, RULES §8 wants them offline); spray
+  form in "+ Record" has no chem fields (product/dose/PPE) yet, so PHI/REI is API-only for now; quantities are in the item's
+  unit (no unit conversion); `transfer` between stores not built; deleting a done activity does not return its issued
+  inputs; item `expiring`/low-stock alerts arrive with M8 alerts; asset_purchase only marks the purchase (assets in M7).
+  Android UI e2e not extended for M4 yet.
   (4) Kit self-signup endpoints (`/auth/register`, OTP signup) still exist; users without an org get 403
   `no_org` on org routes but can still use notes/media. Disable or gate them before M11.
   (5) Members/roles UI in Flutter still not built (API only); do it early in M2 or as its own step.

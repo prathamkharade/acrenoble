@@ -171,3 +171,12 @@ func ScopeSQL(a *Access, cols ScopeCols, next int) (string, []any) {
 	}
 	return "(" + strings.Join(parts, " OR ") + ")", args
 }
+
+// NewAccess builds a member's Access from codes (tests and background jobs).
+func NewAccess(user, role uuid.UUID, codes []string) *Access {
+	p := map[string]bool{}
+	for _, c := range codes {
+		p[c] = true
+	}
+	return &Access{UserID: user, RoleID: role, Visibility: "all", perms: p}
+}

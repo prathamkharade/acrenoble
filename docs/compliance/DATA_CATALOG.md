@@ -28,6 +28,10 @@ lawful basis; if you can't name both, drop the field. Keep this file in sync wit
 | Uploaded files | media + object storage | T1 (T3 if health docs) | contract | until deleted / account |
 | Task / observation free text (UI asks not to name people) | activities.notes, observations.notes | T1 | contract (org is fiduciary, we process) | org lifetime + grace |
 | Task assignee (reference to a member) | activities.assignee_id, schedules.assignee_id | T1 | contract | org lifetime + grace; exported under `activities_assigned` |
+| Party (supplier/buyer…) name, contact person | parties.name, parties.contact_name | T1 | contract (org is fiduciary, we process) | org lifetime + grace |
+| Party phone | parties.phone_enc | T2 | contract (org is fiduciary, we process) | org lifetime + grace; never in record_history |
+| Party free text (UI asks not to name people) | parties.notes | T1 | contract | org lifetime + grace |
+| Approval requests and decisions (who asked, who decided, comment) | approvals.requested_by, decided_by, comment | T1 | contract + legal obligation (processing log) | org lifetime + grace; exported under `approvals` |
 | Username (`<orgcode>.<login>`) | users.username | T1 | contract | account + grace |
 | Org membership (org, role, title, reports_to, scope) | users.org_id, memberships | T1 | contract with the org | org lifetime + grace |
 | Admin TOTP secret | users.totp_secret_enc | T2 | contract | account |
