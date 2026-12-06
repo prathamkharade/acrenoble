@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/access/org_access.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../../../shared/widgets/paged_list_view.dart';
@@ -17,6 +18,8 @@ class WorkPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
+    final canDone = ref.watch(canProvider('activities.edit'));
+    final canRecord = ref.watch(canProvider('activities.create')) || ref.watch(canProvider('observations.create'));
     return DefaultTabController(
       length: 3,
       child: Scaffold(
@@ -30,7 +33,9 @@ class WorkPage extends ConsumerWidget {
             ],
           ),
         ),
-        floatingActionButton: FloatingActionButton.extended(
+        floatingActionButton: !canRecord
+            ? null
+            : FloatingActionButton.extended(
           key: const Key('work-record'),
           onPressed: () => showRecordSheet(context, ref),
           icon: const Icon(Icons.add),
@@ -43,7 +48,9 @@ class WorkPage extends ConsumerWidget {
               empty: EmptyState(icon: Icons.task_alt_outlined, title: l.noTasks),
               item: (c, r) => TaskTile(
                 row: r,
-                onDone: () async {
+                onDone: !canDone
+                    ? null
+                    : () async {
                   try {
                     await ref.read(workRepositoryProvider).update('activities', r, {'status': 'done'});
                   } catch (e) {

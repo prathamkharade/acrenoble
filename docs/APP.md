@@ -222,5 +222,6 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   (API 30, `bash frontend/tool/e2e_android.sh`, ~2.5 min). It found and we fixed: dialogs/sheets in Farm screens
   closing the page instead of themselves (crash on phones), Work list overwritten by a racing first load, Today/Work
   out of sync after "done", Field worker role unable to tick its own tasks (migration 0006). Browser e2e: CI only.
-  (20) Flutter does not load the member's rights (`/v1/org/access`) yet: tabs/buttons a role lacks are still shown
-  and the server refuses (now with a message). Build an access provider with the Members/roles UI (TODO 16).
+  (20) Done 2026-12-06: `orgAccessProvider`/`canProvider` (lib/core/access) load `/v1/org/access` (cached offline) and hide
+  Mark done, + Record (and its options), Add farm, map Edit layout/Add, plot bulk actions when the role lacks the code.
+  Still to do: hide whole tabs/More items by `.view` and money amounts by `see_money` (with Members/roles UI, TODO 16).

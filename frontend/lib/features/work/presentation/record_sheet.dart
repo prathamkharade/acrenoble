@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../core/access/org_access.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/storage/local_cache.dart';
 import '../../../l10n/gen/app_localizations.dart';
@@ -45,18 +46,22 @@ List<PlaceOption> placeOptions() {
 /// Works offline: the record gets a client id and goes through the Outbox.
 Future<void> showRecordSheet(BuildContext context, WidgetRef ref) async {
   final l = AppLocalizations.of(context);
+  final canActivity = ref.read(canProvider('activities.create'));
+  final canObservation = ref.read(canProvider('observations.create'));
   final kind = await showModalBottomSheet<String>(
     context: context,
     builder: (c) => SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (canActivity)
           ListTile(
             key: const Key('record-activity'),
             leading: const Icon(Icons.task_alt_outlined),
             title: Text(l.recordActivity),
             onTap: () => Navigator.pop(c, 'activities'),
           ),
+          if (canObservation)
           ListTile(
             key: const Key('record-observation'),
             leading: const Icon(Icons.bug_report_outlined),

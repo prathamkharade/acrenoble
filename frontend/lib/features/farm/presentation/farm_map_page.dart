@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../core/access/org_access.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../application/farm_controllers.dart';
@@ -215,6 +216,7 @@ class _FarmMapPageState extends ConsumerState<FarmMapPage> {
             IconButton(tooltip: l.redo, onPressed: s?.redo.isNotEmpty == true ? _ctl.redo : null, icon: const Icon(Icons.redo)),
             TextButton(key: const Key('layout-save'), onPressed: _save, child: Text(l.save)),
           ],
+          if (ref.watch(canProvider('structure.edit')))
           Row(
             children: [
               Text(l.editLayout),
@@ -230,7 +232,9 @@ class _FarmMapPageState extends ConsumerState<FarmMapPage> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: !ref.watch(canProvider('structure.create'))
+          ? null
+          : FloatingActionButton.extended(
         key: const Key('map-add'),
         onPressed: _add,
         icon: const Icon(Icons.add),

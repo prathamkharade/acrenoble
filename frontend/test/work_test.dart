@@ -1,3 +1,4 @@
+import 'package:app/core/access/org_access.dart';
 import 'package:app/core/network/api_exception.dart';
 import 'package:app/core/offline/outbox.dart';
 import 'package:app/features/work/data/work_repository.dart';
@@ -48,6 +49,11 @@ class _FakeRepo extends WorkRepository {
   }
 }
 
+class _FieldViewer extends OrgAccessController {
+  @override
+  Future<OrgAccess> build() async => const OrgAccess(codes: {'activities.view'});
+}
+
 void main() {
   testWidgets('Today shows overdue tasks first and ticks one done', (t) async {
     final repo = _FakeRepo();
@@ -96,6 +102,23 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Spray F1'), findsOneWidget);
     expect(find.text('You do not have permission'), findsOneWidget);
+  });
+
+  testWidgets('a role without activities.edit/create sees no Mark done and no Record button', (t) async {
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [workRepositoryProvider.overrideWithValue(_FakeRepo()), orgAccessProvider.overrideWith(_FieldViewer.new)],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: TodayPage(),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('Spray F1'), findsOneWidget, reason: 'tasks are still listed');
+    expect(find.byKey(const Key('done-a1')), findsNothing);
+    expect(find.byKey(const Key('record')), findsNothing);
   });
 
   test('WorkRow open/overdue', () {

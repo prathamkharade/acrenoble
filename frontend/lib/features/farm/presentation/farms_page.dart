@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/access/org_access.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../../../shared/widgets/paged_list_view.dart';
@@ -81,7 +82,9 @@ class _FarmsPageState extends ConsumerState<FarmsPage> {
     final ctrl = ref.read(farmsProvider.notifier);
     return Scaffold(
       appBar: AppBar(title: Text(l.farms)),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: !ref.watch(canProvider('structure.create'))
+          ? null
+          : FloatingActionButton.extended(
         key: const Key('farm-add'),
         onPressed: _create,
         icon: const Icon(Icons.add),

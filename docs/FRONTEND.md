@@ -32,6 +32,11 @@ Sign-in is username + password (no self sign-up); the router forces `/change-pas
 (`extends PagedNotifier<T>`, implement `fetch`) → pages. Register routes in `app/router.dart` with
 `deferred as` and wrap with `DeferredPage`.
 
+## Role rights in the UI
+`ref.watch(canProvider('<module>.<action>'))` (lib/core/access/org_access.dart) hides buttons the member's role
+lacks (from `GET /v1/org/access`, cached offline). Unknown (loading/offline, no copy) = shown; the server enforces
+everything anyway, so a hidden button is convenience, never security. Tests override `orgAccessProvider`.
+
 ## Formatting (country settings)
 Amounts, dates, times and areas go through `orgFormatProvider` (`lib/core/format/org_format.dart`), loaded from
 `GET /v1/org` → `format` (country defaults with the owner's overrides). Areas are stored in m² and shown in the org's

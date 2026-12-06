@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../core/access/org_access.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../../../shared/widgets/paged_list_view.dart' show ContentWidth, EmptyState;
@@ -31,9 +32,13 @@ class TodayPage extends ConsumerWidget {
     final t = Theme.of(context).textTheme;
     final today = ref.watch(todayProvider);
     final ctrl = ref.read(todayProvider.notifier);
+    final canDone = ref.watch(canProvider('activities.edit'));
+    final canRecord = ref.watch(canProvider('activities.create')) || ref.watch(canProvider('observations.create'));
     return Scaffold(
       appBar: AppBar(title: Text(l.today)),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: !canRecord
+          ? null
+          : FloatingActionButton.extended(
         key: const Key('record'),
         onPressed: () => showRecordSheet(context, ref),
         icon: const Icon(Icons.add),
@@ -59,12 +64,12 @@ class TodayPage extends ConsumerWidget {
                   EmptyState(icon: Icons.wb_sunny_outlined, title: l.nothingDue, message: l.nothingDueBody),
                 if (d.overdue.isNotEmpty) ...[
                   Text('${l.overdue} (${d.overdue.length})', key: const Key('today-overdue'), style: t.titleMedium),
-                  for (final r in d.overdue) TaskTile(row: r, onDone: () => _done(context, ctrl, r)),
+                  for (final r in d.overdue) TaskTile(row: r, onDone: canDone ? () => _done(context, ctrl, r) : null),
                   const SizedBox(height: Tokens.md),
                 ],
                 if (d.dueToday.isNotEmpty) ...[
                   Text('${l.dueToday} (${d.dueToday.length})', style: t.titleMedium),
-                  for (final r in d.dueToday) TaskTile(row: r, onDone: () => _done(context, ctrl, r)),
+                  for (final r in d.dueToday) TaskTile(row: r, onDone: canDone ? () => _done(context, ctrl, r) : null),
                 ],
                 if (d.openObservations != null && d.openObservations! > 0) ...[
                   const SizedBox(height: Tokens.md),

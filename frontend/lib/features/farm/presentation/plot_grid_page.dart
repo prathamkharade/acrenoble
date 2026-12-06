@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../core/access/org_access.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../application/farm_controllers.dart';
@@ -340,7 +341,7 @@ class _PlotGridViewState extends ConsumerState<PlotGridView> {
           ),
         ),
         _Legend(by: _by, palette: palette),
-        if (sel.isNotEmpty)
+        if (sel.isNotEmpty && ref.watch(canProvider('plants.edit')))
           SafeArea(
             top: false,
             child: Padding(
