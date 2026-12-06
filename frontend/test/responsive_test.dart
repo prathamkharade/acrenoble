@@ -4,6 +4,7 @@
 import 'dart:io';
 
 import 'package:app/core/access/org_access.dart';
+import 'package:app/core/format/org_format.dart';
 import 'package:app/core/offline/outbox.dart';
 import 'package:app/core/pagination/paged.dart';
 import 'package:app/core/storage/local_cache.dart';
@@ -14,6 +15,9 @@ import 'package:app/features/farm/domain/plot_grid.dart';
 import 'package:app/features/farm/presentation/farm_map_page.dart';
 import 'package:app/features/farm/presentation/farms_page.dart';
 import 'package:app/features/farm/presentation/plot_grid_page.dart';
+import 'package:app/features/money/data/money_repository.dart';
+import 'package:app/features/money/presentation/money_page.dart';
+import 'package:app/features/money/presentation/worker_page.dart';
 import 'package:app/features/stock/data/stock_repository.dart';
 import 'package:app/features/stock/presentation/approvals_page.dart';
 import 'package:app/features/stock/presentation/stock_page.dart';
@@ -125,6 +129,33 @@ class _Stock extends StockRepository {
       });
 }
 
+class _Money extends MoneyRepository {
+  _Money() : super(Dio(), Outbox(Dio()));
+  static final _person = MoneyRow({'id': 'w1', 'name': 'Rameshwar Prasad Vishwakarma', 'type': 'seasonal', 'balance': -1234567.5});
+  @override
+  Future<PageData<MoneyRow>> list(String path, ListQuery q, String? cursor, {Map<String, String> extra = const {}}) async =>
+      PageData(switch (path) {
+        '/v1/people' => [_person, MoneyRow({'id': 'w2', 'name': 'Sita', 'type': 'daily', 'balance': 3000})],
+        '/v1/worker-ledger' => [
+          MoneyRow({'id': 'e1', 'kind': 'wage_earned', 'date': '2026-12-06', 'amount': 1234567.5, 'effect': -1234567.5, 'status': 'posted'}),
+          MoneyRow({'id': 'e2', 'kind': 'advance', 'date': '2026-12-05', 'amount': 5000, 'effect': 5000, 'status': 'pending'}),
+          MoneyRow({'id': 'e3', 'kind': 'repayment', 'date': '2026-12-04', 'amount': 2000, 'effect': -2000, 'status': 'posted',
+            'reversed_by': 'e4', 'settled_by': 'e5'}),
+        ],
+        '/v1/attendance' => [MoneyRow({'id': 'a1', 'person_id': 'w1', 'status': 'half'})],
+        _ => [MoneyRow({'id': 'x1', 'date': '2026-12-06', 'category': 'c1', 'amount': 1234567.5, 'status': 'pending', 'notes': _long})],
+      });
+  @override
+  Future<MoneyRow> get(String path) async => _person;
+  @override
+  Future<List<MoneyLookup>> lookups(String list, String lang) async => const [MoneyLookup('c1', 'Machine hire and transport')];
+}
+
+class _Format extends OrgFormatController {
+  @override
+  Future<OrgFormat> build() async => const OrgFormat();
+}
+
 class _Owner extends OrgAccessController {
   @override
   Future<OrgAccess> build() async => const OrgAccess(isOwner: true);
@@ -149,6 +180,8 @@ Future<void> _pump(WidgetTester t, Size size, Widget page, {double scale = 1, St
         workRepositoryProvider.overrideWithValue(_Work()),
         farmRepositoryProvider.overrideWithValue(_Farm()),
         stockRepositoryProvider.overrideWithValue(_Stock()),
+        moneyRepositoryProvider.overrideWithValue(_Money()),
+        orgFormatProvider.overrideWith(_Format.new),
         orgAccessProvider.overrideWith(_Owner.new),
       ],
       child: MaterialApp(
@@ -184,6 +217,10 @@ void main() {
     'Work': () => const WorkPage(),
     'Stock': () => const StockPage(),
     'Approvals': () => const ApprovalsPage(),
+    'Money': () => const MoneyPage(),
+    'Attendance': () => const MoneyPage(),
+    'Expenses': () => const MoneyPage(),
+    'Worker': () => const WorkerPage(personId: 'w1'),
     'Record': () => const RecordForm(table: 'activities'),
     'Sign in': () => const SignInPage(),
     'Farms': () => const FarmsPage(),
@@ -213,6 +250,16 @@ void main() {
               scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first,
             );
             expect(find.byKey(const Key('record-save')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Attendance' || p.key == 'Expenses') {
+            await t.tap(find.byType(Tab).at(p.key == 'Attendance' ? 1 : 2));
+            await t.pumpAndSettle();
+          }
+          if (p.key == 'Attendance') {
+            expect(find.byKey(const Key('att-save')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Worker') {
+            expect(find.byKey(const Key('ledger-give')).hitTestable(), findsOneWidget);
           }
           if (p.key == 'Today') {
             await t.drag(find.byType(ListView).first, const Offset(0, -300));

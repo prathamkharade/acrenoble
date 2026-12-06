@@ -19,6 +19,7 @@ import (
 	"app/internal/auth"
 	"app/internal/catalog"
 	"app/internal/media"
+	"app/internal/money"
 	"app/internal/orgs"
 	"app/internal/platform/httpx"
 	"app/internal/platform/jobs"
@@ -124,6 +125,7 @@ func New(d *kit.Deps) *fiber.App {
 	work.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	stock.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	approvals.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
+	money.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	// ↑ register new org modules here: x.Register(v1.Group("/x", requireAuth, member, idem), d)
 	//   and gate each route with perm.Require("<module>.<action>").
 

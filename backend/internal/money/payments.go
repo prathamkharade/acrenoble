@@ -1,0 +1,245 @@
+package money
+
+import (
+	"context"
+	"encoding/json"
+	"math"
+	"slices"
+
+	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"app/internal/approvals"
+	"app/internal/platform/db"
+	"app/internal/platform/httpx"
+	"app/internal/platform/listquery"
+	"app/internal/platform/perm"
+)
+
+// Payments to (out) or from (in) a party. An outgoing payment may be allocated to that
+// party's purchases: once posted, each allocation raises purchases.paid (a received purchase
+// paid in full becomes `paid`); deleting a posted payment takes the allocations back.
+// Outgoing payments over a `payment` rule wait for approval. Sale allocations come with M6.
+
+var payMethods = []string{"cash", "bank", "upi", "cheque"}
+
+type allocation struct {
+	PurchaseID uuid.UUID `json:"purchase_id"`
+	Amount     float64   `json:"amount"`
+}
+
+type paymentIn struct {
+	ID          opt[uuid.UUID] `json:"id"`
+	PartyID     uuid.UUID      `json:"party_id"`
+	Direction   string         `json:"direction"`
+	Amount      opt[float64]   `json:"amount"`
+	Date        opt[string]    `json:"date"`
+	Method      opt[string]    `json:"method"`
+	Ref         opt[string]    `json:"ref"`
+	Notes       opt[string]    `json:"notes"`
+	Allocations []allocation   `json:"allocations"`
+}
+
+const paymentSel = `to_jsonb(t) - 'org_id' || jsonb_build_object('party_name', pa.name,
+	'approval_id', (SELECT ap.id FROM approvals ap WHERE ap.entity_type='payments' AND ap.entity_id=t.id AND ap.status='pending'))`
+const paymentFrom = ` FROM payments t JOIN parties pa ON pa.id=t.party_id`
+
+func (m *Module) fetchPayment(c fiber.Ctx, q db.Querier, id uuid.UUID) (json.RawMessage, error) {
+	return fetch(c, q, paymentSel, paymentFrom, "t.deleted_at IS NULL", id, moneyPost(c, "amount", "allocations"))
+}
+
+var paymentSpec = listquery.Spec{
+	Filters: map[string]listquery.Field{"party_id": {Column: "t.party_id", Type: listquery.UUID}, "direction": {Column: "t.direction", Type: listquery.Text},
+		"status": {Column: "t.status", Type: listquery.Text}, "date": {Column: "t.date", Type: listquery.Time}},
+	Sorts:       map[string]listquery.Field{"date": {Column: "t.date", Type: listquery.Time}, "updated_at": {Column: "t.updated_at", Type: listquery.Time}},
+	DefaultSort: "-date", IDColumn: "t.id",
+}
+
+func (m *Module) listPayments(c fiber.Ctx) error {
+	return m.page(c, paymentSpec, paymentSel, paymentFrom, "t.org_id = $1 AND t.deleted_at IS NULL", moneyPost(c, "amount", "allocations"))
+}
+
+func (m *Module) getPayment(c fiber.Ctx) error {
+	id, err := idParam(c, "id")
+	if err != nil {
+		return err
+	}
+	j, err := m.fetchPayment(c, m.d.DB, id)
+	if err != nil {
+		return err
+	}
+	return sendJSON(c, 200, j)
+}
+
+func (m *Module) createPayment(c fiber.Ctx) error {
+	var in paymentIn
+	if err := c.Bind().Body(&in); err != nil {
+		return bad()
+	}
+	a := perm.FromCtx(c)
+	if !a.SeeMoney {
+		return httpx.Err(403, "forbidden", "You cannot record money")
+	}
+	f, v := map[string]string{}, map[string]any{}
+	if in.Direction != "in" && in.Direction != "out" {
+		f["direction"] = "invalid"
+	}
+	amountField(in.Amount, true, f, v)
+	if err := dateField(c, m.d.DB, in.Date, true, "date", f, v); err != nil {
+		return err
+	}
+	if in.Method.Set {
+		if !in.Method.Null && !slices.Contains(payMethods, in.Method.V) {
+			f["method"] = "invalid"
+		}
+		v["method"] = in.Method.val()
+	}
+	text(in.Ref, "ref", 120, f, v)
+	text(in.Notes, "notes", 2000, f, v)
+	if ok, err := inOrg(c, m.d.DB, "parties", in.PartyID); err != nil {
+		return err
+	} else if !ok {
+		f["party_id"] = "invalid"
+	}
+	if len(in.Allocations) > 0 && in.Direction != "out" {
+		f["allocations"] = "invalid" // incoming money is allocated to sales (M6)
+	}
+	if len(in.Allocations) > 50 {
+		f["allocations"] = "too_long"
+	}
+	if len(f) > 0 {
+		return validation(f)
+	}
+	amount := v["amount"].(float64)
+	return m.tx(c, 201, func(tx pgx.Tx) (json.RawMessage, error) {
+		allocs, err := checkAllocations(c, tx, in.PartyID, amount, in.Allocations)
+		if err != nil {
+			return nil, err
+		}
+		v["party_id"], v["direction"], v["allocations"] = in.PartyID, in.Direction, allocs
+		id, err := insertRow(c, tx, "payments", in.ID, v)
+		if err != nil {
+			return nil, err
+		}
+		pending := false
+		if in.Direction == "out" {
+			if pending, err = approvals.Request(c, tx, a, approvals.Req{Kind: "payment", EntityType: "payments", EntityID: id,
+				Amount: amount, Summary: "Payment out"}); err != nil {
+				return nil, err
+			}
+		}
+		if pending {
+			_, err = tx.Exec(c, `UPDATE payments SET status='pending' WHERE id=$1`, id)
+		} else {
+			err = applyAllocations(c, tx, a.OrgID, id, 1)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return m.fetchPayment(c, tx, id)
+	})
+}
+
+// checkAllocations: each purchase is the party's, payable, not over its open amount; the sum ≤ amount.
+func checkAllocations(c fiber.Ctx, tx pgx.Tx, party uuid.UUID, amount float64, in []allocation) ([]allocation, error) {
+	out := []allocation{}
+	sum := 0.0
+	seen := map[uuid.UUID]bool{}
+	for i, al := range in {
+		key := "allocations." + itoa(i)
+		if seen[al.PurchaseID] || al.Amount <= 0 || math.IsInf(al.Amount, 0) {
+			return nil, validation(map[string]string{key: "invalid"})
+		}
+		seen[al.PurchaseID] = true
+		var open float64
+		var status string
+		err := tx.QueryRow(c, `SELECT total-paid, status FROM purchases WHERE id=$1 AND org_id=$2 AND party_id=$3 AND deleted_at IS NULL FOR UPDATE`,
+			al.PurchaseID, httpx.OrgID(c), party).Scan(&open, &status)
+		if err == pgx.ErrNoRows || (err == nil && !slices.Contains([]string{"approved", "ordered", "received"}, status)) {
+			return nil, validation(map[string]string{key: "not_payable"})
+		}
+		if err != nil {
+			return nil, err
+		}
+		al.Amount = math.Round(al.Amount*100) / 100
+		if al.Amount > open+0.005 {
+			return nil, validation(map[string]string{key: "over_open_amount"})
+		}
+		sum += al.Amount
+		out = append(out, al)
+	}
+	if sum > amount+0.005 {
+		return nil, validation(map[string]string{"allocations": "over_amount"})
+	}
+	return out, nil
+}
+
+// applyAllocations posts (sign 1) or takes back (sign −1) a payment's purchase allocations.
+func applyAllocations(ctx context.Context, tx pgx.Tx, org, id uuid.UUID, sign float64) error {
+	var raw []byte
+	var by *uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT allocations, updated_by FROM payments WHERE id=$1 AND org_id=$2`, id, org).Scan(&raw, &by); err != nil {
+		return err
+	}
+	var allocs []allocation
+	if err := json.Unmarshal(raw, &allocs); err != nil {
+		return err
+	}
+	for _, al := range allocs {
+		if _, err := tx.Exec(ctx, `UPDATE purchases SET paid=greatest(paid+$3, 0),
+			status=CASE WHEN status='received' AND paid+$3 >= total THEN 'paid'
+			            WHEN status='paid' AND paid+$3 < total THEN 'received' ELSE status END,
+			version=version+1, updated_by=$4 WHERE id=$1 AND org_id=$2`, al.PurchaseID, org, sign*al.Amount, by); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// deletePayment takes back a posted payment's allocations.
+func (m *Module) deletePayment(c fiber.Ctx) error {
+	return m.softDelete(c, "payments", func(tx pgx.Tx, id uuid.UUID) error {
+		var status string
+		if err := tx.QueryRow(c, `SELECT status FROM payments WHERE id=$1`, id).Scan(&status); err != nil {
+			return err
+		}
+		if status == "posted" {
+			return applyAllocations(c, tx, httpx.OrgID(c), id, -1)
+		}
+		return nil
+	})
+}
+
+// payables: what the farm owes each supplier (approved/ordered/received purchases not fully paid).
+// Receivables (sales) arrive with M6.
+func (m *Module) payables(c fiber.Ctx) error {
+	if !perm.FromCtx(c).SeeMoney {
+		return httpx.Err(403, "forbidden", "You cannot see amounts")
+	}
+	rows, err := m.d.DB.Query(c, `SELECT pa.id, pa.name, sum(p.total-p.paid)::float8, count(*)::int, min(p.date)::text
+		FROM purchases p JOIN parties pa ON pa.id=p.party_id
+		WHERE p.org_id=$1 AND p.deleted_at IS NULL AND p.status IN ('approved','ordered','received') AND p.paid < p.total
+		GROUP BY pa.id, pa.name ORDER BY 3 DESC LIMIT 500`, httpx.OrgID(c))
+	if err != nil {
+		return err
+	}
+	type row struct {
+		PartyID   uuid.UUID `json:"party_id"`
+		PartyName string    `json:"party_name"`
+		Owed      float64   `json:"owed"`
+		Purchases int       `json:"purchases"`
+		Oldest    string    `json:"oldest_date"`
+	}
+	items, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
+		var x row
+		return x, r.Scan(&x.PartyID, &x.PartyName, &x.Owed, &x.Purchases, &x.Oldest)
+	})
+	if err != nil {
+		return err
+	}
+	if items == nil {
+		items = []row{}
+	}
+	return c.JSON(fiber.Map{"items": items})
+}

@@ -207,6 +207,14 @@ func (m *Module) export(c fiber.Ctx) error {
 		"farm_places":    `SELECT f.name AS farm, f.place_text, f.created_at FROM farms f WHERE f.created_by=$1 AND f.place_text<>'' ORDER BY f.created_at`,
 		"approvals": `SELECT a.kind, a.entity_type, a.entity_id::text AS entity_id, a.summary, a.status, a.comment, a.created_at, a.decided_at,
 			(a.requested_by=$1) AS requested_by_me, (a.decided_by=$1) AS decided_by_me FROM approvals a WHERE a.requested_by=$1 OR a.decided_by=$1 ORDER BY a.created_at`,
+		// People & money (M5): the worker record linked to this login, its money ledger and attendance.
+		"worker_record": `SELECT p.id::text AS id, p.name, p.type, p.emergency_contact_name, p.wage_type, p.wage_rate, p.joined_on, p.left_on,
+			p.accommodation, p.active, p.notes, p.created_at FROM people p WHERE p.user_id=$1 AND p.deleted_at IS NULL`,
+		"worker_ledger": `SELECT w.date, w.kind, w.amount, w.effect, w.method, w.ref, w.status, w.notes, w.settled_by IS NOT NULL AS settled,
+			w.created_at FROM worker_ledger w JOIN people p ON p.id=w.person_id WHERE p.user_id=$1 ORDER BY w.date, w.created_at`,
+		"attendance": `SELECT a.date, a.status, a.hours, a.overtime_h, a.shift FROM attendance a JOIN people p ON p.id=a.person_id
+			WHERE p.user_id=$1 AND a.deleted_at IS NULL ORDER BY a.date`,
+		"expenses_paid_by_me": `SELECT e.date, e.amount, e.method, e.status, e.notes FROM expenses e WHERE e.paid_by=$1 AND e.deleted_at IS NULL ORDER BY e.date`,
 		"activities_assigned": `SELECT a.id::text AS id, a.title, a.status, a.due_at, a.done_at, a.created_at FROM activities a WHERE a.assignee_id=$1 AND a.deleted_at IS NULL ORDER BY a.created_at`,
 	}
 	for key, q := range sections {

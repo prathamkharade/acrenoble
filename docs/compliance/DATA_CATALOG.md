@@ -31,6 +31,13 @@ lawful basis; if you can't name both, drop the field. Keep this file in sync wit
 | Party (supplier/buyer…) name, contact person | parties.name, parties.contact_name | T1 | contract (org is fiduciary, we process) | org lifetime + grace |
 | Party phone | parties.phone_enc | T2 | contract (org is fiduciary, we process) | org lifetime + grace; never in record_history |
 | Party free text (UI asks not to name people) | parties.notes | T1 | contract | org lifetime + grace |
+| Worker (no login) name, type, job, skills, joined/left dates, accommodation flag | people.name, type, job, skills, joined_on, left_on, accommodation | T1 | contract (org is fiduciary, we process) | org lifetime + grace; exported under `worker_record` when linked to a login |
+| Worker phone, emergency contact name and phone (third party) | people.phone_enc, emergency_contact_name, emergency_phone_enc | T2 (name T1) | contract (org is fiduciary) | org lifetime + grace; never in record_history |
+| Worker wage rate (financial) | people.wage_rate | T1 | contract | org lifetime + grace; hidden without see_money |
+| Worker free text (UI: no health, ID or bank details) | people.notes | T1 | contract | org lifetime + grace |
+| Attendance (present/half/absent/leave/off, hours; no leave reason) | attendance | T1 | contract (employment record) | org lifetime + grace; exported under `attendance` |
+| Worker money ledger (advances, wages, repayments; method only, no account numbers) | worker_ledger.amount, effect, method, notes | T1 (financial) | contract (business record) | org lifetime + grace; never deleted (reversing entries); exported under `worker_ledger` |
+| Expenses (who paid, amount) | expenses.paid_by, amount, notes | T1 | contract (business record) | org lifetime + grace; exported under `expenses_paid_by_me` |
 | Approval requests and decisions (who asked, who decided, comment) | approvals.requested_by, decided_by, comment | T1 | contract + legal obligation (processing log) | org lifetime + grace; exported under `approvals` |
 | Username (`<orgcode>.<login>`) | users.username | T1 | contract | account + grace |
 | Org membership (org, role, title, reports_to, scope) | users.org_id, memberships | T1 | contract with the org | org lifetime + grace |

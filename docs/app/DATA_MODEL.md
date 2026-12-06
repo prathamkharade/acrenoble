@@ -90,10 +90,10 @@ cannot edit them.
 |---|---|---|
 | people | name*, type*(permanent/seasonal/daily/contract/family), phone, emergency_contact_name/phone, job lk:, skills lk:[], wage_type(daily/monthly/piece), wage_rate, joined_on, left_on, accommodation, user_id, contractor party_id, active | name T1, phones T2; no photo/address/bank/ID · filters: type, active, balance≠0 · q |
 | attendance | person_id*, date*, status*(present/half/absent/leave/off), hours, overtime_h, field_id, shift | unique(person,date) · offline yes |
-| worker_ledger | person_id*, date*, kind*(advance/loan/wage_earned/bonus/deduction/repayment/wage_paid/adjustment), amount*, method(cash/bank/upi — no account details), ref, settles[] (entry ids crossed off), approval | amounts pii=financial T1 · never deleted: corrections are reversing entries · offline yes |
+| worker_ledger | person_id*, date*, kind*(advance/loan/wage_earned/bonus/deduction/repayment/wage_paid/adjustment), amount*, method(cash/bank/upi — no account details), ref, settles[] (entry ids crossed off), approval; built: signed `effect` (what the worker owes the farm), status posted/pending/rejected, settled_by, reverses/reversed_by, period_from/to (wages from attendance) | amounts pii=financial T1 · never deleted: corrections are reversing entries · balance = sum(effect) of posted (view worker_balance) · offline yes |
 | expenses | date*, category lk:*, amount*, party_id, paid_by, method, cost_target (farm/field/batch/asset), receipt doc, approval | filters: category, target, date, approval · offline yes |
 | payments | party_id*, direction(in/out)*, amount*, date*, method, allocations(purchase/sale ids) | receivables/payables views |
-| budgets | period*, category lk:, target (farm/batch/dept), amount* | vs actual report |
+| budgets | period* (period_from/to), category lk:, target (farm/field/crop_batch; dept later), amount* | `actual` = posted expenses (wages/purchases join in M8) |
 | finance_records | kind*(loan/insurance/subsidy/scheme/tax), provider, amount, start/end, due dates, status, docs | reminders on due/expiry |
 
 ## Harvest & sales

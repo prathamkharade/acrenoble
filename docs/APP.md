@@ -190,12 +190,35 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   when a harvest is planned inside its PHI, REI blocks other work, `chemical_application` approval holds start/done.
   Amounts hidden without see_money. Flutter: Settings → Stock (items with balance + low-stock badge, add item, purchases
   with submit/receive) and Approvals inbox; en+hi. e2e `TestStockFlow` passes on PG 18 (all Go tests pass); Flutter 29/29.
-- Next: **M5** (people, attendance, worker ledger, expenses, payments, budgets).
-- Open TODOs: (1) M0 check deviation: no money endpoints exist yet, so "404 on money" is proven with
-  `members.view` off + `see_money=false` in `/v1/org/access`; add a money-module 404 case in M5.
+- **M5 done (2026-12-06)**: migration 0008 (lookups job, skill, expense_category; people (phones T2), attendance
+  (unique person+day), worker_ledger (append-only, signed `effect`, status, settled_by, reverses/reversed_by, wage period) +
+  view worker_balance, expenses (derived farm_id), payments (purchase allocations), budgets). `internal/money`: people with
+  balance (hidden without worker_money.view + see_money; delete refused once money exists), attendance upsert + day roster,
+  daily wages from attendance once per range (`wages_overlap`), ledger with settle/settle_all (only at zero) and reversals,
+  `worker_advance` / `expense` / `payment` approvals (pending never counts; appliers registered), payments that mark purchases
+  paid (and take it back on delete), payables, budgets with actual. Export: worker_record, worker_ledger, attendance,
+  expenses_paid_by_me. Flutter: **Money tab replaces Files** (Files moved to Settings): Workers (balance chip with arrow +
+  text) → worker page (Give / Received / Pay wages with "settle and cross off", Undo = reversal, settled/reversed/pending
+  labels), Attendance roster (choice chips, one save), Expenses (add with category). Ledger, attendance and expenses go
+  through the Outbox (work offline). en+hi. Checks: e2e `TestMoneyFlow` (advance 5000 pending → approved → repay 2000 →
+  balance 3000, 4 → 7 entries kept, reversal, settle, wages, expense/payment approvals, budget actual, money 404 for a role
+  without money modules, other org 404) + all Go tests pass on PG 18; Flutter 281/281 (screen matrix now includes Money,
+  Attendance, Expenses, Worker); Android UI e2e M0–M5 passes (~3.3 min: add worker → Give 5000 → Received 2000 → "Owes
+  ₹3,000" → attendance saved).
+- Next: **M6** (harvest lots, storage, sales, receivables, trace/recall).
+- Open TODOs: (1) Done in M5: a role without money modules gets 404 on /v1/expenses, payments, budgets, worker-ledger,
+  payables (TestMoneyFlow).
+  (25) M5 scope cuts: no payments/budgets/payables screens in Flutter (API only); no worker edit form (only add: name, type,
+  phone, daily wage), no skills/job picker in the UI; wages: only daily wage is computed from attendance (monthly/piece by hand
+  as `wage_earned`), and no "Pay wages" shortcut that runs `/people/:id/wages` first; `activity_labour` → wage_earned
+  waits (activity lines); attendance and people are not scope-filtered by farm (org-wide); payments allocate to purchases
+  only (sales in M6) and cannot be edited (delete + re-enter); `finance_records` table not built (do with M9 documents
+  or M8 reminders); worker-balance alert ("owed > N days' wage") and "no attendance by 6 pm" nudge wait for M8 alerts;
+  `skills` (uuid[]) is not re-pointed by lookup merges (refs handles scalar columns only). TestMoneyFlow mints member
+  tokens directly (auth limit 10/min/IP); the sign-in flow itself stays covered by TestTenancyFlow.
   (2) Districts not seeded (states only): admins can now add them (`POST /v1/admin/regions`); bulk-import IN
   districts with centroids in M7.
-  (3) Done in M4 (approval engine). M5 must call `approvals.Request` for payment/expense/worker_advance and register appliers.
+  (3) Done in M4 (approval engine). M5 done: payment/expense/worker_advance call `approvals.Request` and register appliers.
   (21) M4 scope cuts: no purchase create/edit form, party screens, approval-rule editor or manual stock-move form in
   Flutter (API only); stock issue/receive are online-only (not through the Outbox yet, RULES §8 wants them offline);
   activity inputs are added through the API only (no picker in "+ Record" yet); quantities are in the item's

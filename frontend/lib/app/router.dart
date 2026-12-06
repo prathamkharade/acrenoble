@@ -12,6 +12,8 @@ import '../features/farm/presentation/farm_map_page.dart' deferred as farm_map;
 import '../features/farm/presentation/farms_page.dart' deferred as farms;
 import '../features/farm/presentation/plot_grid_page.dart' deferred as plot_grid;
 import '../features/media/media_page.dart' deferred as media;
+import '../features/money/presentation/money_page.dart' deferred as money;
+import '../features/money/presentation/worker_page.dart' deferred as worker;
 import '../features/settings/settings_page.dart' deferred as settings;
 import '../features/stock/presentation/approvals_page.dart' deferred as approvals;
 import '../features/stock/presentation/stock_page.dart' deferred as stock;
@@ -24,7 +26,7 @@ const destinations = [
   (icon: Icons.today_outlined, selected: Icons.today, label: 'Today'),
   (icon: Icons.agriculture_outlined, selected: Icons.agriculture, label: 'Farm'),
   (icon: Icons.task_alt_outlined, selected: Icons.task_alt, label: 'Work'),
-  (icon: Icons.perm_media_outlined, selected: Icons.perm_media, label: 'Files'),
+  (icon: Icons.account_balance_wallet_outlined, selected: Icons.account_balance_wallet, label: 'Money'),
   (icon: Icons.settings_outlined, selected: Icons.settings, label: 'Settings'),
 ];
 
@@ -109,7 +111,19 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           StatefulShellBranch(
             routes: [
-              GoRoute(path: '/files', builder: (_, _) => DeferredPage(media.loadLibrary, () => media.MediaPage())),
+              GoRoute(
+                path: '/money',
+                builder: (_, _) => DeferredPage(money.loadLibrary, () => money.MoneyPage()),
+                routes: [
+                  GoRoute(
+                    path: 'worker/:id',
+                    builder: (_, s) => DeferredPage(
+                      worker.loadLibrary,
+                      () => worker.WorkerPage(personId: s.pathParameters['id']!, name: s.uri.queryParameters['name']),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
           StatefulShellBranch(
@@ -118,6 +132,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                 path: '/settings',
                 builder: (_, _) => DeferredPage(settings.loadLibrary, () => settings.SettingsPage()),
                 routes: [
+                  GoRoute(path: 'files', builder: (_, _) => DeferredPage(media.loadLibrary, () => media.MediaPage())),
                   GoRoute(path: 'stock', builder: (_, _) => DeferredPage(stock.loadLibrary, () => stock.StockPage())),
                   GoRoute(
                     path: 'approvals',
