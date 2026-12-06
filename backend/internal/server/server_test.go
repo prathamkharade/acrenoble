@@ -100,18 +100,6 @@ func TestAuthNotesPrivacyFlow(t *testing.T) {
 	st, _ = call(t, app, "POST", "/v1/auth/login", "", map[string]any{"email": "ada@example.com", "password": "wrong-password!!"})
 	require.Equal(t, http.StatusUnauthorized, st)
 
-	// notes CRUD + search + conflict
-	st, n := call(t, app, "POST", "/v1/notes", access, map[string]any{"title": "Groceries", "body": "milk eggs", "tags": []string{"home"}})
-	require.Equal(t, http.StatusCreated, st)
-	id := n["id"].(string)
-	st, page := call(t, app, "GET", "/v1/notes?q=milk&filter[tags]=home", access, nil)
-	require.Equal(t, http.StatusOK, st)
-	require.Len(t, page["items"], 1)
-	st, _ = call(t, app, "PATCH", "/v1/notes/"+id, access, map[string]any{"title": "x", "version": 99})
-	require.Equal(t, http.StatusConflict, st)
-	st, _ = call(t, app, "GET", "/v1/notes?sort=password_hash", access, nil)
-	require.Equal(t, http.StatusBadRequest, st)
-
 	// refresh rotation + reuse detection
 	st, rot := call(t, app, "POST", "/v1/auth/refresh", "", map[string]any{"refresh_token": refresh})
 	require.Equal(t, http.StatusOK, st)
@@ -131,7 +119,7 @@ func TestAuthNotesPrivacyFlow(t *testing.T) {
 
 func TestUnauthenticated(t *testing.T) {
 	app, _ := setup(t)
-	st, body := call(t, app, "GET", "/v1/notes", "", nil)
+	st, body := call(t, app, "GET", "/v1/today", "", nil)
 	require.Equal(t, http.StatusUnauthorized, st)
 	require.Equal(t, "unauthorized", body["error"].(map[string]any)["code"])
 }

@@ -11,7 +11,7 @@ update `docs/APP.md` Progress (done / next / open TODOs) and touched docs → co
 ## Where things are (open only what the task needs)
 | Task | Read |
 |---|---|
-| Add an entity/feature end-to-end | `/add-entity` skill → copies `backend/internal/notes` + `frontend/lib/features/notes` |
+| Add an entity/feature end-to-end | `/add-entity` skill → copies `backend/internal/work` (table-driven spec) + `frontend/lib/features/work` |
 | Endpoints, error envelope, list query contract | `docs/API.md` |
 | Backend structure, jobs, config | `docs/BACKEND.md` |
 | Flutter structure, theme, offline, web perf | `docs/FRONTEND.md` |
@@ -31,7 +31,7 @@ update `docs/APP.md` Progress (done / next / open TODOs) and touched docs → co
 - SQL: parameters only (`$1`), never string-concatenate user input. Lists use `listquery` (whitelisted fields).
 - Org data: routes mount with `perm.Load` and gate each handler with `perm.Require("<module>.<action>")` (codes from
   `internal/platform/perm/registry.go`); every query filters `org_id = httpx.OrgID(c)` (+ `perm.ScopeSQL` for scoped
-  members); another org's ids → 404; writes append `history.Record`. (`owner_id` remains only on kit tables: notes, media.)
+  members); another org's ids → 404; writes append `history.Record`. (`owner_id` remains only on the kit media table.)
 - Errors: return `httpx.Err(status, "snake_code", "Human message")`; clients switch on `code`.
 - Crypto only via `internal/platform/secure`. Secrets only via env (`backend/.env.example` documents all).
 - Never log bodies, tokens, emails, phones. Side effects (email/SMS/media) go through `jobs.Enqueue`.

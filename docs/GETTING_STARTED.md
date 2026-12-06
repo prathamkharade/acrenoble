@@ -122,7 +122,7 @@ Other useful skills: `/add-entity Booking …`, `/security-review`, `/ship-check
 
 ### D3. Token-saving rules (they also make Claude more accurate)
 - **One task per session; `/clear` between tasks.** Long mixed sessions cost more and drift.
-- **Point, don't paste**: `@backend/internal/notes/notes.go` or "follow the notes module" beats explaining.
+- **Point, don't paste**: `@backend/internal/work/spec.go` or "follow the work module" beats explaining.
 - **Plan mode only for multi-file or unclear work**; for one-line fixes ask directly.
 - **Give a check**: "run `go test ./internal/bookings/...` and fix until green" — avoids back-and-forth.
 - **Small precise prompts with the symptom + location + what 'fixed' means.**

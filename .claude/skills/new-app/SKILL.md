@@ -33,8 +33,8 @@ For each milestone: implement → run its check → fix → summarise in 3 lines
 (note in `docs/APP.md` under "Progress" what is done and what is next).
 - Branding: name in `frontend/env/*.env`, `web/index.html`, `web/manifest.json`, `backend/.env.example` (APP_NAME);
   colour/font in `frontend/lib/app/theme/app_theme.dart`; `flutter create --org` reverse-domain id.
-- Entities: use the `/add-entity` skill per entity (copies the `notes` reference module).
-- Remove the `notes` example module (backend, frontend, migration stays — add a new migration that drops it)
+- Entities: use the `/add-entity` skill per entity (copies the `work` reference module).
+- (The `notes` example module was dropped in AcreNoble M3, migration 0005.)
   only after the first real entity works.
 - Consent purposes: adjust `togglePurposes` (backend/internal/users/users.go) + `_purposes` (frontend settings).
 - Update docs touched by each change.

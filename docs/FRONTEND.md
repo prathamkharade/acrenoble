@@ -28,7 +28,7 @@ Sign-in is username + password (no self sign-up); the router forces `/change-pas
 `user.mustChangePassword`; platform admins are asked for a TOTP code when the API answers `totp_required`.
 
 ## Add a feature
-`/add-entity` skill, or copy `lib/features/notes`: repository (dio + cache + outbox) → controller
+`/add-entity` skill, or copy `lib/features/work`: repository (dio + cache + outbox, client uuidv7 ids) → controller
 (`extends PagedNotifier<T>`, implement `fetch`) → pages. Register routes in `app/router.dart` with
 `deferred as` and wrap with `DeferredPage`.
 

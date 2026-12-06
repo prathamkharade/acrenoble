@@ -18,7 +18,6 @@ import (
 	"app/internal/auth"
 	"app/internal/catalog"
 	"app/internal/media"
-	"app/internal/notes"
 	"app/internal/orgs"
 	"app/internal/platform/httpx"
 	"app/internal/platform/jobs"
@@ -29,6 +28,7 @@ import (
 	"app/internal/refdata"
 	"app/internal/structure"
 	"app/internal/users"
+	"app/internal/work"
 )
 
 func New(d *kit.Deps) *fiber.App {
@@ -103,7 +103,6 @@ func New(d *kit.Deps) *fiber.App {
 
 	auth.Register(v1, d, requireAuth)
 	users.Register(v1.Group("/me", requireAuth, idem), d)
-	notes.Register(v1.Group("/notes", requireAuth, idem), d)
 	media.Register(v1.Group("/media", requireAuth, idem), d)
 	refdata.Register(v1.Group("/ref", requireAuth), d)
 
@@ -120,6 +119,7 @@ func New(d *kit.Deps) *fiber.App {
 	orgs.Register(v1.Group("/org", requireAuth, member, idem), d)
 	catalog.Register(v1.Group("/catalog", requireAuth, member, idem), d)
 	structure.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
+	work.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	// ↑ register new org modules here: x.Register(v1.Group("/x", requireAuth, member, idem), d)
 	//   and gate each route with perm.Require("<module>.<action>").
 
@@ -157,6 +157,7 @@ func NewWorker(d *kit.Deps, email notify.EmailSender, sms notify.SMSSender) *job
 	w.Handle(refs.JobRepoint, refs.Job(d.DB))
 
 	w.Every(time.Hour, "privacy.retention", users.Retention(d))
+	w.Every(15*time.Minute, "work.schedules", work.GenerateAll(d.DB))
 	w.Every(10*time.Minute, "jobs.maintenance", jobs.Maintenance(d.DB))
 	return w
 }

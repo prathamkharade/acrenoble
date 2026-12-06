@@ -166,7 +166,19 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   ≥ 12 px, shapes besides colour, colour-by status/health/variety/flag + legend, tap / drag-rectangle / row / column /
   filter select, bulk actions through the Outbox). en+hi strings. e2e `TestStructureFlow` passes on Postgres 18
   (50k-plant grid: generate ≈ 4 s, packed read ≈ 0.35 s); Flutter 22/22.
-- Next: **M3** (crop batches, activities/tasks, observations, offline outbox; drop `notes`).
+- **M3 done (2026-12-06)**: migration 0005 (drops `notes`; `countries.timezone`; lookups activity_type, planting_method;
+  crop_batches, batch_areas, stage_logs, schedules, activities, observations; `plants.crop_batch_id` FK);
+  `internal/work` = table-driven CRUD (target place: client sends the most specific id, server derives ancestors; scope +
+  `visibility=assigned`; client uuidv7 ids; history; derived crop batch; assignee defaults to me, assigning others needs
+  `tasks_assign`; done → done_at), `GET /v1/today` (overdue / due today for me + my reports, org-local day),
+  schedules with daily/every-n-days/weekly rules (job `work.schedules` every 15 min, unique per schedule+date),
+  `GET /v1/work-sync`. Kit `notes` removed (backend, Flutter, export); add-entity skill now copies `internal/work`.
+  Flutter: Today tab (overdue first, tick done through the Outbox, offline copy), Work tab (tasks / observations /
+  crop batches lists), "+ Record" sheet (activity or observation, place picker from the structure sync copy, works
+  offline with a "waiting to sync" badge). Outbox now re-queues with the same Idempotency-Key and treats
+  `already_exists` as applied. en+hi. e2e `TestWorkFlow` passes on Postgres 18 (offline create replayed once with
+  Idempotency-Key, overdue task in Today for worker and manager); Flutter 24/24.
+- Next: **M4** (items, stock ledger, parties, purchases, approval engine, input consumption, PHI/REI).
 - Open TODOs: (1) M0 check deviation: no money endpoints exist yet, so "404 on money" is proven with
   `members.view` off + `see_money=false` in `/v1/org/access`; add a money-module 404 case in M5.
   (2) Districts not seeded (states only): admins can now add them (`POST /v1/admin/regions`); bulk-import IN
@@ -200,3 +212,9 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   drawing yet). Plant page (timeline, yield by season, YoY) is M6/M8; plant detail API exists (`GET /v1/plants/:id`).
   (15) Bulk "select by variety" filter and colour-by yield / last activity wait for M3/M6 data.
   (16) Members/roles Flutter UI still not built (TODO 5 carried over).
+  (17) M3 scope cuts: one target place per record (DATA_MODEL says `targets*`; multi-place = several records for now);
+  activity lines (inputs/labour/machine/resources) wait for M4/M5/M7; `sop_id` for M9; no crop-batch create/edit UI,
+  stage-log UI or schedule UI in Flutter yet (API only); task board/calendar views not built (list only); no edit form
+  for an existing task beyond "mark done"; observation photos wait for media on org data.
+  (18) Offline record → Today: a task created offline shows in the Work list with a badge but not in Today until synced.
+  (19) Browser e2e (`integration_test/e2e_flow_test.dart`) was not re-run in M3 (tabs renamed Home→Today, Notes→Work).

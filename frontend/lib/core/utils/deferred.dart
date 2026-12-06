@@ -4,8 +4,8 @@ import 'package:material_ui/material_ui.dart';
 /// deferred library becomes a separate JS/Wasm chunk, so the first load only
 /// downloads the code for the first screen ("code splitting").
 ///
-///   import '../features/notes/notes_page.dart' deferred as notes;
-///   GoRoute(path: '/notes', builder: (_, __) => DeferredPage(notes.loadLibrary, () => notes.NotesPage()))
+///   import '../features/work/work_page.dart' deferred as work;
+///   GoRoute(path: '/work', builder: (_, __) => DeferredPage(work.loadLibrary, () => work.NotesPage()))
 class DeferredPage extends StatefulWidget {
   const DeferredPage(this.loader, this.builder, {super.key});
 

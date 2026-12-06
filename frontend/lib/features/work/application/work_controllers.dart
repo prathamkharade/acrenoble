@@ -1,0 +1,66 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/pagination/paged.dart';
+import '../data/work_repository.dart';
+
+/// Today tab: overdue and due-today tasks for me and my team.
+class TodayController extends AsyncNotifier<TodayData> {
+  @override
+  Future<TodayData> build() => ref.read(workRepositoryProvider).today();
+
+  Future<void> refresh() async {
+    state = await AsyncValue.guard(() => ref.read(workRepositoryProvider).today());
+  }
+
+  /// Tick a task done. Optimistic: the row leaves the list at once; offline it is queued.
+  Future<void> markDone(WorkRow row) async {
+    final cur = state.value;
+    if (cur != null) {
+      state = AsyncData(
+        TodayData(
+          date: cur.date,
+          overdue: [
+            for (final r in cur.overdue)
+              if (r.id != row.id) r,
+          ],
+          dueToday: [
+            for (final r in cur.dueToday)
+              if (r.id != row.id) r,
+          ],
+          openObservations: cur.openObservations,
+          fromCache: cur.fromCache,
+        ),
+      );
+    }
+    await ref.read(workRepositoryProvider).update('activities', row, {'status': 'done'});
+  }
+}
+
+final todayProvider = AsyncNotifierProvider<TodayController, TodayData>(TodayController.new);
+
+/// A list of one work table (activities, observations, crop_batches).
+class WorkListController extends PagedNotifier<WorkRow> {
+  WorkListController(this.table);
+  final String table;
+
+  @override
+  ListQuery get initialQuery => switch (table) {
+    'activities' => const ListQuery(sort: 'due_at', filters: {'status][in': 'todo,in_progress,blocked'}),
+    'observations' => const ListQuery(sort: '-date'),
+    _ => const ListQuery(sort: '-start_date'),
+  };
+
+  @override
+  Future<PageData<WorkRow>> fetch(ListQuery query, String? cursor) =>
+      ref.read(workRepositoryProvider).list(table, query, cursor);
+
+  Future<WorkRow> record(Map<String, dynamic> body) async {
+    final r = await ref.read(workRepositoryProvider).record(table, body);
+    upsertLocal(r, (a, b) => a.id == b.id);
+    return r;
+  }
+}
+
+final workListProvider = NotifierProvider.family<WorkListController, PagedState<WorkRow>, String>(
+  WorkListController.new,
+);

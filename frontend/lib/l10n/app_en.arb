@@ -77,15 +77,45 @@
   "selectRow": "Select whole row",
   "selectColumn": "Select whole column",
   "selectAll": "All: {what}",
-  "@selectAll": {"placeholders": {"what": {"type": "String"}}},
+  "@selectAll": {
+    "placeholders": {
+      "what": {
+        "type": "String"
+      }
+    }
+  },
   "selectedCount": "{n} selected",
-  "@selectedCount": {"placeholders": {"n": {"type": "int"}}},
+  "@selectedCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "actOnSelected": "Act on {n} selected",
-  "@actOnSelected": {"placeholders": {"n": {"type": "int"}}},
+  "@actOnSelected": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "queuedChanges": "{n} waiting to sync",
-  "@queuedChanges": {"placeholders": {"n": {"type": "int"}}},
+  "@queuedChanges": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "healthLevel": "Health {h}",
-  "@healthLevel": {"placeholders": {"h": {"type": "int"}}},
+  "@healthLevel": {
+    "placeholders": {
+      "h": {
+        "type": "int"
+      }
+    }
+  },
   "statusAlive": "Alive",
   "statusSick": "Sick",
   "statusDead": "Dead",
@@ -100,5 +130,62 @@
   "markVacant": "Mark vacant (gap)",
   "markBlocked": "Mark blocked (path, rock…)",
   "markRemoved": "Remove plant",
-  "replant": "Replant (new plant, history kept)"
+  "replant": "Replant (new plant, history kept)",
+  "today": "Today",
+  "work": "Work",
+  "overdue": "Overdue",
+  "dueToday": "Due today",
+  "nothingDue": "Nothing due today",
+  "nothingDueBody": "Tasks assigned to you or your team show up here.",
+  "markDone": "Mark done",
+  "tasks": "Tasks",
+  "observations": "Observations",
+  "cropBatches": "Crop batches",
+  "record": "Record",
+  "recordActivity": "Work done or task",
+  "recordObservation": "Scouting observation",
+  "activityType": "Type",
+  "taskTitle": "What to do",
+  "place": "Where",
+  "choosePlace": "Choose a field or plot",
+  "priority": "Priority",
+  "dueDate": "Due date",
+  "noDueDate": "No due date",
+  "alreadyDone": "Already done",
+  "severity": "Severity (0–4)",
+  "count": "Count",
+  "kindLabel": "What you saw",
+  "notesNoNames": "Notes (do not write people's names)",
+  "waitingToSync": "Waiting to sync",
+  "openObservations": "Open observations: {n}",
+  "@openObservations": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "noTasks": "No open tasks",
+  "noObservations": "No observations yet",
+  "noBatches": "No crop batches yet",
+  "offlineData": "Offline: showing the last saved copy",
+  "priority_low": "Low",
+  "priority_normal": "Normal",
+  "priority_high": "High",
+  "priority_urgent": "Urgent",
+  "status_todo": "To do",
+  "status_in_progress": "In progress",
+  "status_done": "Done",
+  "status_cancelled": "Cancelled",
+  "status_blocked": "Blocked",
+  "kind_pest": "Pest",
+  "kind_disease": "Disease",
+  "kind_weed": "Weed",
+  "kind_nutrient": "Nutrient problem",
+  "kind_health": "Plant health",
+  "kind_growth": "Growth",
+  "kind_flowering": "Flowering",
+  "kind_fruit": "Fruit",
+  "kind_damage": "Damage",
+  "kind_weather": "Weather"
 }

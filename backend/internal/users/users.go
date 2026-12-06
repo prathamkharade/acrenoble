@@ -203,9 +203,9 @@ func (m *Module) export(c fiber.Ctx) error {
 		"media":           `SELECT id::text AS id, kind, original_name, content_type, size_bytes, created_at FROM media WHERE owner_id=$1 ORDER BY created_at`,
 		"membership": `SELECT o.code AS org_code, o.name AS org_name, r.name AS role, m.title, m.reports_to::text AS reports_to, m.scope, m.active, m.created_at
 			FROM memberships m JOIN orgs o ON o.id=m.org_id JOIN roles r ON r.id=m.role_id WHERE m.user_id=$1`,
-		"record_history": `SELECT entity, entity_id::text AS entity_id, op, diff, at, source FROM record_history WHERE by_user=$1 ORDER BY at`,
-		"farm_places":    `SELECT f.name AS farm, f.place_text, f.created_at FROM farms f WHERE f.created_by=$1 AND f.place_text<>'' ORDER BY f.created_at`,
-		"notes":          `SELECT id::text AS id, title, body, tags, archived, created_at, updated_at FROM notes WHERE owner_id=$1 ORDER BY created_at`,
+		"record_history":      `SELECT entity, entity_id::text AS entity_id, op, diff, at, source FROM record_history WHERE by_user=$1 ORDER BY at`,
+		"farm_places":         `SELECT f.name AS farm, f.place_text, f.created_at FROM farms f WHERE f.created_by=$1 AND f.place_text<>'' ORDER BY f.created_at`,
+		"activities_assigned": `SELECT a.id::text AS id, a.title, a.status, a.due_at, a.done_at, a.created_at FROM activities a WHERE a.assignee_id=$1 AND a.deleted_at IS NULL ORDER BY a.created_at`,
 	}
 	for key, q := range sections {
 		rows, err := m.d.DB.Query(c, q, uid)

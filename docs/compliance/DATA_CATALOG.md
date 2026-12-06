@@ -26,7 +26,8 @@ lawful basis; if you can't name both, drop the field. Keep this file in sync wit
 | Security events | audit_log (ip_hash) | pseudo | legitimate interest: security | AUDIT_RETENTION (1 y) |
 | OTP | otp_codes | hashed | contract | 1 d |
 | Uploaded files | media + object storage | T1 (T3 if health docs) | contract | until deleted / account |
-| Notes (example) | notes | T1 | contract | until deleted / account |
+| Task / observation free text (UI asks not to name people) | activities.notes, observations.notes | T1 | contract (org is fiduciary, we process) | org lifetime + grace |
+| Task assignee (reference to a member) | activities.assignee_id, schedules.assignee_id | T1 | contract | org lifetime + grace; exported under `activities_assigned` |
 | Username (`<orgcode>.<login>`) | users.username | T1 | contract | account + grace |
 | Org membership (org, role, title, reports_to, scope) | users.org_id, memberships | T1 | contract with the org | org lifetime + grace |
 | Admin TOTP secret | users.totp_secret_enc | T2 | contract | account |

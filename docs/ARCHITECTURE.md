@@ -31,7 +31,7 @@ internal/platform/
   storage                  S3 presign/upload/delete
   audit                    security event log
   kit                      Deps container + shared helpers (modules depend on kit, never on each other)
-internal/auth|users|media|notes   feature modules (notes = reference to copy)
+internal/auth|users|media|work    feature modules (work = reference to copy)
 ```
 
 ## Frontend layout (`frontend/lib/`)

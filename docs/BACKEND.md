@@ -5,7 +5,7 @@
 Config: `backend/.env` (copied from `.env.example`, which documents every variable).
 
 ## Add a module
-Use the `/add-entity` skill, or by hand: copy `internal/notes`, add a migration, register in
+Use the `/add-entity` skill, or by hand: add a spec to `internal/work/spec.go` (or copy the package for a new area), add a migration, register in
 `internal/server/server.go`. A module exposes `Register(r fiber.Router, d *kit.Deps)` and optionally job handlers.
 
 ## Patterns

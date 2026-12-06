@@ -1,0 +1,85 @@
+import 'package:app/core/offline/outbox.dart';
+import 'package:app/features/work/data/work_repository.dart';
+import 'package:app/features/work/presentation/today_page.dart';
+import 'package:app/l10n/gen/app_localizations.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+class _FakeRepo extends WorkRepository {
+  _FakeRepo() : super(Dio(), Outbox(Dio()));
+  final updates = <(String, Map<String, dynamic>)>[];
+
+  @override
+  Future<TodayData> today() async => TodayData.fromJson({
+    'date': '2026-12-06',
+    'overdue': [
+      {
+        'id': 'a1',
+        'title': 'Spray F1',
+        'status': 'todo',
+        'priority': 'urgent',
+        'version': 1,
+        'due_at': '2026-12-05T12:30:00Z',
+        'overdue': true,
+      },
+    ],
+    'due_today': [
+      {
+        'id': 'a2',
+        'title': 'Water P1',
+        'status': 'todo',
+        'priority': 'normal',
+        'version': 3,
+        'due_at': '2026-12-06T12:30:00Z',
+      },
+    ],
+    'open_observations': 2,
+  });
+
+  @override
+  Future<WorkRow?> update(String table, WorkRow row, Map<String, dynamic> changes) async {
+    updates.add((row.id, {...changes, 'version': row.version}));
+    return null;
+  }
+}
+
+void main() {
+  testWidgets('Today shows overdue tasks first and ticks one done', (t) async {
+    final repo = _FakeRepo();
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [workRepositoryProvider.overrideWithValue(repo)],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: TodayPage(),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('Overdue (1)'), findsOneWidget);
+    expect(find.text('Due today (1)'), findsOneWidget);
+    expect(find.text('Spray F1'), findsOneWidget);
+    expect(find.text('Open observations: 2'), findsOneWidget);
+    expect(
+      find.byIcon(Icons.warning_amber_rounded),
+      findsOneWidget,
+      reason: 'overdue is shown by an icon, not colour alone',
+    );
+
+    await t.tap(find.byKey(const Key('done-a1')));
+    await t.pumpAndSettle();
+    expect(find.text('Spray F1'), findsNothing);
+    expect(repo.updates.single.$1, 'a1');
+    expect(repo.updates.single.$2, {'status': 'done', 'version': 1});
+  });
+
+  test('WorkRow open/overdue', () {
+    final r = WorkRow({'id': 'x', 'status': 'todo', 'due_at': '2020-01-01T00:00:00Z'});
+    expect(r.isOpen, isTrue);
+    expect(r.overdue, isTrue);
+    expect(WorkRow({'id': 'y', 'status': 'done', 'due_at': '2020-01-01T00:00:00Z'}).overdue, isFalse);
+  });
+}

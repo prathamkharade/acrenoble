@@ -8,7 +8,7 @@ import '../../core/pagination/paged.dart';
 /// Generic list with pull-to-refresh, infinite scroll, empty/error/offline
 /// states. Pair with a [PagedNotifier]:
 ///
-///   final s = ref.watch(notesProvider);
+///   final s = ref.watch(farmsProvider);
 ///   PagedListView(state: s, onRefresh: n.refresh, onLoadMore: n.loadMore,
 ///                 itemBuilder: (c, note) => NoteTile(note));
 class PagedListView<T> extends StatefulWidget {

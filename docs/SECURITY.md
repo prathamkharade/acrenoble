@@ -25,7 +25,7 @@ Org data: `perm.Load` resolves membership → role on every request (permission 
 `perm.Require` gates routes server-side; queries filter by `org_id = httpx.OrgID(c)`; other orgs' ids → 404.
 Owner role is locked; only owners grant/alter owner access; nobody changes their own role; the last active
 owner cannot be removed. Platform admin routes (`/v1/admin`) check the token role (`super_admin`/`support`);
-support sees org metadata only. Kit tables (notes, media) still filter by `owner_id`.
+support sees org metadata only. Kit table media still filters by `owner_id` (notes dropped in M3).
 
 ## Input & output
 Struct validation on every body; JSON body limit 1 MiB; parameterised SQL only; list fields whitelisted;

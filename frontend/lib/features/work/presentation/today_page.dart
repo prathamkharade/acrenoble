@@ -1,0 +1,75 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../app/theme/app_theme.dart';
+import '../../../core/network/api_exception.dart';
+import '../../../l10n/gen/app_localizations.dart';
+import '../../../shared/widgets/paged_list_view.dart' show ContentWidth, EmptyState;
+import '../application/work_controllers.dart';
+import 'record_sheet.dart';
+import 'task_tile.dart';
+
+/// Today tab (APP.md Screens): overdue and due-today tasks for me and my team.
+/// Kept in the main bundle: it is the first screen after sign-in.
+class TodayPage extends ConsumerWidget {
+  const TodayPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = AppLocalizations.of(context);
+    final t = Theme.of(context).textTheme;
+    final today = ref.watch(todayProvider);
+    final ctrl = ref.read(todayProvider.notifier);
+    return Scaffold(
+      appBar: AppBar(title: Text(l.today)),
+      floatingActionButton: FloatingActionButton.extended(
+        key: const Key('record'),
+        onPressed: () => showRecordSheet(context, ref),
+        icon: const Icon(Icons.add),
+        label: Text(l.record),
+      ),
+      body: ContentWidth(
+        child: RefreshIndicator(
+          onRefresh: ctrl.refresh,
+          child: today.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (e, _) => ListView(
+              children: [EmptyState(icon: Icons.cloud_off_outlined, title: ApiException.from(e).message)],
+            ),
+            data: (d) => ListView(
+              padding: const EdgeInsets.all(Tokens.md),
+              children: [
+                if (d.fromCache)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: Tokens.sm),
+                    child: Text(l.offlineData),
+                  ),
+                if (d.overdue.isEmpty && d.dueToday.isEmpty)
+                  EmptyState(icon: Icons.wb_sunny_outlined, title: l.nothingDue, message: l.nothingDueBody),
+                if (d.overdue.isNotEmpty) ...[
+                  Text('${l.overdue} (${d.overdue.length})', key: const Key('today-overdue'), style: t.titleMedium),
+                  for (final r in d.overdue) TaskTile(row: r, onDone: () => ctrl.markDone(r)),
+                  const SizedBox(height: Tokens.md),
+                ],
+                if (d.dueToday.isNotEmpty) ...[
+                  Text('${l.dueToday} (${d.dueToday.length})', style: t.titleMedium),
+                  for (final r in d.dueToday) TaskTile(row: r, onDone: () => ctrl.markDone(r)),
+                ],
+                if (d.openObservations != null && d.openObservations! > 0) ...[
+                  const SizedBox(height: Tokens.md),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.bug_report_outlined),
+                      title: Text(l.openObservations(d.openObservations!)),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 80),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

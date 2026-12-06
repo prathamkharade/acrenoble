@@ -13,7 +13,7 @@ import 'core/storage/local_cache.dart';
 /// every millisecond here delays first paint (especially on web).
 Future<void> bootstrap(Widget Function() app) async {
   WidgetsFlutterBinding.ensureInitialized();
-  usePathUrlStrategy(); // /notes instead of /#/notes (server rewrites to index.html)
+  usePathUrlStrategy(); // /farm instead of /#/farm (server rewrites to index.html)
 
   await Future.wait([Env.load(), LocalCache.init()]);
 

@@ -21,16 +21,21 @@ class PendingWrite {
   final Map<String, dynamic>? body;
   final DateTime createdAt;
 
-  Map<String, dynamic> toJson() =>
-      {'id': id, 'method': method, 'path': path, 'body': body, 'createdAt': createdAt.toIso8601String()};
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'method': method,
+    'path': path,
+    'body': body,
+    'createdAt': createdAt.toIso8601String(),
+  };
 
   factory PendingWrite.fromJson(Map<String, dynamic> j) => PendingWrite(
-        id: j['id'] as String,
-        method: j['method'] as String,
-        path: j['path'] as String,
-        body: (j['body'] as Map?)?.cast<String, dynamic>(),
-        createdAt: DateTime.parse(j['createdAt'] as String),
-      );
+    id: j['id'] as String,
+    method: j['method'] as String,
+    path: j['path'] as String,
+    body: (j['body'] as Map?)?.cast<String, dynamic>(),
+    createdAt: DateTime.parse(j['createdAt'] as String),
+  );
 }
 
 /// Offline write queue ("outbox pattern"). Writes are persisted, replayed in
@@ -54,8 +59,14 @@ class Outbox {
     return box;
   }
 
-  Future<PendingWrite> enqueue(String method, String path, [Map<String, dynamic>? body]) async {
-    final w = PendingWrite(id: const Uuid().v4(), method: method, path: path, body: body, createdAt: DateTime.now());
+  Future<PendingWrite> enqueue(String method, String path, [Map<String, dynamic>? body, String? key]) async {
+    final w = PendingWrite(
+      id: key ?? const Uuid().v4(),
+      method: method,
+      path: path,
+      body: body,
+      createdAt: DateTime.now(),
+    );
     final box = await _open();
     await box.put('${w.createdAt.microsecondsSinceEpoch}-${w.id}', jsonEncode(w.toJson())); // keys sort by time
     pending.value = box.length;
@@ -66,13 +77,16 @@ class Outbox {
   Future<Map<String, dynamic>?> send(String method, String path, [Map<String, dynamic>? body]) async {
     final key = const Uuid().v4();
     try {
-      final res = await _dio.request<Map<String, dynamic>>(path,
-          data: body, options: Options(method: method, headers: {'Idempotency-Key': key}));
+      final res = await _dio.request<Map<String, dynamic>>(
+        path,
+        data: body,
+        options: Options(method: method, headers: {'Idempotency-Key': key}),
+      );
       return res.data;
     } catch (e) {
       final err = ApiException.from(e);
       if (!err.isOffline) rethrow;
-      await enqueue(method, path, body);
+      await enqueue(method, path, body, key); // same key: a request that did reach the server replays once
       return null;
     }
   }
@@ -86,12 +100,18 @@ class Outbox {
       for (final k in keys) {
         final w = PendingWrite.fromJson(jsonDecode(box.get(k)!) as Map<String, dynamic>);
         try {
-          await _dio.request<dynamic>(w.path,
-              data: w.body, options: Options(method: w.method, headers: {'Idempotency-Key': w.id}));
+          await _dio.request<dynamic>(
+            w.path,
+            data: w.body,
+            options: Options(method: w.method, headers: {'Idempotency-Key': w.id}),
+          );
         } catch (e) {
           final err = ApiException.from(e);
           if (err.isOffline || err.status == 429 || (err.status ?? 0) >= 500) return; // retry later
-          if (!(w.method == 'DELETE' && err.status == 404)) _failures.add((w, err));
+          // Already applied (DELETE of a gone row; create with a client id that already exists) → done.
+          final applied =
+              (w.method == 'DELETE' && err.status == 404) || (w.method == 'POST' && err.code == 'already_exists');
+          if (!applied) _failures.add((w, err));
         }
         await box.delete(k);
         pending.value = box.length;
