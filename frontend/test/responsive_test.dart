@@ -15,6 +15,9 @@ import 'package:app/features/farm/domain/plot_grid.dart';
 import 'package:app/features/farm/presentation/farm_map_page.dart';
 import 'package:app/features/farm/presentation/farms_page.dart';
 import 'package:app/features/farm/presentation/plot_grid_page.dart';
+import 'package:app/features/harvest/data/harvest_repository.dart';
+import 'package:app/features/harvest/presentation/harvest_page.dart';
+import 'package:app/features/harvest/presentation/lot_trace_page.dart';
 import 'package:app/features/money/data/money_repository.dart';
 import 'package:app/features/money/presentation/money_page.dart';
 import 'package:app/features/money/presentation/worker_page.dart';
@@ -151,6 +154,40 @@ class _Money extends MoneyRepository {
   Future<List<MoneyLookup>> lookups(String list, String lang) async => const [MoneyLookup('c1', 'Machine hire and transport')];
 }
 
+class _Harvest extends HarvestRepository {
+  _Harvest() : super(Dio(), Outbox(Dio()));
+  @override
+  Future<PageData<HarvestRow>> list(String path, ListQuery q, String? cursor) async => PageData(switch (path) {
+    '/v1/lots' => [
+      HarvestRow({'id': 'l1', 'code': 'L261206-001-12', 'crop_name': 'Mango Alphonso (Hapus)', 'date': '2026-12-06',
+        'qty': 1234567.5, 'qty_left': 123456.25, 'unit': 'quintal', 'status': 'part_sold'}),
+    ],
+    _ => [
+      HarvestRow({'id': 's1', 'party_name': 'Shri Ganesh Fruit Commission Agents, Vashi APMC', 'date': '2026-12-06',
+        'status': 'pending', 'total': 1234567.5,
+        'lines': [{'lot_code': 'L261206-001-12', 'qty': 1234.5, 'unit': 'quintal'}, {'lot_code': 'L261206-002', 'qty': 12, 'unit': 'kg'}]}),
+    ],
+  });
+  @override
+  Future<Map<String, dynamic>> trace(String lotId) async => {
+    'lot': {'code': 'L261206-001-12', 'date': '2026-12-06', 'qty': 1234567.5, 'qty_left': 123456.25, 'unit': 'quintal', 'status': 'part_sold'},
+    'crop_batch': {'name': 'Mango 2026 north orchard', 'crop_name': 'Mango'},
+    'sources': [
+      {'label': 'North orchard / B1 / F1 / P1 / B1-F1-P1-R02-004', 'plant_id': 'x', 'qty': 40},
+      {'label': 'North orchard / B1 / F1 / P2', 'plot_id': 'y'},
+    ],
+    'parents': [{'code': 'L261206-001'}],
+    'chemicals': [
+      {'activity_id': 'c1', 'product': 'Imidacloprid 17.8% SL $_long', 'sprayed_on': '2026-12-04', 'phi_days': 7,
+        'safe_from': '2026-12-11', 'within_phi': true, 'place': 'North orchard / B1 / F1', 'applicator': 'Rameshwar Prasad Vishwakarma'},
+    ],
+    'people': [{'name': 'Rameshwar Prasad Vishwakarma', 'roles': ['applied_chemical', 'harvested', 'recorded_lot']}],
+    'children': [],
+    'sales': [{'party_name': 'Shri Ganesh Fruit Commission Agents', 'date': '2026-12-06', 'lot_code': 'L261206-001-12',
+      'qty': 1234.5, 'unit': 'quintal', 'status': 'confirmed'}],
+  };
+}
+
 class _Format extends OrgFormatController {
   @override
   Future<OrgFormat> build() async => const OrgFormat();
@@ -181,6 +218,7 @@ Future<void> _pump(WidgetTester t, Size size, Widget page, {double scale = 1, St
         farmRepositoryProvider.overrideWithValue(_Farm()),
         stockRepositoryProvider.overrideWithValue(_Stock()),
         moneyRepositoryProvider.overrideWithValue(_Money()),
+        harvestRepositoryProvider.overrideWithValue(_Harvest()),
         orgFormatProvider.overrideWith(_Format.new),
         orgAccessProvider.overrideWith(_Owner.new),
       ],
@@ -227,6 +265,9 @@ void main() {
     'Farm map': () => const FarmMapPage(farmId: 'f1'),
     'Plot grid': () => const PlotGridPage(plotId: 'p1', title: 'North orchard › F1 › P1'),
     'Change password': () => const ChangePasswordPage(),
+    'Harvest lots': () => const HarvestPage(),
+    'Sales': () => const HarvestPage(),
+    'Lot trace': () => const LotTracePage(lotId: 'l1', code: 'L261206-001-12'),
   };
   for (final s in _sizes.entries) {
     for (final p in pages.entries) {
@@ -254,6 +295,19 @@ void main() {
           if (p.key == 'Attendance' || p.key == 'Expenses') {
             await t.tap(find.byType(Tab).at(p.key == 'Attendance' ? 1 : 2));
             await t.pumpAndSettle();
+          }
+          if (p.key == 'Sales') {
+            await t.tap(find.byType(Tab).at(1));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('harvest-new-sale')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Lot trace') {
+            await t.scrollUntilVisible(
+              find.byKey(const Key('trace-chem-c1')),
+              100,
+              scrollable: find.descendant(of: find.byKey(const Key('trace-list')), matching: find.byType(Scrollable)).first,
+            );
+            expect(find.byKey(const Key('trace-chem-c1')), findsOneWidget);
           }
           if (p.key == 'Attendance') {
             expect(find.byKey(const Key('att-save')).hitTestable(), findsOneWidget);

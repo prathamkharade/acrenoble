@@ -20,13 +20,15 @@ import (
 // Payments to (out) or from (in) a party. An outgoing payment may be allocated to that
 // party's purchases: once posted, each allocation raises purchases.paid (a received purchase
 // paid in full becomes `paid`); deleting a posted payment takes the allocations back.
-// Outgoing payments over a `payment` rule wait for approval. Sale allocations come with M6.
+// An incoming payment may be allocated to that buyer's confirmed sales (raises sales.paid; paid
+// in full → `paid`). Outgoing payments over a `payment` rule wait for approval.
 
 var payMethods = []string{"cash", "bank", "upi", "cheque"}
 
 type allocation struct {
-	PurchaseID uuid.UUID `json:"purchase_id"`
-	Amount     float64   `json:"amount"`
+	PurchaseID *uuid.UUID `json:"purchase_id,omitempty"`
+	SaleID     *uuid.UUID `json:"sale_id,omitempty"`
+	Amount     float64    `json:"amount"`
 }
 
 type paymentIn struct {
@@ -102,9 +104,6 @@ func (m *Module) createPayment(c fiber.Ctx) error {
 	} else if !ok {
 		f["party_id"] = "invalid"
 	}
-	if len(in.Allocations) > 0 && in.Direction != "out" {
-		f["allocations"] = "invalid" // incoming money is allocated to sales (M6)
-	}
 	if len(in.Allocations) > 50 {
 		f["allocations"] = "too_long"
 	}
@@ -113,7 +112,7 @@ func (m *Module) createPayment(c fiber.Ctx) error {
 	}
 	amount := v["amount"].(float64)
 	return m.tx(c, 201, func(tx pgx.Tx) (json.RawMessage, error) {
-		allocs, err := checkAllocations(c, tx, in.PartyID, amount, in.Allocations)
+		allocs, err := checkAllocations(c, tx, in.PartyID, in.Direction, amount, in.Allocations)
 		if err != nil {
 			return nil, err
 		}
@@ -141,22 +140,27 @@ func (m *Module) createPayment(c fiber.Ctx) error {
 	})
 }
 
-// checkAllocations: each purchase is the party's, payable, not over its open amount; the sum ≤ amount.
-func checkAllocations(c fiber.Ctx, tx pgx.Tx, party uuid.UUID, amount float64, in []allocation) ([]allocation, error) {
+// checkAllocations: out → the party's payable purchases, in → the party's confirmed sales; each
+// not over its open amount; the sum ≤ amount.
+func checkAllocations(c fiber.Ctx, tx pgx.Tx, party uuid.UUID, direction string, amount float64, in []allocation) ([]allocation, error) {
 	out := []allocation{}
 	sum := 0.0
 	seen := map[uuid.UUID]bool{}
 	for i, al := range in {
 		key := "allocations." + itoa(i)
-		if seen[al.PurchaseID] || al.Amount <= 0 || math.IsInf(al.Amount, 0) {
+		target, table, ok := al.PurchaseID, "purchases", []string{"approved", "ordered", "received"}
+		if direction == "in" {
+			target, table, ok = al.SaleID, "sales", []string{"confirmed"}
+		}
+		if target == nil || (al.PurchaseID != nil && al.SaleID != nil) || seen[*target] || al.Amount <= 0 || math.IsInf(al.Amount, 0) {
 			return nil, validation(map[string]string{key: "invalid"})
 		}
-		seen[al.PurchaseID] = true
+		seen[*target] = true
 		var open float64
 		var status string
-		err := tx.QueryRow(c, `SELECT total-paid, status FROM purchases WHERE id=$1 AND org_id=$2 AND party_id=$3 AND deleted_at IS NULL FOR UPDATE`,
-			al.PurchaseID, httpx.OrgID(c), party).Scan(&open, &status)
-		if err == pgx.ErrNoRows || (err == nil && !slices.Contains([]string{"approved", "ordered", "received"}, status)) {
+		err := tx.QueryRow(c, `SELECT total-paid, status FROM `+table+` WHERE id=$1 AND org_id=$2 AND party_id=$3 AND deleted_at IS NULL FOR UPDATE`,
+			*target, httpx.OrgID(c), party).Scan(&open, &status)
+		if err == pgx.ErrNoRows || (err == nil && !slices.Contains(ok, status)) {
 			return nil, validation(map[string]string{key: "not_payable"})
 		}
 		if err != nil {
@@ -187,10 +191,19 @@ func applyAllocations(ctx context.Context, tx pgx.Tx, org, id uuid.UUID, sign fl
 		return err
 	}
 	for _, al := range allocs {
+		if al.SaleID != nil {
+			if _, err := tx.Exec(ctx, `UPDATE sales SET paid=greatest(paid+$3, 0),
+				status=CASE WHEN status='confirmed' AND paid+$3 >= total THEN 'paid'
+				            WHEN status='paid' AND paid+$3 < total THEN 'confirmed' ELSE status END,
+				version=version+1, updated_by=$4 WHERE id=$1 AND org_id=$2`, *al.SaleID, org, sign*al.Amount, by); err != nil {
+				return err
+			}
+			continue
+		}
 		if _, err := tx.Exec(ctx, `UPDATE purchases SET paid=greatest(paid+$3, 0),
 			status=CASE WHEN status='received' AND paid+$3 >= total THEN 'paid'
 			            WHEN status='paid' AND paid+$3 < total THEN 'received' ELSE status END,
-			version=version+1, updated_by=$4 WHERE id=$1 AND org_id=$2`, al.PurchaseID, org, sign*al.Amount, by); err != nil {
+			version=version+1, updated_by=$4 WHERE id=$1 AND org_id=$2`, *al.PurchaseID, org, sign*al.Amount, by); err != nil {
 			return err
 		}
 	}
@@ -212,7 +225,7 @@ func (m *Module) deletePayment(c fiber.Ctx) error {
 }
 
 // payables: what the farm owes each supplier (approved/ordered/received purchases not fully paid).
-// Receivables (sales) arrive with M6.
+// Receivables: GET /v1/receivables (sales.go).
 func (m *Module) payables(c fiber.Ctx) error {
 	if !perm.FromCtx(c).SeeMoney {
 		return httpx.Err(403, "forbidden", "You cannot see amounts")

@@ -11,6 +11,8 @@ import '../features/auth/presentation/sign_in_page.dart';
 import '../features/farm/presentation/farm_map_page.dart' deferred as farm_map;
 import '../features/farm/presentation/farms_page.dart' deferred as farms;
 import '../features/farm/presentation/plot_grid_page.dart' deferred as plot_grid;
+import '../features/harvest/presentation/harvest_page.dart' deferred as harvest;
+import '../features/harvest/presentation/lot_trace_page.dart' deferred as lot_trace;
 import '../features/media/media_page.dart' deferred as media;
 import '../features/money/presentation/money_page.dart' deferred as money;
 import '../features/money/presentation/worker_page.dart' deferred as worker;
@@ -134,6 +136,19 @@ final routerProvider = Provider<GoRouter>((ref) {
                 routes: [
                   GoRoute(path: 'files', builder: (_, _) => DeferredPage(media.loadLibrary, () => media.MediaPage())),
                   GoRoute(path: 'stock', builder: (_, _) => DeferredPage(stock.loadLibrary, () => stock.StockPage())),
+                  GoRoute(
+                    path: 'harvest',
+                    builder: (_, _) => DeferredPage(harvest.loadLibrary, () => harvest.HarvestPage()),
+                    routes: [
+                      GoRoute(
+                        path: 'lot/:id',
+                        builder: (_, s) => DeferredPage(
+                          lot_trace.loadLibrary,
+                          () => lot_trace.LotTracePage(lotId: s.pathParameters['id']!, code: s.uri.queryParameters['code']),
+                        ),
+                      ),
+                    ],
+                  ),
                   GoRoute(
                     path: 'approvals',
                     builder: (_, _) => DeferredPage(approvals.loadLibrary, () => approvals.ApprovalsPage()),

@@ -205,8 +205,28 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   without money modules, other org 404) + all Go tests pass on PG 18; Flutter 281/281 (screen matrix now includes Money,
   Attendance, Expenses, Worker); Android UI e2e M0–M5 passes (~3.3 min: add worker → Give 5000 → Received 2000 → "Owes
   ₹3,000" → attendance saved).
-- Next: **M6** (harvest lots, storage, sales, receivables, trace/recall).
-- Open TODOs: (1) Done in M5: a role without money modules gets 404 on /v1/expenses, payments, budgets, worker-ledger,
+- **M6 done (2026-12-06)**: migration 0009 (lookup grade; lots (auto code, qty_left, status, parent_ids), lot_sources (place +
+  ancestors), lot_moves (append-only), sales + sale_lines; payments.allocations take `sale_id` for incoming money). Lives in
+  `internal/money` (lots.go, sales.go, trace.go) to share its helpers. Lots: sources default to the harvest activity's place, crop
+  batch derived, refused with `phi_active` while a done spray's PHI covers the lot date on any source (org-local day), split
+  (child `<code>-n` keeps the sources) / store / process / spoil moves. Sales take quantity off lots at once, `sale_discount`
+  approval (rejected/cancelled → quantity back), incoming payments allocated to sales → `paid`, `/v1/receivables`. Trace
+  (`/v1/lots/:id/trace`, `/v1/sale-lines/:id/trace`): places/plants, batch, harvest, parents/children, every done spray on an
+  overlapping place from batch start with `within_phi`, people with roles, sales (only with sales.view). Recall by lot (+ split
+  lots) or by product + date range → lots, in_store, buyers. No new personal-data columns. Flutter: More → **Harvest & sales**
+  (lots list with "x of y left", Record harvest through the Outbox (offline), Sales tab with New sale (buyer or walk-in, one lot
+  line), lot → trace page with inside-PHI sprays marked by icon + text). en+hi. Checks: e2e `TestHarvestFlow` (sale line → trace
+  returns P1 + its 3 plants and only the F1 spray in the batch window, a later P1 spray flagged within_phi; PHI refusal; oversell
+  refused; split; recall by lot/product; receivable cleared by allocated payment; discount approval rejected → quantity back;
+  field worker 404 on sales, trace without sales; other org 404) + all Go tests on PG 18; Flutter 337/337 (screen matrix adds
+  Harvest lots, Sales, Lot trace); go vet, govulncheck, flutter analyze clean. Android UI e2e not extended for M6 (TODO 26).
+- Next: **M7** (assets, maintenance, irrigation, meters, weather, soil/water tests).
+- Open TODOs: (26) M6 scope cuts: no lot merge, no harvest → `stock_moves harvest_in/sale_out` (lots are their own inventory);
+  one grade per lot (regrade = split); Flutter sale form has one line, no discount/invoice fields, no cancel/receivables/recall
+  screens or split/move actions (API only), no QR label printing, no per-row source picker (plot/field only; plant sources via
+  API); sales are online-only; Android UI e2e does not cover harvest/sales yet; plant yield (Σ lot_sources) shows in M8 insights;
+  sales `transport`, returns and complaints not built; payments cannot mix purchase and sale allocations.
+  (1) Done in M5: a role without money modules gets 404 on /v1/expenses, payments, budgets, worker-ledger,
   payables (TestMoneyFlow).
   (25) M5 scope cuts: no payments/budgets/payables screens in Flutter (API only); no worker edit form (only add: name, type,
   phone, daily wage), no skills/job picker in the UI; wages: only daily wage is computed from attendance (monthly/piece by hand

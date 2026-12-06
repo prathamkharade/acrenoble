@@ -99,10 +99,10 @@ cannot edit them.
 ## Harvest & sales
 | Table | Fields | Index / filters / offline |
 |---|---|---|
-| lots | code* (auto, printable/QR), activity_id (harvest), crop_batch_id*, date*, qty*, unit*, count, grades[{grade lk:, qty}], rejected, damaged, store, status*(in_store/part_sold/sold/processed/wasted), phi_ok, parent_ids (split/merge) | filters: batch, crop, status, grade, date · q code · offline create |
-| lot_sources | lot_id*, plot/row/plant target*, qty, count | plant-level yield where recorded |
-| lot_moves | lot_id*, kind(grade/split/merge/store/process/spoil)*, qty, date, to_lot | traceability graph |
-| sales | party_id (or walk-in), date*, status*, lines(lot_id, product, grade, qty*, price*), discount, invoice_no, transport, returns, complaints | filters: buyer, status, date, unpaid |
+| lots | code* (auto `L<yymmdd>-NNN`, printable/QR), farm_id, activity_id (harvest), crop_batch_id, crop_id, date*, qty*, unit*, count, grade lk: (one grade per lot; split to regrade), rejected, damaged, store, qty_left, status*(in_store/part_sold/sold/processed/wasted/split), phi_ok, parent_ids (split; merge not built) | filters: batch, crop, status, grade, date · q code · offline create |
+| lot_sources | lot_id*, farm/block/field/plot/plant ids (most specific given, ancestors derived; a row = its plants), qty, count | plant-level yield where recorded |
+| lot_moves | lot_id*, kind(split/store/process/spoil/sale/sale_return)*, qty, date, to_lot, store_id, ref_id (sale line) | append-only traceability graph |
+| sales | party_id (or walk-in), date*, status*(pending/confirmed/paid/cancelled/rejected), sale_lines(lot_id*, qty*, price*, amount), subtotal, discount (`sale_discount` approval), total, paid, invoice_no; transport/returns/complaints not built | filters: buyer, status, date, unpaid |
 
 ## Assets, resources, environment
 | Table | Fields | Index / filters / offline |

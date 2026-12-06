@@ -1,7 +1,8 @@
 // Package money is people & money (DATA_MODEL.md §People & money): people without login
 // (labourers, family, contract workers), attendance, the append-only worker money ledger with
 // settle/cross-off and reversing corrections, expenses, payments to/from parties (allocated to
-// purchases) and budgets vs actual. Advances, expenses and outgoing payments go through the
+// purchases and sales) and budgets vs actual; harvest lots, sales, receivables, trace and recall
+// (lots.go, sales.go, trace.go). Advances, expenses and outgoing payments go through the
 // approval engine (RULES §2): while pending their money effect is not posted.
 //
 // The helpers below mirror internal/stock (same request/response contract).
@@ -36,6 +37,8 @@ func init() {
 	refs.Declare(refs.Lookup, refs.Column{Table: "people", Column: "job"})
 	refs.Declare(refs.Lookup, refs.Column{Table: "expenses", Column: "category"})
 	refs.Declare(refs.Lookup, refs.Column{Table: "budgets", Column: "category"})
+	refs.Declare(refs.Lookup, refs.Column{Table: "lots", Column: "grade"})
+	refs.Declare(refs.Catalog, refs.Column{Table: "lots", Column: "crop_id"})
 }
 
 // Register mounts people, attendance, worker ledger, expenses, payments and budgets.
@@ -85,6 +88,32 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 	r.Patch("/:id", perm.Require("budgets.edit"), m.updateBudget)
 	r.Delete("/:id", perm.Require("budgets.delete"), m.deleteBudget)
 
+	r = group("/lots")
+	r.Get("/", perm.Require("harvest.view"), m.listLots)
+	r.Post("/", perm.Require("harvest.create"), m.createLot)
+	r.Get("/:id", perm.Require("harvest.view"), m.getLot)
+	r.Patch("/:id", perm.Require("harvest.edit"), m.updateLot)
+	r.Delete("/:id", perm.Require("harvest.delete"), m.deleteLot)
+	r.Get("/:id/moves", perm.Require("harvest.view"), m.lotMoves)
+	r.Post("/:id/moves", perm.Require("harvest.edit"), m.moveLot)
+	r.Get("/:id/trace", perm.Require("harvest.view"), m.traceLotHandler)
+
+	r = group("/sales")
+	r.Get("/", perm.Require("sales.view"), m.listSales)
+	r.Post("/", perm.Require("sales.create"), m.createSale)
+	r.Get("/:id", perm.Require("sales.view"), m.getSale)
+	r.Post("/:id/cancel", perm.Require("sales.edit"), m.cancelSale)
+
+	r = group("/sale-lines")
+	r.Get("/:id/trace", perm.Require("sales.view"), perm.Require("harvest.view"), m.traceSaleLine)
+
+	r = group("/receivables")
+	r.Get("/", perm.Require("sales.view"), m.receivables)
+
+	r = group("/recall")
+	r.Get("/", perm.Require("harvest.view"), perm.Require("sales.view"), m.recall)
+
+	approvals.OnDecision("sales", decideSale)
 	approvals.OnDecision("worker_ledger", decideStatus("worker_ledger", nil))
 	approvals.OnDecision("expenses", decideStatus("expenses", nil))
 	approvals.OnDecision("payments", decideStatus("payments", applyAllocations))
