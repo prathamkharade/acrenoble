@@ -226,8 +226,37 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   dialogs (6 sizes × text 1.0/1.5 en, 1.3 hi; Flutter 373/373); it found long grade names overflowing the dialog → fixed,
   same fix (isExpanded + ellipsis) on plan, plot-type and stock-category dropdowns. e2e fixes: a UI-created spray is polled
   on the API (outbox race made the run flaky), and any exception now reports the step it failed after.
-- Next: **M7** (assets, maintenance, irrigation, meters, weather, soil/water tests).
-- Open TODOs: (26) M6 scope cuts: no lot merge, no harvest → `stock_moves harvest_in/sale_out` (lots are their own inventory);
+- **M7 done (2026-12-06)**: migration 0010 (lookups asset_type, test_param, activity_type `maintenance`; units m3, mm;
+  assets, maintenance_plans, breakdowns, meters, readings (partitioned, DEFAULT only), activity_resources, weather_points,
+  weather_geocodes, weather_daily, lab_tests; activities + asset_id/maintenance_plan_id). `internal/assets`: assets with
+  `service_due`; plans due by hours or days (lead window) open one `maintenance` task each, and the task being done,
+  cancelled or deleted restarts the interval (generator on writes, machine-hours readings and every 15 min); breakdowns
+  (stopped → in_repair + optional repair task); meters gated by kind (water/energy/weather/assets), manual readings
+  (offline id), rollup day/week/month in the org's zone (deltas for counters); irrigation = done activity + water line;
+  water sources view; soil/water lab tests. `internal/weather`: place+district+state geocoded once (stub-able `Client`,
+  OpenWeatherMap impl, `OPENWEATHER_API_KEY` empty = off) to a shared 0.1° point, district centroid fallback, only a hash of
+  the query kept; hourly job fetches points in use at most every 11 h (≤ 2/day): today → weather_daily, 8-day forecast
+  on the point; manual daily weather wins per date. No new personal-data columns (OWM added to processors). Flutter:
+  More → **Machines & water** (Machines: hours, service-due chip, Log hours, Report breakdown; Meters: Add reading via
+  Outbox; Weather: last 7 days + forecast, Add today's weather via Outbox). en+hi. Checks: e2e `TestAssetsEnvFlow`
+  (245 h ≥ 250 − 10 → one service task, no duplicate from more hours or the job, done → interval restarts at 251 h;
+  days plan + manual done; breakdown → in_repair → fixed → active; electricity rollup deltas 12/19 = 31; irrigation
+  2 kl = 2000 l; lab test unknown param 422; weather stub: two orgs' "Alibag"/"alibag" share one point, one geocode, one
+  fetch, second run fetches nothing, manual rain wins, unknown place → district centroid 18.5/73.2; other org 404; a
+  weather-only role 404 on assets and energy meters) + OWM parsing unit test + all Go tests on PG 18; Flutter 445/445
+  (matrix adds Machines, Meters, Weather, Add machine dialog); go vet, govulncheck, flutter analyze clean. Also fixed
+  `work_test` Today fixture (a hard-coded due time turned "overdue" after 18:00 IST on 2026-12-06).
+- Next: **M8** (insights: metric_facts, cost/kg, resource efficiency, YoY, anomalies, alerts + FCM, search, CSV).
+- Open TODOs: (27) M7 scope cuts: no asset edit/detail page, plan editor, breakdown list, meter create, irrigation form,
+  lab-test or water-source screens in Flutter (API only); asset/breakdown writes are online-only; `activity_machine`
+  lines and energy/fuel `activity_resources` via API not built (irrigation water only); readings partitions are
+  DEFAULT only (add the monthly partition job with TODO 7); asset_purchase approval does not create the asset (link by
+  `purchase_id` by hand); asset depreciation/valuation and warranty/insurance expiry alerts wait for M8; scope
+  (farm-limited members) not applied to assets/meters/lab tests; maintenance "today" uses the DB server date
+  (CURRENT_DATE), not the org zone; weather events → incidents (M9); districts still not bulk-seeded (TODO 2), so the
+  fallback is the state centroid where it exists; OWM One Call 3.0 needs a paid-by-call subscription (1,000 free/day)
+  — check the key's plan before launch; no live OWM call has been made yet.
+  (26) M6 scope cuts: no lot merge, no harvest → `stock_moves harvest_in/sale_out` (lots are their own inventory);
   one grade per lot (regrade = split); Flutter sale form has one line, no discount/invoice fields, no cancel/receivables/recall
   screens or split/move actions (API only), no QR label printing, no per-row source picker (plot/field only; plant sources via
   API); sales are online-only; plant yield (Σ lot_sources) shows in M8 insights;

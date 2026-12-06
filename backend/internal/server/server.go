@@ -16,6 +16,7 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/requestid"
 
 	"app/internal/approvals"
+	"app/internal/assets"
 	"app/internal/auth"
 	"app/internal/catalog"
 	"app/internal/media"
@@ -31,6 +32,7 @@ import (
 	"app/internal/stock"
 	"app/internal/structure"
 	"app/internal/users"
+	"app/internal/weather"
 	"app/internal/work"
 )
 
@@ -126,6 +128,8 @@ func New(d *kit.Deps) *fiber.App {
 	stock.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	approvals.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	money.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
+	assets.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
+	weather.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	// ↑ register new org modules here: x.Register(v1.Group("/x", requireAuth, member, idem), d)
 	//   and gate each route with perm.Require("<module>.<action>").
 
@@ -164,6 +168,8 @@ func NewWorker(d *kit.Deps, email notify.EmailSender, sms notify.SMSSender) *job
 
 	w.Every(time.Hour, "privacy.retention", users.Retention(d))
 	w.Every(15*time.Minute, "work.schedules", work.GenerateAll(d.DB))
+	w.Every(15*time.Minute, "assets.maintenance", assets.GenerateAll(d.DB))
+	w.Every(time.Hour, "weather.fetch", weather.Job(d.DB, weather.NewOWM(d.Cfg.OpenWeatherKey)))
 	w.Every(10*time.Minute, "jobs.maintenance", jobs.Maintenance(d.DB))
 	return w
 }

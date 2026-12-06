@@ -35,7 +35,8 @@ class _FakeRepo extends WorkRepository {
         'status': 'todo',
         'priority': 'normal',
         'version': 3,
-        'due_at': '2026-12-06T12:30:00Z',
+        // relative to now: a fixed time turns into "overdue" on the client once it has passed
+        'due_at': DateTime.now().toUtc().add(const Duration(hours: 2)).toIso8601String(),
       },
     ],
     'open_observations': 2,

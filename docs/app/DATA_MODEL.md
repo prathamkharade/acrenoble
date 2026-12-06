@@ -116,6 +116,15 @@ cannot edit them.
 | weather_daily | weather_point_id (api) or farm_id (manual/station)*, date*, tmin, tmax, rain_mm, rh, wind, clouds, pressure, dew_point, uvi, source | forecast cache in weather_forecasts(point, fetched_at, payload jsonb, keep 2 d); events → incidents(kind=weather) |
 | soil_tests / water_tests | target (field/plot or feature)*, date*, lab party, depth, values{param lk: → value}, recommendations, next_due, report doc | YoY per field |
 
+Implemented in M7 (`migrations/0010_assets_env.sql`, `internal/assets`, `internal/weather`): assets carry `farm_id*`
+(maintenance tasks need a farm); maintenance plans keep `last_done_on/last_done_hours/open_activity_id`, and
+`activities` gained `asset_id`, `maintenance_plan_id`. Breakdowns are their own table. `readings` is partitioned
+by `ts` with only a DEFAULT partition (monthly partitions with M10). `activity_resources` holds irrigation water
+(kind/qty/unit/feature/meter/hours). Soil and water tests are one table `lab_tests` (kind soil/water, `results`
+jsonb keyed by `test_param` codes). Weather: `weather_points` (0.1° grid, platform, holds the forecast cache),
+`weather_geocodes` (sha256 of the place query → point, never the text), `farms.weather_query_hash`,
+`weather_daily` (api rows by point; manual rows by org+farm).
+
 ## Knowledge, compliance, risk
 | Table | Fields | Notes |
 |---|---|---|

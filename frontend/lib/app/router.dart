@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/utils/deferred.dart';
 // Heavier / less-visited screens are deferred: separate download chunks on web.
 import '../features/admin/presentation/admin_page.dart' deferred as admin;
+import '../features/assets/presentation/assets_page.dart' deferred as assets;
 import '../features/auth/application/auth_controller.dart';
 import '../features/auth/presentation/change_password_page.dart' deferred as change_password;
 import '../features/auth/presentation/sign_in_page.dart';
@@ -136,6 +137,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                 routes: [
                   GoRoute(path: 'files', builder: (_, _) => DeferredPage(media.loadLibrary, () => media.MediaPage())),
                   GoRoute(path: 'stock', builder: (_, _) => DeferredPage(stock.loadLibrary, () => stock.StockPage())),
+                  GoRoute(path: 'assets', builder: (_, _) => DeferredPage(assets.loadLibrary, () => assets.AssetsPage())),
                   GoRoute(
                     path: 'harvest',
                     builder: (_, _) => DeferredPage(harvest.loadLibrary, () => harvest.HarvestPage()),

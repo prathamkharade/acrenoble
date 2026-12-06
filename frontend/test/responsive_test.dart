@@ -8,6 +8,8 @@ import 'package:app/core/format/org_format.dart';
 import 'package:app/core/offline/outbox.dart';
 import 'package:app/core/pagination/paged.dart';
 import 'package:app/core/storage/local_cache.dart';
+import 'package:app/features/assets/data/assets_repository.dart';
+import 'package:app/features/assets/presentation/assets_page.dart';
 import 'package:app/features/auth/presentation/change_password_page.dart';
 import 'package:app/features/auth/presentation/sign_in_page.dart';
 import 'package:app/features/farm/data/farm_repository.dart';
@@ -154,6 +156,35 @@ class _Money extends MoneyRepository {
   Future<List<MoneyLookup>> lookups(String list, String lang) async => const [MoneyLookup('c1', 'Machine hire and transport')];
 }
 
+class _Assets extends AssetsRepository {
+  _Assets() : super(Dio(), Outbox(Dio()));
+  @override
+  Future<PageData<AssetRow>> list(String path, ListQuery q, String? cursor) async => PageData(switch (path) {
+    '/v1/assets' => [
+      AssetRow({'id': 'as1', 'name': 'Mahindra Arjun Novo 605 DI-i with front loader', 'hour_meter': 12345.5,
+        'service_due': true, 'status': 'in_repair', 'version': 1}),
+    ],
+    _ => [
+      AssetRow({'id': 'm1', 'name': '$_long pump electricity meter', 'unit': 'kWh', 'last_value': 123456.7,
+        'last_ts': '2026-12-06T06:00:00Z'}),
+    ],
+  });
+  @override
+  Future<Map<String, dynamic>> weather() async => {
+    'farm_id': 'f1',
+    'days': [
+      {'date': '2026-12-06', 'tmin': 21.5, 'tmax': 33, 'rain_mm': 12.5, 'source': 'manual'},
+      {'date': '2026-12-05', 'tmin': 20, 'tmax': 32, 'rain_mm': 0, 'source': 'api'},
+    ],
+    'forecast': [
+      {'date': '2026-12-06'},
+      {'date': '2026-12-07', 'tmin': 22, 'tmax': 34, 'rain_mm': 3, 'summary': 'Expect a day of partly cloudy with rain'},
+    ],
+  };
+  @override
+  Future<List<AssetOption>> lookups(String list, String lang) async => const [AssetOption('t1', 'Tractor (4-wheel, above 40 HP)')];
+}
+
 class _Harvest extends HarvestRepository {
   _Harvest() : super(Dio(), Outbox(Dio()));
   @override
@@ -226,6 +257,7 @@ Future<void> _pump(WidgetTester t, Size size, Widget page, {double scale = 1, St
         stockRepositoryProvider.overrideWithValue(_Stock()),
         moneyRepositoryProvider.overrideWithValue(_Money()),
         harvestRepositoryProvider.overrideWithValue(_Harvest()),
+        assetsRepositoryProvider.overrideWithValue(_Assets()),
         orgFormatProvider.overrideWith(_Format.new),
         orgAccessProvider.overrideWith(_Owner.new),
       ],
@@ -277,6 +309,10 @@ void main() {
     'Lot trace': () => const LotTracePage(lotId: 'l1', code: 'L261206-001-12'),
     'Record harvest dialog': () => const HarvestPage(),
     'New sale dialog': () => const HarvestPage(),
+    'Machines': () => const AssetsPage(),
+    'Meters': () => const AssetsPage(),
+    'Weather': () => const AssetsPage(),
+    'Add machine dialog': () => const AssetsPage(),
   };
   for (final s in _sizes.entries) {
     for (final p in pages.entries) {
@@ -309,6 +345,23 @@ void main() {
             await t.tap(find.byType(Tab).at(1));
             await t.pumpAndSettle();
             expect(find.byKey(const Key('harvest-new-sale')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Machines') {
+            expect(find.byKey(const Key('assets-add')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Meters' || p.key == 'Weather') {
+            await t.tap(find.byType(Tab).at(p.key == 'Meters' ? 1 : 2));
+            await t.pumpAndSettle();
+            if (p.key == 'Weather') expect(find.byKey(const Key('weather-add')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Add machine dialog') {
+            await t.tap(find.byKey(const Key('assets-add')));
+            await t.pumpAndSettle();
+            for (final k in ['asset-name', 'asset-type', 'asset-hours', 'assets-save']) {
+              await t.ensureVisible(find.byKey(Key(k)));
+              await t.pumpAndSettle();
+              expect(find.byKey(Key(k)).hitTestable(), findsOneWidget, reason: k);
+            }
           }
           if (p.key == 'Harvest lots') {
             expect(find.byKey(const Key('harvest-record')).hitTestable(), findsOneWidget);

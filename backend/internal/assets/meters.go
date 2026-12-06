@@ -1,0 +1,615 @@
+package assets
+
+import (
+	"encoding/json"
+	"errors"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"app/internal/platform/db"
+	"app/internal/platform/history"
+	"app/internal/platform/httpx"
+	"app/internal/platform/listquery"
+	"app/internal/platform/perm"
+)
+
+// Meters: one table for manual and (M10) sensor meters. The permission module comes from the
+// kind: water (flow, level, soil), energy (electricity, fuel, solar, cold store), weather (rain,
+// air temperature, humidity), assets (machine hours). A machine_hours meter on an asset moves the
+// asset's hour_meter forward, which drives maintenance by hours.
+
+var meterKinds = map[string]struct {
+	module     string
+	cumulative bool
+}{
+	"electricity": {"energy", true}, "water_flow": {"water", true}, "water_level": {"water", false}, "fuel": {"energy", true},
+	"rain": {"weather", false}, "soil_moisture": {"water", false}, "soil_temp": {"water", false}, "air_temp": {"weather", false},
+	"humidity": {"weather", false}, "solar": {"energy", true}, "cold_store": {"energy", false}, "machine_hours": {"assets", true},
+	"other": {"water", false},
+}
+
+func meterModule(kind string) string { return meterKinds[kind].module }
+
+// kindsFor lists the kinds whose module the caller holds action on.
+func kindsFor(c fiber.Ctx, action string) []string {
+	a := perm.FromCtx(c)
+	out := []string{}
+	for k, x := range meterKinds {
+		if a.Can(x.module + "." + action) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+var targetTables = map[string]string{"feature": "features", "field": "fields", "plot": "plots", "asset": "assets"}
+
+type meterIn struct {
+	ID         opt[uuid.UUID] `json:"id"`
+	FarmID     opt[uuid.UUID] `json:"farm_id"`
+	Kind       opt[string]    `json:"kind"`
+	Name       opt[string]    `json:"name"`
+	Unit       opt[string]    `json:"unit"`
+	Cumulative opt[bool]      `json:"cumulative"`
+	TargetType opt[string]    `json:"target_type"`
+	TargetID   opt[uuid.UUID] `json:"target_id"`
+	Notes      opt[string]    `json:"notes"`
+	Version    int            `json:"version"`
+}
+
+func (m *Module) checkMeter(c fiber.Ctx, in *meterIn, creating bool) (map[string]any, error) {
+	f, v := map[string]string{}, map[string]any{}
+	q := m.d.DB
+	if creating {
+		k, ok := meterKinds[in.Kind.V]
+		if !in.Kind.Set || !ok {
+			f["kind"] = "invalid"
+		} else {
+			v["kind"] = in.Kind.V
+			if !in.Cumulative.Set {
+				v["cumulative"] = k.cumulative
+			}
+		}
+	}
+	if in.Cumulative.Set && !in.Cumulative.Null {
+		v["cumulative"] = in.Cumulative.V
+	}
+	for key, o := range map[string]opt[string]{"name": in.Name, "unit": in.Unit} {
+		if o.Set || creating {
+			max := 120
+			if key == "unit" {
+				max = 20
+			}
+			text(o, key, max, f, v)
+			if v[key] == "" || v[key] == nil {
+				f[key] = "required"
+			}
+		}
+	}
+	text(in.Notes, "notes", 2000, f, v)
+	if in.TargetType.Set || in.TargetID.Set {
+		if in.TargetType.Null || in.TargetType.V == "" {
+			v["target_type"], v["target_id"] = nil, nil
+		} else if table, ok := targetTables[in.TargetType.V]; !ok || !in.TargetID.Set || in.TargetID.Null {
+			f["target_type"] = "invalid"
+		} else {
+			farmCol := "farm_id"
+			var farm uuid.UUID
+			err := q.QueryRow(c, `SELECT `+farmCol+` FROM `+table+` WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL`, in.TargetID.V, httpx.OrgID(c)).Scan(&farm)
+			if errors.Is(err, pgx.ErrNoRows) {
+				f["target_id"] = "invalid"
+			} else if err != nil {
+				return nil, err
+			} else {
+				v["target_type"], v["target_id"] = in.TargetType.V, in.TargetID.V
+				if creating && !in.FarmID.Set {
+					in.FarmID = opt[uuid.UUID]{Set: true, V: farm}
+				}
+			}
+		}
+	}
+	if creating && !in.FarmID.Set {
+		var farm uuid.UUID
+		if err := q.QueryRow(c, `SELECT id FROM farms WHERE org_id=$1 AND deleted_at IS NULL`, httpx.OrgID(c)).Scan(&farm); err == nil {
+			in.FarmID = opt[uuid.UUID]{Set: true, V: farm}
+		}
+	}
+	if creating {
+		if err := ref(c, q, "farms", in.FarmID, true, "farm_id", f, v); err != nil {
+			return nil, err
+		}
+	}
+	if len(f) > 0 {
+		return nil, validation(f)
+	}
+	return v, nil
+}
+
+const meterSel = `to_jsonb(t) - 'org_id'`
+const meterFrom = ` FROM meters t`
+
+// meterAccess loads a meter's kind and checks the caller's action on its module (404 otherwise,
+// like any route the role cannot see).
+func meterAccess(c fiber.Ctx, q db.Querier, id uuid.UUID, action string) (kind string, cumulative bool, err error) {
+	err = q.QueryRow(c, `SELECT kind, cumulative FROM meters WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL`, id, httpx.OrgID(c)).Scan(&kind, &cumulative)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, httpx.ErrNotFound
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if !perm.FromCtx(c).Can(meterModule(kind) + "." + action) {
+		if action == "view" {
+			return "", false, httpx.ErrNotFound
+		}
+		return "", false, perm.ErrDenied
+	}
+	return kind, cumulative, nil
+}
+
+var meterSpec = listquery.Spec{
+	Filters: map[string]listquery.Field{"kind": {Column: "t.kind", Type: listquery.Text}, "farm_id": {Column: "t.farm_id", Type: listquery.UUID},
+		"target_type": {Column: "t.target_type", Type: listquery.Text}, "target_id": {Column: "t.target_id", Type: listquery.UUID}},
+	Sorts:       map[string]listquery.Field{"name": {Column: "t.name", Type: listquery.Text}, "updated_at": {Column: "t.updated_at", Type: listquery.Time}},
+	DefaultSort: "name", IDColumn: "t.id",
+}
+
+func (m *Module) listMeters(c fiber.Ctx) error {
+	kinds := kindsFor(c, "view")
+	if len(kinds) == 0 {
+		return httpx.ErrNotFound
+	}
+	return m.page(c, meterSpec, meterSel, meterFrom, "t.org_id = $1 AND t.deleted_at IS NULL AND t.kind = ANY($2)", nil, kinds)
+}
+
+func (m *Module) getMeter(c fiber.Ctx) error {
+	id, err := idParam(c, "id")
+	if err != nil {
+		return err
+	}
+	if _, _, err := meterAccess(c, m.d.DB, id, "view"); err != nil {
+		return err
+	}
+	j, err := fetch(c, m.d.DB, meterSel, meterFrom, "t.deleted_at IS NULL", id, nil)
+	if err != nil {
+		return err
+	}
+	return sendJSON(c, 200, j)
+}
+
+func (m *Module) createMeter(c fiber.Ctx) error {
+	var in meterIn
+	if err := c.Bind().Body(&in); err != nil {
+		return bad()
+	}
+	if k, ok := meterKinds[in.Kind.V]; ok && !perm.FromCtx(c).Can(k.module+".create") {
+		return perm.ErrDenied
+	} else if !ok && len(kindsFor(c, "create")) == 0 {
+		return perm.ErrDenied
+	}
+	v, err := m.checkMeter(c, &in, true)
+	if err != nil {
+		return err
+	}
+	return m.tx(c, 201, func(tx pgx.Tx) (json.RawMessage, error) {
+		id, err := insertRow(c, tx, "meters", in.ID, v)
+		if err != nil {
+			return nil, err
+		}
+		return fetch(c, tx, meterSel, meterFrom, "true", id, nil)
+	})
+}
+
+func (m *Module) updateMeter(c fiber.Ctx) error {
+	id, err := idParam(c, "id")
+	if err != nil {
+		return err
+	}
+	if _, _, err := meterAccess(c, m.d.DB, id, "edit"); err != nil {
+		return err
+	}
+	var in meterIn
+	if err := c.Bind().Body(&in); err != nil {
+		return bad()
+	}
+	if in.Version == 0 {
+		return validation(map[string]string{"version": "required"})
+	}
+	v, err := m.checkMeter(c, &in, false)
+	if err != nil {
+		return err
+	}
+	return send409(c, m.tx(c, 200, func(tx pgx.Tx) (json.RawMessage, error) {
+		cur, err := lock(c, tx, "meters", id)
+		if err != nil {
+			return nil, err
+		}
+		get := func(q db.Querier, id uuid.UUID) (json.RawMessage, error) {
+			return fetch(c, q, meterSel, meterFrom, "true", id, nil)
+		}
+		if err := updateRow(c, tx, "meters", id, in.Version, cur, v, get); err != nil {
+			return nil, err
+		}
+		return get(tx, id)
+	}))
+}
+
+func (m *Module) deleteMeter(c fiber.Ctx) error {
+	id, err := idParam(c, "id")
+	if err != nil {
+		return err
+	}
+	if _, _, err := meterAccess(c, m.d.DB, id, "delete"); err != nil {
+		return err
+	}
+	return m.softDelete(c, "meters", nil)
+}
+
+// ---------------------------------------------------------------- readings
+
+type readingIn struct {
+	ID         opt[uuid.UUID] `json:"id"`
+	MeterID    uuid.UUID      `json:"meter_id"`
+	TS         opt[string]    `json:"ts"`
+	Value      opt[float64]   `json:"value"`
+	DeviceTime opt[string]    `json:"device_time"`
+}
+
+// createReading stores a manual reading (offline-capable: the client sends its own id).
+// Readings more than a day in the future are refused; a machine_hours reading on an asset
+// moves its hour meter forward and may open a service task.
+func (m *Module) createReading(c fiber.Ctx) error {
+	var in readingIn
+	if err := c.Bind().Body(&in); err != nil {
+		return bad()
+	}
+	kind, _, err := meterAccess(c, m.d.DB, in.MeterID, "create")
+	if err != nil {
+		if errors.Is(err, httpx.ErrNotFound) {
+			return validation(map[string]string{"meter_id": "invalid"})
+		}
+		return err
+	}
+	f := map[string]string{}
+	ts := time.Now()
+	if in.TS.Set && !in.TS.Null {
+		t, err := time.Parse(time.RFC3339, in.TS.V)
+		if err != nil || t.After(time.Now().Add(24*time.Hour)) || t.Year() < 2000 {
+			f["ts"] = "invalid"
+		}
+		ts = t
+	}
+	if !in.Value.Set || in.Value.Null || math.IsNaN(in.Value.V) || math.IsInf(in.Value.V, 0) || math.Abs(in.Value.V) > 1e12 {
+		f["value"] = "invalid"
+	}
+	if len(f) > 0 {
+		return validation(f)
+	}
+	v := map[string]any{"meter_id": in.MeterID, "ts": ts, "value": in.Value.V, "source": "manual"}
+	deviceTime(in.DeviceTime, v)
+	org := httpx.OrgID(c)
+	return m.tx(c, 201, func(tx pgx.Tx) (json.RawMessage, error) {
+		if in.ID.Set && !in.ID.Null {
+			if ok, err := exists(c, tx, `SELECT 1 FROM readings WHERE id=$1 AND org_id=$2`, in.ID.V, org); err != nil {
+				return nil, err
+			} else if ok {
+				return nil, httpx.Err(409, "already_exists", "This record already exists")
+			}
+		}
+		id, err := insertRow(c, tx, "readings", in.ID, v)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(c, `UPDATE meters SET last_value=$3, last_ts=$4 WHERE id=$1 AND org_id=$2 AND (last_ts IS NULL OR last_ts <= $4)`,
+			in.MeterID, org, in.Value.V, ts); err != nil {
+			return nil, err
+		}
+		if kind == "machine_hours" {
+			var asset *uuid.UUID
+			if err := tx.QueryRow(c, `UPDATE assets a SET hour_meter = $3, version = a.version + 1 FROM meters mt
+				WHERE mt.id=$1 AND mt.org_id=$2 AND mt.target_type='asset' AND a.id=mt.target_id AND a.hour_meter < $3 RETURNING a.id`,
+				in.MeterID, org, in.Value.V).Scan(&asset); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return nil, err
+			}
+			if asset != nil {
+				if err := Generate(c, tx, org, asset); err != nil {
+					return nil, err
+				}
+			}
+		}
+		var j json.RawMessage
+		err = tx.QueryRow(c, `SELECT to_jsonb(t) - 'org_id' FROM readings t WHERE id=$1 AND org_id=$2`, id, org).Scan(&j)
+		return j, err
+	})
+}
+
+func (m *Module) deleteReading(c fiber.Ctx) error {
+	id, err := idParam(c, "id")
+	if err != nil {
+		return err
+	}
+	org := httpx.OrgID(c)
+	var meter uuid.UUID
+	if err := m.d.DB.QueryRow(c, `SELECT meter_id FROM readings WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL`, id, org).Scan(&meter); errors.Is(err, pgx.ErrNoRows) {
+		return httpx.ErrNotFound
+	} else if err != nil {
+		return err
+	}
+	if _, _, err := meterAccess(c, m.d.DB, meter, "delete"); err != nil {
+		return err
+	}
+	tx, err := m.d.DB.Begin(c)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(c)
+	if _, err := tx.Exec(c, `UPDATE readings SET deleted_at=now() WHERE id=$1 AND org_id=$2`, id, org); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(c, `UPDATE meters mt SET (last_value, last_ts) = (SELECT r.value, r.ts FROM readings r
+		WHERE r.meter_id=mt.id AND r.org_id=mt.org_id AND r.deleted_at IS NULL ORDER BY r.ts DESC LIMIT 1) WHERE mt.id=$1 AND mt.org_id=$2`, meter, org); err != nil {
+		return err
+	}
+	if err := history.Record(c, tx, history.Entry{OrgID: org, Entity: "readings", EntityID: id, Op: "delete", By: httpx.UserID(c)}); err != nil {
+		return err
+	}
+	if err := tx.Commit(c); err != nil {
+		return err
+	}
+	return c.SendStatus(204)
+}
+
+var readingSpec = listquery.Spec{
+	Filters:     map[string]listquery.Field{"ts": {Column: "t.ts", Type: listquery.Time}, "source": {Column: "t.source", Type: listquery.Text}},
+	Sorts:       map[string]listquery.Field{"ts": {Column: "t.ts", Type: listquery.Time}},
+	DefaultSort: "-ts", IDColumn: "t.id",
+}
+
+func (m *Module) listReadings(c fiber.Ctx) error {
+	id, err := idParam(c, "id")
+	if err != nil {
+		return err
+	}
+	if _, _, err := meterAccess(c, m.d.DB, id, "view"); err != nil {
+		return err
+	}
+	return m.page(c, readingSpec, `to_jsonb(t) - 'org_id'`, ` FROM readings t`, "t.org_id = $1 AND t.meter_id = $2 AND t.deleted_at IS NULL", nil, id)
+}
+
+// rollup groups a meter's readings by day/week/month in the org's time zone. For cumulative
+// meters `delta` is the use in the bucket (last − the previous bucket's last, or the last reading
+// before `from`, or the bucket's first reading); `total` sums deltas (cumulative) or values.
+func (m *Module) rollup(c fiber.Ctx) error {
+	id, err := idParam(c, "id")
+	if err != nil {
+		return err
+	}
+	_, cumulative, err := meterAccess(c, m.d.DB, id, "view")
+	if err != nil {
+		return err
+	}
+	bucket := c.Query("bucket", "day")
+	if bucket != "day" && bucket != "week" && bucket != "month" {
+		return validation(map[string]string{"bucket": "invalid"})
+	}
+	org := httpx.OrgID(c)
+	today, err := orgToday(c, m.d.DB, org)
+	if err != nil {
+		return err
+	}
+	from, to := c.Query("from"), c.Query("to", today)
+	if from == "" {
+		t, _ := time.Parse("2006-01-02", to)
+		from = t.AddDate(0, 0, -30).Format("2006-01-02")
+	}
+	if !validDate(from) || !validDate(to) || from > to {
+		return validation(map[string]string{"from": "invalid"})
+	}
+	var j json.RawMessage
+	err = m.d.DB.QueryRow(c, `WITH tz AS (SELECT co.timezone AS z FROM orgs o JOIN countries co ON co.code=o.country_code WHERE o.id=$2),
+		r AS (SELECT date_trunc($3, r.ts AT TIME ZONE tz.z)::date AS b, r.ts, r.value FROM readings r, tz
+			WHERE r.org_id=$2 AND r.meter_id=$1 AND r.deleted_at IS NULL
+			  AND (r.ts AT TIME ZONE tz.z)::date BETWEEN $4::date AND $5::date),
+		prev AS (SELECT r.value FROM readings r, tz WHERE r.org_id=$2 AND r.meter_id=$1 AND r.deleted_at IS NULL
+			AND (r.ts AT TIME ZONE tz.z)::date < $4::date ORDER BY r.ts DESC LIMIT 1),
+		g AS (SELECT b, min(value) AS min, max(value) AS max, round(avg(value), 4) AS avg, sum(value) AS sum, count(*) AS count,
+			(array_agg(value ORDER BY ts DESC))[1] AS last, (array_agg(value ORDER BY ts))[1] AS first FROM r GROUP BY b),
+		d AS (SELECT g.*, g.last - coalesce(lag(g.last) OVER (ORDER BY g.b), (SELECT value FROM prev), g.first) AS delta FROM g)
+		SELECT jsonb_build_object('meter_id', $1::uuid, 'bucket', $3::text, 'from', $4::text, 'to', $5::text, 'cumulative', $6::bool,
+			'items', coalesce(jsonb_agg(jsonb_build_object('bucket', to_char(b, 'YYYY-MM-DD'), 'min', min, 'max', max, 'avg', avg,
+				'sum', sum, 'count', count, 'last', last, 'delta', CASE WHEN $6 THEN delta END) ORDER BY b), '[]'::jsonb),
+			'total', CASE WHEN $6 THEN coalesce(sum(delta), 0) ELSE coalesce(sum(sum), 0) END) FROM d`,
+		id, org, bucket, from, to, cumulative).Scan(&j)
+	if err != nil {
+		return err
+	}
+	return sendJSON(c, 200, j)
+}
+
+// ---------------------------------------------------------------- irrigation
+
+// Irrigation = a done activity of type irrigation on one place + its water line
+// (activity_resources kind=water), optionally with pump hours, source and meter.
+type irrigationIn struct {
+	ID         opt[uuid.UUID] `json:"id"`
+	FarmID     opt[uuid.UUID] `json:"farm_id"`
+	FieldID    opt[uuid.UUID] `json:"field_id"`
+	PlotID     opt[uuid.UUID] `json:"plot_id"`
+	DoneAt     opt[string]    `json:"done_at"`
+	Qty        opt[float64]   `json:"qty"`
+	Unit       opt[string]    `json:"unit"`
+	Hours      opt[float64]   `json:"hours"`
+	FeatureID  opt[uuid.UUID] `json:"feature_id"`
+	MeterID    opt[uuid.UUID] `json:"meter_id"`
+	Source     opt[string]    `json:"source"`
+	DeviceTime opt[string]    `json:"device_time"`
+	Notes      opt[string]    `json:"notes"`
+}
+
+func (m *Module) createIrrigation(c fiber.Ctx) error {
+	var in irrigationIn
+	if err := c.Bind().Body(&in); err != nil {
+		return bad()
+	}
+	org, by := httpx.OrgID(c), httpx.UserID(c)
+	q := m.d.DB
+	f := map[string]string{}
+	// place: plot, field or farm (ancestors copied for scope and sync)
+	var farm, block, field, plot *uuid.UUID
+	var err error
+	switch {
+	case in.PlotID.Set && !in.PlotID.Null:
+		err = q.QueryRow(c, `SELECT farm_id, block_id, field_id, id FROM plots WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL`, in.PlotID.V, org).Scan(&farm, &block, &field, &plot)
+	case in.FieldID.Set && !in.FieldID.Null:
+		err = q.QueryRow(c, `SELECT farm_id, block_id, id FROM fields WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL`, in.FieldID.V, org).Scan(&farm, &block, &field)
+	case in.FarmID.Set && !in.FarmID.Null:
+		err = q.QueryRow(c, `SELECT id FROM farms WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL`, in.FarmID.V, org).Scan(&farm)
+	default:
+		f["field_id"] = "required"
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		f["field_id"] = "invalid"
+	} else if err != nil {
+		return err
+	}
+	if !in.Qty.Set || in.Qty.Null || in.Qty.V <= 0 || in.Qty.V > 1e10 {
+		f["qty"] = "invalid"
+	}
+	unit := "l"
+	if in.Unit.Set && in.Unit.V != "" {
+		unit = in.Unit.V
+	}
+	if ok, err := exists(c, q, `SELECT 1 FROM units WHERE code=$1 AND kind='volume' AND active`, unit); err != nil {
+		return err
+	} else if !ok {
+		f["unit"] = "invalid"
+	}
+	doneAt := time.Now()
+	if in.DoneAt.Set && !in.DoneAt.Null {
+		t, err := time.Parse(time.RFC3339, in.DoneAt.V)
+		if err != nil || t.After(time.Now().Add(24*time.Hour)) {
+			f["done_at"] = "invalid"
+		}
+		doneAt = t
+	}
+	res := map[string]any{"kind": "water", "unit": unit, "qty": in.Qty.V}
+	nonNeg(in.Hours, "hours", 1000, f, res)
+	if err := ref(c, q, "features", in.FeatureID, false, "feature_id", f, res); err != nil {
+		return err
+	}
+	if err := ref(c, q, "meters", in.MeterID, false, "meter_id", f, res); err != nil {
+		return err
+	}
+	if in.Source.Set {
+		if in.Source.V != "measured" && in.Source.V != "estimated" {
+			f["source"] = "invalid"
+		}
+		res["source"] = in.Source.V
+	}
+	notes := strings.TrimSpace(in.Notes.V)
+	if len([]rune(notes)) > 2000 {
+		f["notes"] = "too_long"
+	}
+	if len(f) > 0 {
+		return validation(f)
+	}
+	act := map[string]any{"farm_id": *farm, "block_id": block, "field_id": field, "plot_id": plot, "status": "done", "done_at": doneAt,
+		"title": "Irrigation", "notes": notes, "assignee_id": by}
+	deviceTime(in.DeviceTime, act)
+	return m.tx(c, 201, func(tx pgx.Tx) (json.RawMessage, error) {
+		var typ uuid.UUID
+		if err := tx.QueryRow(c, `SELECT id FROM lookup_values WHERE list_key='activity_type' AND code='irrigation'`).Scan(&typ); err != nil {
+			return nil, err
+		}
+		act["type"] = typ
+		id, err := insertRow(c, tx, "activities", in.ID, act)
+		if err != nil {
+			return nil, err
+		}
+		res["activity_id"], res["org_id"], res["created_by"] = id, org, by
+		cols, args, phs := []string{}, []any{}, []string{}
+		for k, x := range res {
+			cols, args = append(cols, k), append(args, x)
+			phs = append(phs, "$"+itoa(len(args)))
+		}
+		if _, err := tx.Exec(c, `INSERT INTO activity_resources(`+strings.Join(cols, ",")+`) VALUES (`+strings.Join(phs, ",")+`)`, args...); err != nil {
+			return nil, err
+		}
+		return fetchIrrigation(c, tx, id)
+	})
+}
+
+const irrigationSel = `jsonb_build_object('id', a.id, 'farm_id', a.farm_id, 'block_id', a.block_id, 'field_id', a.field_id, 'plot_id', a.plot_id,
+	'done_at', a.done_at, 'notes', a.notes, 'created_by', a.created_by,
+	'place', coalesce((SELECT name FROM plots WHERE id=a.plot_id), (SELECT name FROM fields WHERE id=a.field_id), (SELECT name FROM farms WHERE id=a.farm_id)),
+	'water', (SELECT jsonb_agg(jsonb_build_object('qty', r.qty, 'unit', r.unit, 'litres', r.qty * u.to_base, 'hours', r.hours,
+		'feature_id', r.feature_id, 'meter_id', r.meter_id, 'source', r.source))
+		FROM activity_resources r JOIN units u ON u.code=r.unit WHERE r.activity_id=a.id AND r.kind='water' AND r.deleted_at IS NULL),
+	'litres', (SELECT coalesce(sum(r.qty * u.to_base), 0) FROM activity_resources r JOIN units u ON u.code=r.unit
+		WHERE r.activity_id=a.id AND r.kind='water' AND r.deleted_at IS NULL))`
+
+func fetchIrrigation(c fiber.Ctx, q db.Querier, id uuid.UUID) (json.RawMessage, error) {
+	var j json.RawMessage
+	err := q.QueryRow(c, `SELECT `+irrigationSel+` FROM activities a WHERE a.id=$1 AND a.org_id=$2`, id, httpx.OrgID(c)).Scan(&j)
+	return j, err
+}
+
+// listIrrigation: done irrigation activities with their water, newest first; filters
+// farm_id/field_id/plot_id, from/to (dates). total_litres sums the page's filter, not the page.
+func (m *Module) listIrrigation(c fiber.Ctx) error {
+	org := httpx.OrgID(c)
+	cond, args := `a.org_id=$1 AND a.deleted_at IS NULL AND a.status='done'
+		AND a.type=(SELECT id FROM lookup_values WHERE list_key='activity_type' AND code='irrigation')`, []any{org}
+	for _, k := range []string{"farm_id", "field_id", "plot_id"} {
+		if s := c.Query(k); s != "" {
+			id, err := uuid.Parse(s)
+			if err != nil {
+				return httpx.Err(400, "invalid_query", k+" must be a uuid")
+			}
+			args = append(args, id)
+			cond += " AND a." + k + " = $" + itoa(len(args))
+		}
+	}
+	for k, op := range map[string]string{"from": ">=", "to": "<="} {
+		if s := c.Query(k); s != "" {
+			if !validDate(s) {
+				return httpx.Err(400, "invalid_query", k+" must be a date")
+			}
+			args = append(args, s)
+			cond += " AND a.done_at::date " + op + " $" + itoa(len(args)) + "::date"
+		}
+	}
+	var j json.RawMessage
+	err := m.d.DB.QueryRow(c, `SELECT jsonb_build_object('items', coalesce(jsonb_agg(x.j ORDER BY x.done_at DESC), '[]'::jsonb),
+			'total_litres', coalesce(sum((x.j->>'litres')::numeric), 0))
+		FROM (SELECT `+irrigationSel+` AS j, a.done_at FROM activities a WHERE `+cond+` ORDER BY a.done_at DESC LIMIT 500) x`, args...).Scan(&j)
+	if err != nil {
+		return err
+	}
+	return sendJSON(c, 200, j)
+}
+
+// waterSources: features of a water type with the fields they serve and their meters' last values.
+func (m *Module) waterSources(c fiber.Ctx) error {
+	var j json.RawMessage
+	err := m.d.DB.QueryRow(c, `SELECT coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'farm_id', f.farm_id, 'name', f.name,
+			'type', f.type, 'type_code', lv.code, 'attrs', f.attrs,
+			'fields', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', fl.id, 'name', fl.name) ORDER BY fl.name), '[]'::jsonb)
+				FROM fields fl WHERE fl.water_source_id=f.id AND fl.deleted_at IS NULL),
+			'meters', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', mt.id, 'name', mt.name, 'kind', mt.kind, 'unit', mt.unit,
+				'last_value', mt.last_value, 'last_ts', mt.last_ts) ORDER BY mt.name), '[]'::jsonb)
+				FROM meters mt WHERE mt.target_type='feature' AND mt.target_id=f.id AND mt.deleted_at IS NULL))
+			ORDER BY f.name), '[]'::jsonb)
+		FROM features f JOIN lookup_values lv ON lv.id=f.type
+		WHERE f.org_id=$1 AND f.deleted_at IS NULL AND lv.code IN ('well','borewell','tank','pond','canal','river')
+		  AND ($2 = '' OR f.farm_id::text = $2)`, httpx.OrgID(c), c.Query("farm_id")).Scan(&j)
+	if err != nil {
+		return err
+	}
+	return c.JSON(fiber.Map{"items": j})
+}

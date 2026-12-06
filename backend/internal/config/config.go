@@ -50,6 +50,7 @@ type Config struct {
 	TwilioSID           string
 	TwilioToken         string
 	TwilioFrom          string
+	OpenWeatherKey      string // empty = API weather off (manual + district points still work)
 	SMSHTTPURL          string
 	SMSHTTPAuthHeader   string
 	SMSHTTPBodyTemplate string
@@ -117,6 +118,7 @@ func Load() (*Config, error) {
 		SMTPTLS:       str("SMTP_TLS", "none"),
 
 		SMSProvider:         str("SMS_PROVIDER", "console"),
+		OpenWeatherKey:      str("OPENWEATHER_API_KEY", ""),
 		TwilioSID:           str("TWILIO_ACCOUNT_SID", ""),
 		TwilioToken:         str("TWILIO_AUTH_TOKEN", ""),
 		TwilioFrom:          str("TWILIO_FROM", ""),

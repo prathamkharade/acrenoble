@@ -49,7 +49,8 @@ California CCPA/CPRA and similar laws, with the deltas noted below.
 2. **Terms of service**; **imprint** (Impressum) if serving Germany/Austria.
 3. **Records of processing (RoPA, Art. 30)**: export `task db:pii-report` + DATA_CATALOG.
 4. **DPIA** when: special-category data at scale, minors, systematic monitoring, location tracking, AI decisions.
-5. **Processors & DPAs**: hosting (VPS), Cloudflare, R2, email provider, SMS provider, error tracking — sign each DPA.
+5. **Processors & DPAs**: hosting (VPS), Cloudflare, R2, email provider, SMS provider, OpenWeatherMap (receives only the
+   farm's optional place + district/state text for geocoding, and rounded grid coordinates; no org/user ids), error tracking — sign each DPA.
 6. **Accessibility statement** (EAA). **security.txt** + vulnerability disclosure policy (CRA).
 7. **Incident register** (even for breaches you didn't notify).
 

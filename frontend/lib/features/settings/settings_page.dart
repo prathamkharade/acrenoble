@@ -51,6 +51,8 @@ class SettingsPage extends ConsumerWidget {
             ListTile(key: const Key('more-stock'), leading: const Icon(Icons.inventory_2_outlined), title: Text(l.stock), onTap: () => context.go('/settings/stock')),
           if (user != null && !user.isPlatformAdmin && ref.watch(canProvider('harvest.view')))
             ListTile(key: const Key('more-harvest'), leading: const Icon(Icons.agriculture_outlined), title: Text(l.harvestSales), onTap: () => context.go('/settings/harvest')),
+          if (user != null && !user.isPlatformAdmin && (ref.watch(canProvider('assets.view')) || ref.watch(canProvider('water.view')) || ref.watch(canProvider('weather.view'))))
+            ListTile(key: const Key('more-assets'), leading: const Icon(Icons.agriculture), title: Text(l.machinesWater), onTap: () => context.go('/settings/assets')),
           if (user != null && !user.isPlatformAdmin)
             ListTile(key: const Key('more-files'), leading: const Icon(Icons.perm_media_outlined), title: const Text('Files'), onTap: () => context.go('/settings/files')),
           if (user != null && !user.isPlatformAdmin && ref.watch(canProvider('approvals.view')))
