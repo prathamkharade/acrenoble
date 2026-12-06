@@ -38,6 +38,7 @@ lawful basis; if you can't name both, drop the field. Keep this file in sync wit
 | Attendance (present/half/absent/leave/off, hours; no leave reason) | attendance | T1 | contract (employment record) | org lifetime + grace; exported under `attendance` |
 | Worker money ledger (advances, wages, repayments; method only, no account numbers) | worker_ledger.amount, effect, method, notes | T1 (financial) | contract (business record) | org lifetime + grace; never deleted (reversing entries); exported under `worker_ledger` |
 | Expenses (who paid, amount) | expenses.paid_by, amount, notes | T1 | contract (business record) | org lifetime + grace; exported under `expenses_paid_by_me` |
+| Alerts (generated title may contain a party or task name; who it is assigned to) | alerts.title, alerts.assignee_id | T1 | contract | org lifetime + grace; exported under `alerts_assigned` |
 | Approval requests and decisions (who asked, who decided, comment) | approvals.requested_by, decided_by, comment | T1 | contract + legal obligation (processing log) | org lifetime + grace; exported under `approvals` |
 | Username (`<orgcode>.<login>`) | users.username | T1 | contract | account + grace |
 | Org membership (org, role, title, reports_to, scope) | users.org_id, memberships | T1 | contract with the org | org lifetime + grace |

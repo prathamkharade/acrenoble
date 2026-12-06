@@ -255,8 +255,32 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   Screen matrix adds machine actions + breakdown, log hours, add reading and add weather dialogs (27 screens × 6 sizes ×
   3 text settings = 486 cases; Flutter 517/517); it found the machine actions sheet overflowing on 320×568 at text ×1.5
   → sheet now scrolls and sizes to content.
-- Next: **M8** (insights: metric_facts, cost/kg, resource efficiency, YoY, anomalies, alerts + FCM, search, CSV).
-- Open TODOs: (27) M7 scope cuts: no asset edit/detail page, plan editor, breakdown list, meter create, irrigation form,
+- **M8 done (2026-12-06)**: migration 0011 (metric_facts, alerts with one live row per rule+key, `orgs.alert_thresholds`,
+  `orgs.insights_run_on`; new permission module `alerts` view/edit, given to Partner/Manager/Supervisor, view to
+  Accountant/Viewer). `internal/insights`: pure formulas + anomaly rules (formulas.go: Ratio with missing reasons,
+  acres, median/percentile, PlantYieldLow, YieldDrop, InputOveruse, BudgetLevel); batch metrics (harvest kg from root
+  lots, area from batch areas → plot → field, cost = issued inputs at FIFO + batch expenses, revenue from sale lines,
+  profit, water, cost/kg, price/kg, yield/acre, water/kg), field metrics (share of lot sources, area partial from
+  plots), plant yield; YoY N-4…N for field/plant; summary reads only metric_facts; hourly job runs each org once per
+  local day (facts + alerts); alert rules stock negative/low/expiry, budget 90/100 %, task overdue, receivable beyond
+  credit days, yield drop; alerts inbox (ack/mute/resolve, version-checked, auto-resolve); global search (per-source
+  permissions + scope); CSV export (activities, lots, sales, expenses, metric_facts). Flutter: More → Insights (Crops
+  with metrics + "why it's missing", Alerts with Seen/Resolve/Mute, search), en+hi. Checks: e2e `TestInsightsFlow`
+  (yield/acre null with `area_missing` Field F1 + fix path; field partial 0.5 from plots; cost/kg 12.5, price/kg 15;
+  YoY 500→400; viewer sees no money metrics/evidence, cannot export or change alerts; 3 alerts open, ack, no duplicate,
+  resolved when min stock cleared; other org 404 / no hits; CSV BOM + rows) + formula/anomaly unit tests; all Go tests
+  on PG 18; screen matrix adds Insights, Alerts, Search (30 screens × 18 = 540 cases; Flutter 571/571); go vet, govulncheck, flutter analyze clean.
+- Next: **M9** (documents vault + attachments, knowledge/SOPs, cover plans + absences, waste, ecology, certifications, risks).
+- Open TODOs: (28) M8 scope cuts: **no FCM push** (in-app alerts only; needs a Firebase service account secret +
+  device-token table) and no daily digest; **"Ask your farm" not built**; no charts yet (numbers + YoY via API only;
+  Flutter has no YoY/plant page); rules not built: plant yield anomaly, input overuse (formula exists, no
+  activity-input-per-acre gathering), PHI/REI as alerts (still enforced on write), no attendance by 6 pm, worker balance,
+  maintenance/warranty/insurance/document/test-due expiry, sensor rules (M10); labour, machine and energy cost not in
+  cost of production (no activity labour/machine lines yet), overheads share off; metric_facts period is `year` only
+  (season/month later); readings not in CSV export (Data Act export with M10); search_index table replaced by per-source
+  name search; threshold editor UI missing (API column only); record_history partition job (TODO 7) still open; lot →
+  batch derivation (money/lots) ignores the batch start date, so an older lot on the same place joins a newer batch.
+  (27) M7 scope cuts: no asset edit/detail page, plan editor, breakdown list, meter create, irrigation form,
   lab-test or water-source screens in Flutter (API only); asset/breakdown writes are online-only; `activity_machine`
   lines and energy/fuel `activity_resources` via API not built (irrigation water only); readings partitions are
   DEFAULT only (add the monthly partition job with TODO 7); asset_purchase approval does not create the asset (link by

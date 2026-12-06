@@ -14,6 +14,7 @@ import '../features/farm/presentation/farms_page.dart' deferred as farms;
 import '../features/farm/presentation/plot_grid_page.dart' deferred as plot_grid;
 import '../features/harvest/presentation/harvest_page.dart' deferred as harvest;
 import '../features/harvest/presentation/lot_trace_page.dart' deferred as lot_trace;
+import '../features/insights/presentation/insights_page.dart' deferred as insights;
 import '../features/media/media_page.dart' deferred as media;
 import '../features/money/presentation/money_page.dart' deferred as money;
 import '../features/money/presentation/worker_page.dart' deferred as worker;
@@ -138,6 +139,10 @@ final routerProvider = Provider<GoRouter>((ref) {
                   GoRoute(path: 'files', builder: (_, _) => DeferredPage(media.loadLibrary, () => media.MediaPage())),
                   GoRoute(path: 'stock', builder: (_, _) => DeferredPage(stock.loadLibrary, () => stock.StockPage())),
                   GoRoute(path: 'assets', builder: (_, _) => DeferredPage(assets.loadLibrary, () => assets.AssetsPage())),
+                  GoRoute(
+                    path: 'insights',
+                    builder: (_, _) => DeferredPage(insights.loadLibrary, () => insights.InsightsPage()),
+                  ),
                   GoRoute(
                     path: 'harvest',
                     builder: (_, _) => DeferredPage(harvest.loadLibrary, () => harvest.HarvestPage()),

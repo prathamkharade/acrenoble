@@ -144,3 +144,7 @@ jsonb keyed by `test_param` codes). Weather: `weather_points` (0.1° grid, platf
 | metric_facts | period*(day/week/month/season/year), level*(org/farm/block/field/plot/plant/batch/asset/person), entity_id*, key*, value, completeness 0–1, missing jsonb | nightly + on-demand recompute of one entity; dashboards read only this |
 | alerts | rule*, severity*, entity, params jsonb, status*(open/ack/resolved/muted), assignee | filters: status, severity, rule |
 | search_index | entity*, entity_id*, title*, subtitle, tsv | trigger-maintained; one global search |
+
+Built in M8 (migration 0011): metric_facts (period year so far), alerts (+ dedupe_key, title, module, one live row per
+rule+key), `orgs.alert_thresholds`, `orgs.insights_run_on`. **search_index not built**: `/v1/search` queries each
+source's name column (trigram indexes) with permissions per source; add the table only if that gets slow.

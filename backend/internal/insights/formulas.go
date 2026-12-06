@@ -1,0 +1,155 @@
+package insights
+
+import (
+	"math"
+	"slices"
+)
+
+// Pure formulas and anomaly rules (RULES.md §5–§6). No database here: metrics.go and alerts.go gather
+// the numbers, these functions decide. Unit-tested in formulas_test.go.
+
+const m2PerAcre = 4046.8564224
+
+// Missing is one reason a metric is null or partial (RULES §5).
+type Missing struct {
+	Code    string `json:"code"`
+	Entity  string `json:"entity"`
+	ID      string `json:"id,omitempty"`
+	Label   string `json:"label"`
+	FixPath string `json:"fix_path,omitempty"`
+}
+
+// Metric is the response shape of every metric: {value, unit, completeness, missing}.
+type Metric struct {
+	Key          string    `json:"key"`
+	Value        *float64  `json:"value"`
+	Unit         string    `json:"unit"`
+	Completeness float64   `json:"completeness"`
+	Missing      []Missing `json:"missing"`
+	Money        bool      `json:"-"` // hidden without see_money
+}
+
+func val(x float64) *float64 { return &x }
+
+// Ratio divides num by den: null when den ≤ 0, carrying both sides' missing reasons and the lower completeness.
+func Ratio(key, unit string, num, den Metric, scale float64, denMissing Missing) Metric {
+	m := Metric{Key: key, Unit: unit, Money: num.Money || den.Money,
+		Completeness: math.Min(num.Completeness, den.Completeness), Missing: append(slices.Clone(num.Missing), den.Missing...)}
+	if num.Value == nil || den.Value == nil || *den.Value <= 0 {
+		if den.Value == nil || *den.Value <= 0 {
+			if len(den.Missing) == 0 {
+				m.Missing = append(m.Missing, denMissing)
+			}
+		}
+		m.Value, m.Completeness = nil, 0
+		return m
+	}
+	m.Value = val(round(*num.Value / *den.Value * scale))
+	return m
+}
+
+// Acres converts m² to acres.
+func Acres(m2 float64) float64 { return m2 / m2PerAcre }
+
+func round(x float64) float64 { return math.Round(x*1000) / 1000 }
+
+// PctChange is (cur − prev) / prev × 100; ok=false when prev ≤ 0.
+func PctChange(cur, prev float64) (float64, bool) {
+	if prev <= 0 {
+		return 0, false
+	}
+	return round((cur - prev) / prev * 100), true
+}
+
+// Median of xs (0 for none).
+func Median(xs []float64) float64 {
+	if len(xs) == 0 {
+		return 0
+	}
+	s := slices.Clone(xs)
+	slices.Sort(s)
+	n := len(s)
+	if n%2 == 1 {
+		return s[n/2]
+	}
+	return (s[n/2-1] + s[n/2]) / 2
+}
+
+// Percentile p (0–100) by linear interpolation.
+func Percentile(xs []float64, p float64) float64 {
+	if len(xs) == 0 {
+		return 0
+	}
+	s := slices.Clone(xs)
+	slices.Sort(s)
+	r := p / 100 * float64(len(s)-1)
+	lo := int(math.Floor(r))
+	hi := int(math.Ceil(r))
+	return s[lo] + (s[hi]-s[lo])*(r-float64(lo))
+}
+
+// Thresholds are the per-org alert settings (orgs.alert_thresholds), defaults from RULES §6.
+type Thresholds struct {
+	PlantDropPct   float64 `json:"plant_drop_pct"`    // plant ≥ 40 % below its own average
+	YieldDropPct   float64 `json:"yield_drop_pct"`    // field/batch ≥ 25 % below last year
+	InputOverPct   float64 `json:"input_over_pct"`    // input/acre > 150 % of the median
+	BudgetWarnPct  float64 `json:"budget_warn_pct"`   // 90
+	ExpiryDays     int     `json:"expiry_days"`       // 30
+	OverdueTaskDay int     `json:"overdue_task_days"` // task overdue by ≥ N days (1)
+}
+
+func DefaultThresholds() Thresholds {
+	return Thresholds{PlantDropPct: 40, YieldDropPct: 25, InputOverPct: 150, BudgetWarnPct: 90, ExpiryDays: 30, OverdueTaskDay: 1}
+}
+
+// PlantYieldLow: this season ≥ dropPct below the plant's own average of earlier seasons (needs ≥ 2), or below
+// the plot's 10th percentile this season (needs ≥ 10 plants with yield).
+func PlantYieldLow(cur float64, earlier []float64, plotThisSeason []float64, dropPct float64) bool {
+	if len(earlier) >= 2 {
+		var sum float64
+		for _, x := range earlier {
+			sum += x
+		}
+		avg := sum / float64(len(earlier))
+		if avg > 0 && cur <= avg*(1-dropPct/100) {
+			return true
+		}
+	}
+	return len(plotThisSeason) >= 10 && cur < Percentile(plotThisSeason, 10)
+}
+
+// YieldDrop: cur is ≥ dropPct below prev (both per acre or per plant). Returns the % change.
+func YieldDrop(cur, prev, dropPct float64) (float64, bool) {
+	p, ok := PctChange(cur, prev)
+	return p, ok && p <= -dropPct
+}
+
+// InputOveruse: use per acre above overPct of the peers' median, or above the label maximum (0 = unknown).
+func InputOveruse(perAcre float64, peers []float64, labelMax, overPct float64) bool {
+	if labelMax > 0 && perAcre > labelMax {
+		return true
+	}
+	if len(peers) < 3 {
+		return false
+	}
+	m := Median(peers)
+	return m > 0 && perAcre > m*overPct/100
+}
+
+// BudgetLevel: "" under warnPct, "warn" from warnPct, "over" above 100 %.
+func BudgetLevel(spent, amount, warnPct float64) string {
+	if amount <= 0 {
+		if spent > 0 {
+			return "over"
+		}
+		return ""
+	}
+	pct := spent / amount * 100
+	switch {
+	case pct > 100:
+		return "over"
+	case pct >= warnPct:
+		return "warn"
+	}
+	return ""
+}

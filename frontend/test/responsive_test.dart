@@ -20,6 +20,8 @@ import 'package:app/features/farm/presentation/plot_grid_page.dart';
 import 'package:app/features/harvest/data/harvest_repository.dart';
 import 'package:app/features/harvest/presentation/harvest_page.dart';
 import 'package:app/features/harvest/presentation/lot_trace_page.dart';
+import 'package:app/features/insights/data/insights_repository.dart';
+import 'package:app/features/insights/presentation/insights_page.dart';
 import 'package:app/features/money/data/money_repository.dart';
 import 'package:app/features/money/presentation/money_page.dart';
 import 'package:app/features/money/presentation/worker_page.dart';
@@ -156,6 +158,30 @@ class _Money extends MoneyRepository {
   Future<List<MoneyLookup>> lookups(String list, String lang) async => const [MoneyLookup('c1', 'Machine hire and transport')];
 }
 
+class _Insights extends InsightsRepository {
+  _Insights() : super(Dio());
+  static Map<String, dynamic> _m(num? v, {double c = 1, List<Map<String, dynamic>> missing = const []}) =>
+      {'value': v, 'unit': '', 'completeness': c, 'missing': missing};
+  @override
+  Future<List<Map<String, dynamic>>> summary() async => [
+    {'id': 'b1', 'name': 'Alphonso mango main season, north orchard blocks', 'crop': 'Mango Alphonso (Hapus)', 'status': 'active',
+      'metrics': {'yield_kg': _m(1234567.5), 'yield_per_acre': _m(null, c: 0, missing: [
+        {'code': 'area_missing', 'entity': 'field', 'id': 'f1', 'label': 'Area of Field North orchard terrace block 12 not entered'},
+      ]), 'cost_per_kg': _m(12.5), 'revenue_per_kg': _m(65.25), 'profit': _m(-1234567.5, c: 0.5)}},
+    {'id': 'b2', 'name': 'Onion', 'crop': 'Onion', 'status': 'planned', 'metrics': <String, dynamic>{}},
+  ];
+  @override
+  Future<List<Map<String, dynamic>>> alerts() async => [
+    {'id': 'a1', 'rule': 'budget', 'severity': 'high', 'status': 'open', 'version': 1,
+      'title': 'Alphonso mango main season, north orchard blocks: over budget'},
+    {'id': 'a2', 'rule': 'stock_low', 'severity': 'medium', 'status': 'ack', 'version': 2, 'title': 'Urea: below minimum stock'},
+  ];
+  @override
+  Future<List<Map<String, dynamic>>> search(String q) async => [
+    {'entity': 'field', 'id': 'f1', 'title': 'North orchard terrace block 12', 'subtitle': 'Home farm', 'path': '/farm/x'},
+  ];
+}
+
 class _Assets extends AssetsRepository {
   _Assets() : super(Dio(), Outbox(Dio()));
   @override
@@ -258,6 +284,7 @@ Future<void> _pump(WidgetTester t, Size size, Widget page, {double scale = 1, St
         moneyRepositoryProvider.overrideWithValue(_Money()),
         harvestRepositoryProvider.overrideWithValue(_Harvest()),
         assetsRepositoryProvider.overrideWithValue(_Assets()),
+        insightsRepositoryProvider.overrideWithValue(_Insights()),
         orgFormatProvider.overrideWith(_Format.new),
         orgAccessProvider.overrideWith(_Owner.new),
       ],
@@ -317,6 +344,9 @@ void main() {
     'Log hours dialog': () => const AssetsPage(),
     'Add reading dialog': () => const AssetsPage(),
     'Add weather dialog': () => const AssetsPage(),
+    'Insights': () => const InsightsPage(),
+    'Alerts': () => const InsightsPage(),
+    'Search': () => const InsightsPage(),
   };
   for (final s in _sizes.entries) {
     for (final p in pages.entries) {
@@ -433,6 +463,25 @@ void main() {
             await t.dragUntilVisible(find.byKey(const Key('done-a1')), find.byType(ListView).first, const Offset(0, 40));
             await t.pumpAndSettle();
             expect(find.byKey(const Key('done-a1')).hitTestable(), findsOneWidget, reason: 'Mark done must not sit under the + Record button');
+          }
+          if (p.key == 'Insights') {
+            expect(find.byKey(const Key('insights-recompute')).hitTestable(), findsOneWidget);
+            expect(find.textContaining('not entered'), findsOneWidget);
+          }
+          if (p.key == 'Alerts') {
+            await t.tap(find.byType(Tab).at(1));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('alert-menu-budget')).hitTestable(), findsOneWidget);
+            await t.tap(find.byKey(const Key('alert-menu-budget')));
+            await t.pumpAndSettle();
+            expect(find.text(lang == 'hi' ? 'हल हुआ' : 'Resolve').hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Search') {
+            await t.tap(find.byKey(const Key('insights-search')));
+            await t.pumpAndSettle();
+            await t.enterText(find.byType(TextField), 'north');
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('search-field-North orchard terrace block 12')).hitTestable(), findsOneWidget);
           }
           expect(t.takeException(), isNull);
         });

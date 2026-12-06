@@ -1,0 +1,153 @@
+package insights
+
+import (
+	"bytes"
+	"encoding/csv"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gofiber/fiber/v3"
+
+	"app/internal/platform/httpx"
+	"app/internal/platform/perm"
+)
+
+// CSV export (GET /v1/export/:entity?from=YYYY-MM-DD&to=YYYY-MM-DD). Gated by "<module>.export"; money columns
+// are left out without see_money; farm-limited members get only their farms' rows where the table has farm_id.
+// Cells that a spreadsheet would run as a formula are prefixed with ' (CSV injection).
+
+const exportMaxRows = 50000
+
+type export struct {
+	perm     string
+	sql      string // $1 org, $2 from, $3 to; selects text columns in header order
+	header   []string
+	money    []string // header names hidden without see_money
+	farmCol  string
+	assigned bool
+}
+
+var exports = map[string]export{
+	"activities": {perm: "activities.export", farmCol: "t.farm_id", assigned: true,
+		header: []string{"id", "title", "type", "status", "farm", "field", "plot", "due_at", "done_at", "source"},
+		sql: `SELECT t.id::text, t.title, (SELECT code FROM lookup_values WHERE id=t.type), t.status, (SELECT name FROM farms WHERE id=t.farm_id),
+			coalesce((SELECT name FROM fields WHERE id=t.field_id),''), coalesce((SELECT name FROM plots WHERE id=t.plot_id),''),
+			coalesce(t.due_at::text,''), coalesce(t.done_at::text,''), t.source
+			FROM activities t WHERE t.org_id=$1 AND t.deleted_at IS NULL AND coalesce(t.done_at, t.due_at, t.created_at)::date BETWEEN $2 AND $3`},
+	"lots": {perm: "harvest.export", farmCol: "t.farm_id",
+		header: []string{"id", "code", "date", "farm", "crop_batch", "qty", "unit", "qty_left", "status", "phi_ok"},
+		sql: `SELECT t.id::text, t.code, t.date::text, (SELECT name FROM farms WHERE id=t.farm_id), coalesce((SELECT name FROM crop_batches WHERE id=t.crop_batch_id),''),
+			t.qty::text, t.unit, t.qty_left::text, t.status, t.phi_ok::text
+			FROM lots t WHERE t.org_id=$1 AND t.deleted_at IS NULL AND t.date BETWEEN $2 AND $3`},
+	"sales": {perm: "sales.export", money: []string{"subtotal", "discount", "total", "paid"},
+		header: []string{"id", "date", "party", "status", "invoice_no", "subtotal", "discount", "total", "paid"},
+		sql: `SELECT t.id::text, t.date::text, coalesce((SELECT name FROM parties WHERE id=t.party_id),''), t.status, t.invoice_no,
+			t.subtotal::text, t.discount::text, t.total::text, t.paid::text
+			FROM sales t WHERE t.org_id=$1 AND t.deleted_at IS NULL AND t.date BETWEEN $2 AND $3`},
+	"expenses": {perm: "expenses.export", farmCol: "t.farm_id", money: []string{"amount"},
+		header: []string{"id", "date", "category", "amount", "method", "target_type", "status"},
+		sql: `SELECT t.id::text, t.date::text, (SELECT code FROM lookup_values WHERE id=t.category), t.amount::text, coalesce(t.method,''),
+			coalesce(t.target_type,''), t.status
+			FROM expenses t WHERE t.org_id=$1 AND t.deleted_at IS NULL AND t.date BETWEEN $2 AND $3`},
+	"metric_facts": {perm: "reports.export", money: moneyKeys,
+		header: []string{"period", "period_key", "level", "entity_id", "key", "value", "unit", "completeness", "computed_at"},
+		sql: `SELECT t.period, t.period_key, t.level, t.entity_id::text, t.key, coalesce(t.value::text,''), t.unit, t.completeness::text, t.computed_at::text
+			FROM metric_facts t WHERE t.org_id=$1 AND t.computed_at::date BETWEEN $2 AND $3`},
+}
+
+func safeCell(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		if _, err := strconv.ParseFloat(s, 64); err != nil { // keep negative numbers as numbers
+			return "'" + s
+		}
+	}
+	return s
+}
+
+func (m *Module) export(c fiber.Ctx) error {
+	name := strings.TrimSuffix(c.Params("entity"), ".csv")
+	e, ok := exports[name]
+	a := perm.FromCtx(c)
+	if !ok || !a.Can(e.perm) {
+		return httpx.Err(404, "not_found", "Not found")
+	}
+	from, to := c.Query("from", "1950-01-01"), c.Query("to", "2200-12-31")
+	for _, d := range []string{from, to} {
+		if _, err := time.Parse("2006-01-02", d); err != nil {
+			return httpx.Err(422, "validation_failed", "from/to must be YYYY-MM-DD")
+		}
+	}
+	sql, args := e.sql, []any{httpx.OrgID(c), from, to}
+	if e.farmCol != "" {
+		if sc, sa := perm.ScopeSQL(a, perm.ScopeCols{Farm: e.farmCol}, 4); sc != "" {
+			sql += " AND " + sc
+			args = append(args, sa...)
+		}
+	} else if a.Scope != nil && !a.IsOwner && name != "metric_facts" {
+		return httpx.Err(404, "not_found", "Not found")
+	}
+	if e.assigned && a.Visibility == "assigned" && !a.IsOwner {
+		args = append(args, a.UserID)
+		sql += fmt.Sprintf(" AND t.assignee_id=$%d", len(args))
+	}
+	if name == "metric_facts" && !a.SeeMoney {
+		args = append(args, moneyKeys)
+		sql += fmt.Sprintf(" AND NOT (t.key = ANY($%d))", len(args))
+	}
+	rows, err := m.d.DB.Query(c, sql+fmt.Sprintf(" ORDER BY 1 LIMIT %d", exportMaxRows+1), args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	hide := map[int]bool{}
+	if !a.SeeMoney && name != "metric_facts" {
+		for i, h := range e.header {
+			for _, mk := range e.money {
+				if h == mk {
+					hide[i] = true
+				}
+			}
+		}
+	}
+	keep := func(rec []string) []string {
+		out := make([]string, 0, len(rec))
+		for i, s := range rec {
+			if !hide[i] {
+				out = append(out, safeCell(s))
+			}
+		}
+		return out
+	}
+	var buf bytes.Buffer
+	buf.WriteString("\xef\xbb\xbf") // Excel opens UTF-8 (Hindi names) correctly with a BOM
+	w := csv.NewWriter(&buf)
+	_ = w.Write(keep(e.header))
+	n := 0
+	for rows.Next() {
+		if n++; n > exportMaxRows {
+			return httpx.Err(422, "export_too_large", "More than 50,000 rows: choose a shorter date range")
+		}
+		vals, err := rows.Values()
+		if err != nil {
+			return err
+		}
+		rec := make([]string, len(vals))
+		for i, v := range vals {
+			if v != nil {
+				rec[i] = fmt.Sprint(v)
+			}
+		}
+		if err := w.Write(keep(rec)); err != nil {
+			return err
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	w.Flush()
+	c.Set("Content-Type", "text/csv; charset=utf-8")
+	c.Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s-%s.csv"`, name, time.Now().Format("20060102")))
+	return c.Send(buf.Bytes())
+}

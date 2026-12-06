@@ -216,6 +216,7 @@ func (m *Module) export(c fiber.Ctx) error {
 			WHERE p.user_id=$1 AND a.deleted_at IS NULL ORDER BY a.date`,
 		"expenses_paid_by_me": `SELECT e.date, e.amount, e.method, e.status, e.notes FROM expenses e WHERE e.paid_by=$1 AND e.deleted_at IS NULL ORDER BY e.date`,
 		"activities_assigned": `SELECT a.id::text AS id, a.title, a.status, a.due_at, a.done_at, a.created_at FROM activities a WHERE a.assignee_id=$1 AND a.deleted_at IS NULL ORDER BY a.created_at`,
+		"alerts_assigned":     `SELECT al.rule, al.title, al.status, al.opened_at, al.resolved_at FROM alerts al WHERE al.assignee_id=$1 ORDER BY al.opened_at`,
 	}
 	for key, q := range sections {
 		rows, err := m.d.DB.Query(c, q, uid)
