@@ -210,27 +210,44 @@ class _FarmMapPageState extends ConsumerState<FarmMapPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(s?.base.farm.name ?? l.farm),
+        // The edit switch stays in the bar; undo/redo/save sit in a second row while editing, because on phones
+        // (and with large text) all of them in one bar pushed the switch off-screen and edit mode could not be left.
         actions: [
-          if (_edit) ...[
-            IconButton(tooltip: l.undo, onPressed: s?.undo.isNotEmpty == true ? _ctl.undo : null, icon: const Icon(Icons.undo)),
-            IconButton(tooltip: l.redo, onPressed: s?.redo.isNotEmpty == true ? _ctl.redo : null, icon: const Icon(Icons.redo)),
-            TextButton(key: const Key('layout-save'), onPressed: _save, child: Text(l.save)),
-          ],
           if (ref.watch(canProvider('structure.edit')))
-          Row(
-            children: [
-              Text(l.editLayout),
-              Switch(
-                key: const Key('edit-layout'),
-                value: _edit,
-                onChanged: (v) {
-                  if (!v) _ctl.discard();
-                  setState(() => _edit = v);
-                },
+            Tooltip(
+              message: l.editLayout,
+              child: Row(
+                children: [
+                  if (MediaQuery.sizeOf(context).width >= 600) Text(l.editLayout),
+                  if (MediaQuery.sizeOf(context).width < 600) const Icon(Icons.edit_outlined),
+                  Switch(
+                    key: const Key('edit-layout'),
+                    value: _edit,
+                    onChanged: (v) {
+                      if (!v) _ctl.discard();
+                      setState(() => _edit = v);
+                    },
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
         ],
+        bottom: !_edit
+            ? null
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(kToolbarHeight),
+                child: Row(
+                  children: [
+                    IconButton(tooltip: l.undo, onPressed: s?.undo.isNotEmpty == true ? _ctl.undo : null, icon: const Icon(Icons.undo)),
+                    IconButton(tooltip: l.redo, onPressed: s?.redo.isNotEmpty == true ? _ctl.redo : null, icon: const Icon(Icons.redo)),
+                    const Spacer(),
+                    Padding(
+                      padding: const EdgeInsets.only(right: Tokens.sm),
+                      child: FilledButton(key: const Key('layout-save'), onPressed: _save, child: Text(l.save)),
+                    ),
+                  ],
+                ),
+              ),
       ),
       floatingActionButton: !ref.watch(canProvider('structure.create'))
           ? null

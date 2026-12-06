@@ -360,6 +360,7 @@ void main() {
     'Sign in': () => const SignInPage(),
     'Farms': () => const FarmsPage(),
     'Farm map': () => const FarmMapPage(farmId: 'f1'),
+    'Farm map: edit layout': () => const FarmMapPage(farmId: 'f1'),
     'Plot grid': () => const PlotGridPage(plotId: 'p1', title: 'North orchard › F1 › P1'),
     'Change password': () => const ChangePasswordPage(),
     'Harvest lots': () => const HarvestPage(),
@@ -482,6 +483,13 @@ void main() {
                 await t.pumpAndSettle();
                 expect(find.byKey(Key(k)).hitTestable(), findsOneWidget, reason: k);
               }
+            }
+          }
+          if (p.key == 'Farm map: edit layout') {
+            await t.tap(find.byKey(const Key('edit-layout')));
+            await t.pumpAndSettle();
+            for (final k in ['edit-layout', 'layout-save']) {
+              expect(find.byKey(Key(k)).hitTestable(), findsOneWidget, reason: k);
             }
           }
           if (p.key == 'Add machine dialog') {

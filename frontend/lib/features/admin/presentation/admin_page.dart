@@ -211,6 +211,7 @@ Future<void> _showSecret(BuildContext context, String username, String password)
   context: context,
   builder: (ctx) => AlertDialog(
     title: const Text('Temporary password'),
+    scrollable: true,
     content: SelectableText(
       'Username: $username\nPassword: $password\n\n'
       'Share it privately. It is shown only once and must be changed at first sign-in.',
@@ -234,8 +235,9 @@ class _FarmSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final n = ref.read(adminOrgsProvider.notifier);
+    // scrolls: on small phones / large text the plan, expiry, status and owner controls are taller than the screen
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(Tokens.md),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -301,8 +303,10 @@ class _FarmSheet extends ConsumerWidget {
                     ListTile(
                       title: Text(o['name'] as String),
                       subtitle: Text(o['username'] as String),
-                      trailing: TextButton(
-                        child: const Text('Reset password'),
+                      // icon + tooltip: a text button filled the whole row on small phones with large text
+                      trailing: IconButton(
+                        tooltip: 'Reset password',
+                        icon: const Icon(Icons.lock_reset),
                         onPressed: () => _guard(context, () async {
                           final pw = await ref
                               .read(adminRepositoryProvider)
@@ -451,10 +455,11 @@ class _MergePickerState extends ConsumerState<_MergePicker> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text('Merge "${widget.item.name}" into'),
+    title: Text('Merge "${widget.item.name}" into', maxLines: 2, overflow: TextOverflow.ellipsis),
     content: SizedBox(
       width: 420,
-      height: 360,
+      // a third of the screen, at most 360 px: a fixed 360 px did not fit landscape phones or large text
+      height: (MediaQuery.sizeOf(context).height * 0.33).clamp(100, 360),
       child: Column(
         children: [
           TextField(
@@ -523,17 +528,21 @@ class _LookupsTabState extends ConsumerState<_LookupsTab> {
                 onChanged: (v) => setState(() => _filter = v.trim()),
               ),
             ),
-            Padding(
+            // One scrolling row: with 25+ lists a wrapped block filled a phone screen and hid the values.
+            SingleChildScrollView(
+              key: const Key('lookup-lists'),
+              scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.all(Tokens.sm),
-              child: Wrap(
-                spacing: Tokens.xs,
-                runSpacing: Tokens.xs,
+              child: Row(
                 children: [
                   for (final l in shown)
-                    ChoiceChip(
-                      label: Text(name(l)),
-                      selected: _key == l['key'],
-                      onSelected: (_) => setState(() => _key = l['key'] as String),
+                    Padding(
+                      padding: const EdgeInsets.only(right: Tokens.xs),
+                      child: ChoiceChip(
+                        label: Text(name(l)),
+                        selected: _key == l['key'],
+                        onSelected: (_) => setState(() => _key = l['key'] as String),
+                      ),
                     ),
                 ],
               ),
@@ -562,6 +571,7 @@ class _LookupValues extends ConsumerWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(v == null ? 'Add value' : 'Rename "${v.code}"'),
+        scrollable: true, // landscape phones: three fields + actions are taller than 360 px
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

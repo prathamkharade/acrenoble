@@ -295,8 +295,21 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   sees no loss; no person photos) + all Go tests on PG 18; screen matrix adds Records (6 cases × 18; Flutter 682/682);
   go vet and flutter analyze clean. govulncheck not re-run (the installed binary is older than Go 1.27; `go run …@latest`
   was not allowed in this session); no new Go or Dart dependencies.
+  Follow-up 2026-12-06: Android UI e2e covers M9 (M0–M9, ~5 min): cover plan Ravi → Sanjay + a task for Ravi due today
+  (API) → More → Records & cover → Mark someone away: Ravi (UI) → "1 task moved to Sanjay" and the task is Sanjay's
+  (API) → Away list shows "Cover: Sanjay" → report an incident (UI, via Outbox) → deleting the absence gives the task back
+  (API). It found: with 25 lookup lists the admin chip block filled a phone screen and hid the values (chips are now one
+  sideways-scrolling row; the e2e filters first); the More list is lazy (step scrolls to the row). Device/screen pass:
+  new `test/admin_responsive_test.dart` (admin panel, 8 cases × 6 sizes × 2 text scales = 96) found and we fixed the
+  farm detail sheet overflowing on phones (up to 1449 px; now scrolls), the owner "Reset password" button taking the
+  whole row at 320 px ×1.5 (now an icon with tooltip), the add-value and temporary-password dialogs and the fixed
+  360 px merge picker not fitting landscape phones. The matrix now also covers the farm map's edit mode, which pushed
+  the Edit switch off the app bar on every phone (edit mode could not be left): undo/redo/Save now sit in a second
+  toolbar row. Flutter 796/796 (screen sizes: 2 tests files, ~900 cases), flutter analyze clean, `flutter build web
+  --release` builds; Android e2e passed 3 runs in a row before and 3 after these UI fixes. TODO 24's "not covered:
+  admin panel and map edit mode" is closed. iOS was not run (no macOS here; same Flutter widgets, CI later).
 - Next: **M10** (sensors: sensor-model catalogue + decoders, devices/tokens, `POST /v1/ingest`, webhook adapter, rollups,
-  threshold alerts, device health, simulator CLI). Before or with it: Android UI e2e step for M9 (mark away → task moves).
+  threshold alerts, device health, simulator CLI).
 - Open TODOs: (29) M9 scope cuts: no document upload, certification, inspection, risk, ecology, training or cover-plan
   screens in Flutter (API only; upload = kit media flow then POST /v1/documents); absences need `members.view` in the UI
   to pick a person (Supervisors can list but not mark); tasks created *after* an absence starts (schedules, maintenance

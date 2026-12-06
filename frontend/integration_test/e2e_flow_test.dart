@@ -1,4 +1,4 @@
-// End-to-end test for milestones M0–M7: the real app (Android emulator locally, Chrome in CI) against the real API.
+// End-to-end test for milestones M0–M9: the real app (Android emulator locally, Chrome in CI) against the real API.
 //
 // UI steps drive screens that exist; steps whose screens are not built yet (role/member editor,
 // farmer catalogue picker) call the API with the user's own login and are marked [API].
@@ -263,12 +263,13 @@ Future<(String, String)> enrolViaUi(WidgetTester t, String code) async {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('M0–M7: enrol, permissions, farm, tasks, stock, spray, money, harvest, sales, trace, machines, weather', (t) async {
+  testWidgets('M0–M9: enrol, permissions, farm, tasks, stock, spray, money, harvest, sales, trace, machines, weather, insights, cover', (t) async {
     try {
       await _flow(t);
     } on _Stop {
       return;
-    } catch (e) {
+    } catch (e, st) {
+      debugPrint('E2E STACK: $st');
       // Debugging aid: --dart-define=E2E_HOLD_ON_FAIL=SECONDS keeps the page open for a DevTools screenshot.
       const hold = int.fromEnvironment('E2E_HOLD_ON_FAIL');
       if (hold > 0) await Future<void>.delayed(const Duration(seconds: hold));
@@ -390,6 +391,9 @@ Future<void> _flow(WidgetTester t) async {
     await t.tap(find.text('Lookups'));
     await settle(t); // let the tab slide in before tapping inside it
     await pumpUntil(t, find.text('Choose a list to see and edit its values'));
+    // the list chips scroll sideways (25+ lists): narrow them with the filter box first
+    await t.enterText(find.widgetWithText(TextField, 'Filter lists'), 'Soil');
+    await settle(t);
     await pumpUntil(t, find.widgetWithText(ChoiceChip, 'Soil type'));
     await t.tap(find.widgetWithText(ChoiceChip, 'Soil type'));
     await settle(t);
@@ -1073,6 +1077,83 @@ Future<void> _flow(WidgetTester t) async {
     await t.pump(const Duration(seconds: 2));
     await settle(t);
     expect(find.textContaining('Page not found'), findsNothing);
+
+    // ===== M9: cover plan Ravi → Sanjay + a task for Ravi due today (API) → mark Ravi away in the UI → the task
+    // is now Sanjay's (API) and the Away list shows the cover → report an incident (UI) → removing the absence
+    // gives the task back (API)
+    step('API cover plan + task for Ravi due today');
+    final raviId = (mem['member'] as Map)['id'] as String;
+    final sanjayId = (sk['member'] as Map)['id'] as String;
+    final (stCp, cp) = await a.call('POST', '/v1/cover-plans', {
+      'user_id': raviId,
+      'backups': [sanjayId],
+      'handover_notes': 'Pump key in the store',
+    });
+    expect(stCp, 201, reason: '$cp');
+    // due at 12:00 IST on the device's today, so the org-local day equals the day the date picker defaults to
+    final now = DateTime.now();
+    final (stCt, coverTask) = await a.call('POST', '/v1/activities', {
+      'field_id': east['id'],
+      'type': typeId('weeding'),
+      'title': 'Cover $run',
+      'assignee_id': raviId,
+      'due_at': DateTime.utc(now.year, now.month, now.day, 6, 30).toIso8601String(),
+    });
+    expect(stCt, 201, reason: '$coverTask');
+
+    step('records UI: mark Ravi away');
+    await t.tap(find.text('Settings').last);
+    await settle(t);
+    while (find.byTooltip('Back').evaluate().isNotEmpty) {
+      await t.tap(find.byTooltip('Back').last);
+      await settle(t);
+    }
+    // the More list is lazy and keeps its scroll position: from the top, drag until the Records row is built
+    await pumpUntil(t, find.byKey(const Key('more-assets')));
+    await t.fling(find.byType(ListView).first, const Offset(0, 2000), 3000);
+    await settle(t);
+    for (var i = 0; i < 20 && find.byKey(const Key('more-records')).evaluate().isEmpty; i++) {
+      await t.drag(find.byType(ListView).first, const Offset(0, -200));
+      await settle(t);
+    }
+    await t.ensureVisible(find.byKey(const Key('more-records')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('more-records')));
+    await pumpUntil(t, find.byKey(const Key('records-away')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('records-away')));
+    await pumpUntil(t, find.byKey(const Key('away-person')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('away-person')));
+    await settle(t);
+    await t.tap(find.text('Ravi').last);
+    await settle(t);
+    await t.tap(find.byKey(const Key('away-save')));
+    await pumpUntil(t, find.text('1 task moved to Sanjay'));
+    final (_, moved) = await a.call('GET', '/v1/activities/${coverTask['id']}');
+    expect(moved['assignee_id'], sanjayId, reason: 'the task went to the backup');
+    await pumpUntil(t, find.byKey(const Key('absence-Ravi')));
+    expect(find.descendant(of: find.byKey(const Key('absence-Ravi')), matching: find.textContaining('Cover: Sanjay')), findsOneWidget);
+
+    step('records UI: report an incident');
+    await noSnackBar(t);
+    await t.tap(find.text('Incidents'));
+    await pumpUntil(t, find.byKey(const Key('records-incident')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('records-incident')));
+    await pumpUntil(t, find.byKey(const Key('incident-desc')));
+    await t.enterText(find.byKey(const Key('incident-desc')), 'Fence broken $run');
+    await t.tap(find.byKey(const Key('incident-save')));
+    await pumpUntil(t, find.textContaining('Fence broken $run'));
+    final (_, incs) = await a.call('GET', '/v1/incidents');
+    expect((incs['items'] as List).where((x) => (x as Map)['description'] == 'Fence broken $run'), hasLength(1));
+
+    step('API removing the absence gives the task back');
+    final (_, abs) = await a.call('GET', '/v1/absences?filter[user_id]=$raviId');
+    final (stD, _) = await a.call('DELETE', '/v1/absences/${((abs['items'] as List).single as Map)['id']}');
+    expect(stD, 204);
+    final (_, back) = await a.call('GET', '/v1/activities/${coverTask['id']}');
+    expect(back['assignee_id'], raviId);
     step('ALL DONE');
   }
 }

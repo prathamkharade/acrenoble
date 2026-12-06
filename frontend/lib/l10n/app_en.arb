@@ -371,7 +371,7 @@
   "person": "Person",
   "awayDates": "Dates away",
   "pickDates": "Pick dates",
-  "tasksMoved": "{count} tasks moved to {name}",
+  "tasksMoved": "{count, plural, =1{1 task moved to {name}} other{{count} tasks moved to {name}}}",
   "@tasksMoved": {"placeholders": {"count": {"type": "int"}, "name": {"type": "String"}}},
   "noCoverFree": "No backup is free on those days. Tasks stay with them.",
   "coverBy": "Cover: {name}",
