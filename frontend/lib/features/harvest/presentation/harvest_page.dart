@@ -198,8 +198,15 @@ class _HarvestPageState extends ConsumerState<HarvestPage> with TickerProviderSt
                 DropdownButtonFormField<String>(
                   key: const Key('lot-grade'),
                   initialValue: grade,
+                  isExpanded: true,
                   decoration: InputDecoration(labelText: l.grade),
-                  items: [for (final g in grades) DropdownMenuItem(value: g.id, child: Text(g.label))],
+                  items: [
+                    for (final g in grades)
+                      DropdownMenuItem(
+                        value: g.id,
+                        child: Text(g.label, overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
                   onChanged: (v) => set(() => grade = v),
                 ),
             ],
@@ -264,7 +271,11 @@ class _HarvestPageState extends ConsumerState<HarvestPage> with TickerProviderSt
                 decoration: InputDecoration(labelText: l.buyer),
                 items: [
                   DropdownMenuItem(value: null, child: Text(l.walkIn)),
-                  for (final b in buyers) DropdownMenuItem(value: b.id, child: Text(b.label)),
+                  for (final b in buyers)
+                    DropdownMenuItem(
+                      value: b.id,
+                      child: Text(b.label, overflow: TextOverflow.ellipsis),
+                    ),
                 ],
                 onChanged: (v) => set(() => buyer = v),
               ),

@@ -461,6 +461,7 @@ class _NodeDialogState extends State<_NodeDialog> {
           ),
           if (widget.kind == 'features')
             DropdownButtonFormField<String>(
+              isExpanded: true,
               key: const Key('node-type'),
               initialValue: _type,
               decoration: InputDecoration(labelText: l.featureType),
@@ -468,7 +469,10 @@ class _NodeDialogState extends State<_NodeDialog> {
                 for (final t in _types)
                   DropdownMenuItem(
                     value: t['id'] as String,
-                    child: Text(((t['labels'] as Map?)?[lang] ?? (t['labels'] as Map?)?['en'] ?? t['code']).toString()),
+                    child: Text(
+                      ((t['labels'] as Map?)?[lang] ?? (t['labels'] as Map?)?['en'] ?? t['code']).toString(),
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
               ],
               onChanged: (v) => setState(() => _type = v),

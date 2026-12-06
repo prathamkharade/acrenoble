@@ -1,4 +1,4 @@
-// Browser end-to-end test for milestones M0–M3: the real app in Chrome against the real API.
+// End-to-end test for milestones M0–M6: the real app (Android emulator locally, Chrome in CI) against the real API.
 //
 // UI steps drive screens that exist; steps whose screens are not built yet (role/member editor,
 // farmer catalogue picker) call the API with the user's own login and are marked [API].
@@ -263,16 +263,16 @@ Future<(String, String)> enrolViaUi(WidgetTester t, String code) async {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('M0–M4: enrol, password change, permissions, catalogue, lookups, farm, record task, Today', (t) async {
+  testWidgets('M0–M6: enrol, permissions, farm, tasks, stock, spray, money, harvest, sales, trace', (t) async {
     try {
       await _flow(t);
     } on _Stop {
       return;
-    } on TestFailure catch (e) {
+    } catch (e) {
       // Debugging aid: --dart-define=E2E_HOLD_ON_FAIL=SECONDS keeps the page open for a DevTools screenshot.
       const hold = int.fromEnvironment('E2E_HOLD_ON_FAIL');
       if (hold > 0) await Future<void>.delayed(const Duration(seconds: hold));
-      throw TestFailure('E2E failed after step "$_reached": ${e.message}');
+      throw TestFailure('E2E failed after step "$_reached": ${e is TestFailure ? e.message : e}');
     }
   });
 }
@@ -664,14 +664,23 @@ Future<void> _flow(WidgetTester t) async {
     await typeInto(t, find.byKey(const Key('record-title')), 'UI spray $run');
     await t.tap(find.byKey(const Key('record-save')));
     await pumpUntil(t, find.text('UI spray $run'));
-    final (_, uiSprays) = await a.call('GET', '/v1/activities?q=${Uri.encodeQueryComponent('UI spray $run')}');
+    // The row shows from the outbox before the server has it: poll.
+    var uiSprays = <String, dynamic>{'items': <dynamic>[]};
+    for (var i = 0; i < 50 && (uiSprays['items'] as List).isEmpty; i++) {
+      await t.pump(const Duration(milliseconds: 200));
+      uiSprays = (await a.call('GET', '/v1/activities?q=${Uri.encodeQueryComponent('UI spray $run')}')).$2;
+    }
     final uiSpray = (uiSprays['items'] as List).single as Map;
     expect((uiSpray['chem'] as Map)['product_id'], cat['id']);
     expect((uiSpray['chem'] as Map)['phi_days'], 7, reason: 'label PHI copied by the server');
 
     step('tick spray done: PPE prompt');
     await noSnackBar(t);
-    await t.scrollUntilVisible(find.byKey(Key('done-${uiSpray['id']}')), 150, scrollable: find.byType(Scrollable).first);
+    await t.scrollUntilVisible(
+      find.byKey(Key('done-${uiSpray['id']}')),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
     await settle(t);
     await t.tap(find.byKey(Key('done-${uiSpray['id']}')));
     await pumpUntil(t, find.byKey(const Key('ppe-yes')));
@@ -686,7 +695,11 @@ Future<void> _flow(WidgetTester t) async {
     await typeInto(t, find.byKey(const Key('record-title')), 'Pick P1 $run');
     await t.tap(find.byKey(const Key('record-save')));
     await pumpUntil(t, find.textContaining('waiting period (PHI)'));
-    expect(find.byKey(const Key('record-save')), findsOneWidget, reason: 'the form stays open so the user can change the date');
+    expect(
+      find.byKey(const Key('record-save')),
+      findsOneWidget,
+      reason: 'the form stays open so the user can change the date',
+    );
     final (_, picks) = await a.call('GET', '/v1/activities?q=${Uri.encodeQueryComponent('Pick P1 $run')}');
     expect(picks['items'], isEmpty);
 
@@ -743,6 +756,105 @@ Future<void> _flow(WidgetTester t) async {
     await pumpUntil(t, find.text('Attendance saved'));
     final (_, att) = await a.call('GET', '/v1/attendance?filter[person_id]=${ramesh['id']}');
     expect(((att['items'] as List).single as Map)['status'], 'present');
+
+    // ===== M6: harvest lot (UI) → trace shows the spray → sale (UI) → sale-line trace (API)
+    step('API second plot with a no-PHI spray');
+    final (_, east) = await a.call('POST', '/v1/fields', {'block_id': block['id'], 'name': 'East $run'});
+    final (_, p2) = await a.call('POST', '/v1/plots', {'field_id': east['id'], 'name': 'P2'});
+    final (_, cat0) = await a.call('POST', '/v1/catalog', {
+      'kind': 'pesticide',
+      'name': 'E2E-nophi $run',
+      'attrs': {'phi_days': 0, 'rei_hours': 4},
+    });
+    final (_, spray2) = await a.call('POST', '/v1/activities', {
+      'plot_id': p2['id'],
+      'type': typeId('spray'),
+      'title': 'East spray $run',
+      'chem': {'product_id': cat0['id']},
+    });
+    final (stS, _) = await a.call('PATCH', '/v1/activities/${spray2['id']}', {
+      'status': 'done',
+      'version': spray2['version'],
+      'chem': {'product_id': cat0['id'], 'ppe_confirmed': true},
+    });
+    expect(stS, 200);
+
+    step('harvest UI: record a lot');
+    await t.tap(find.text('Settings').last);
+    await settle(t);
+    // The Settings branch keeps its last sub-page (Stock): go back to the list.
+    if (find.byTooltip('Back').evaluate().isNotEmpty) await t.tap(find.byTooltip('Back').last);
+    await pumpUntil(t, find.byKey(const Key('more-harvest')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('more-harvest')));
+    await pumpUntil(t, find.byKey(const Key('harvest-record')));
+    await settle(t);
+    await noSnackBar(t);
+    for (var i = 0; i < 3 && find.byKey(const Key('lot-place')).evaluate().isEmpty; i++) {
+      await t.tap(find.byKey(const Key('harvest-record')));
+      await t.pump(const Duration(seconds: 2));
+      await settle(t);
+    }
+    await pumpUntil(t, find.byKey(const Key('lot-place')));
+    await t.pump(const Duration(seconds: 2));
+    await settle(t);
+    await t.tap(find.byKey(const Key('lot-place')));
+    await pumpUntil(t, find.textContaining('East $run › P2'));
+    await t.tap(find.textContaining('East $run › P2').last);
+    await settle(t);
+    await typeInto(t, find.byKey(const Key('lot-qty')), '50');
+    await t.tap(find.byKey(const Key('lot-save')));
+    final (_, lots) = await () async {
+      for (var i = 0; i < 50; i++) {
+        await t.pump(const Duration(milliseconds: 200));
+        final r = await a.call('GET', '/v1/lots');
+        if ((r.$2['items'] as List).isNotEmpty) return r;
+      }
+      throw TestFailure('lot not created');
+    }();
+    final lot = (lots['items'] as List).single as Map;
+    expect(lot['qty_left'], 50);
+    await pumpUntil(t, find.byKey(Key('lot-${lot['code']}')));
+
+    step('trace UI shows the spray');
+    await t.tap(find.byKey(Key('lot-${lot['code']}')));
+    await pumpUntil(t, find.byKey(const Key('trace-list')));
+    await pumpUntil(t, find.textContaining('P2'));
+    await t.scrollUntilVisible(
+      find.byKey(Key('trace-chem-${spray2['id']}')),
+      150,
+      scrollable: find.descendant(of: find.byKey(const Key('trace-list')), matching: find.byType(Scrollable)),
+    );
+    expect(find.textContaining('E2E-phi $run'), findsNothing, reason: 'P1 spray is on another field');
+
+    step('sales UI: sell 20 from the lot');
+    await t.tap(find.byTooltip('Back'));
+    await pumpUntil(t, find.text('Sales'));
+    await settle(t);
+    await t.tap(find.text('Sales'));
+    await pumpUntil(t, find.byKey(const Key('harvest-new-sale')));
+    await settle(t);
+    await noSnackBar(t);
+    await t.tap(find.byKey(const Key('harvest-new-sale')));
+    await pumpUntil(t, find.byKey(const Key('sale-qty')));
+    await settle(t);
+    await typeInto(t, find.byKey(const Key('sale-qty')), '20');
+    await typeInto(t, find.byKey(const Key('sale-price')), '30');
+    await t.tap(find.byKey(const Key('sale-save')));
+    await pumpUntil(t, find.textContaining('${lot['code']} 20'));
+    final (_, lotAfter) = await a.call('GET', '/v1/lots/${lot['id']}');
+    expect(lotAfter['qty_left'], 30);
+    expect(lotAfter['status'], 'part_sold');
+
+    step('API sale-line trace');
+    final (_, sales) = await a.call('GET', '/v1/sales');
+    final sale = (sales['items'] as List).single as Map;
+    expect(sale['total'], 600);
+    final line = (sale['lines'] as List).single as Map;
+    final (stT, tr) = await a.call('GET', '/v1/sale-lines/${line['id']}/trace');
+    expect(stT, 200, reason: '$tr');
+    expect((tr['sources'] as List).map((s) => (s as Map)['plot_id']), contains(p2['id']));
+    expect((tr['chemicals'] as List).map((c) => (c as Map)['activity_id']), [spray2['id']]);
     step('ALL DONE');
   }
 }

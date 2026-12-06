@@ -246,11 +246,12 @@ class _FarmSheet extends ConsumerWidget {
             const SizedBox(height: Tokens.md),
             if (superAdmin) ...[
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 initialValue: org.planId,
                 decoration: const InputDecoration(labelText: 'Plan'),
                 items: [
                   for (final p in plans.where((p) => p.active || p.id == org.planId))
-                    DropdownMenuItem(value: p.id, child: Text(p.name)),
+                    DropdownMenuItem(value: p.id, child: Text(p.name, overflow: TextOverflow.ellipsis)),
                 ],
                 onChanged: (v) => _guard(context, () => n.update(org, {'plan_id': v}), done: 'Plan changed'),
               ),

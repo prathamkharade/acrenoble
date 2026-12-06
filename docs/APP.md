@@ -219,12 +219,18 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   returns P1 + its 3 plants and only the F1 spray in the batch window, a later P1 spray flagged within_phi; PHI refusal; oversell
   refused; split; recall by lot/product; receivable cleared by allocated payment; discount approval rejected → quantity back;
   field worker 404 on sales, trace without sales; other org 404) + all Go tests on PG 18; Flutter 337/337 (screen matrix adds
-  Harvest lots, Sales, Lot trace); go vet, govulncheck, flutter analyze clean. Android UI e2e not extended for M6 (TODO 26).
+  Harvest lots, Sales, Lot trace); go vet, govulncheck, flutter analyze clean.
+  Follow-up 2026-12-06: Android UI e2e covers M6 and passes twice in a row (M0–M6, ~3.5 min): second plot + no-PHI spray (API)
+  → Record harvest 50 kg (UI) → lot trace lists P2 and the spray, not the other field's spray (UI) → New sale 20 × 30 (UI)
+  → lot 30 left, part_sold; sale-line trace = P2 + that spray (API). Screen matrix adds the Record harvest and New sale
+  dialogs (6 sizes × text 1.0/1.5 en, 1.3 hi; Flutter 373/373); it found long grade names overflowing the dialog → fixed,
+  same fix (isExpanded + ellipsis) on plan, plot-type and stock-category dropdowns. e2e fixes: a UI-created spray is polled
+  on the API (outbox race made the run flaky), and any exception now reports the step it failed after.
 - Next: **M7** (assets, maintenance, irrigation, meters, weather, soil/water tests).
 - Open TODOs: (26) M6 scope cuts: no lot merge, no harvest → `stock_moves harvest_in/sale_out` (lots are their own inventory);
   one grade per lot (regrade = split); Flutter sale form has one line, no discount/invoice fields, no cancel/receivables/recall
   screens or split/move actions (API only), no QR label printing, no per-row source picker (plot/field only; plant sources via
-  API); sales are online-only; Android UI e2e does not cover harvest/sales yet; plant yield (Σ lot_sources) shows in M8 insights;
+  API); sales are online-only; plant yield (Σ lot_sources) shows in M8 insights;
   sales `transport`, returns and complaints not built; payments cannot mix purchase and sale allocations.
   (1) Done in M5: a role without money modules gets 404 on /v1/expenses, payments, budgets, worker-ledger,
   payables (TestMoneyFlow).

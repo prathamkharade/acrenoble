@@ -169,6 +169,13 @@ class _Harvest extends HarvestRepository {
     ],
   });
   @override
+  Future<List<HarvestOption>> grades(String lang) async => const [HarvestOption('g1', 'Export grade A (premium, 250 g and above)')];
+  @override
+  Future<List<HarvestOption>> buyers() async =>
+      const [HarvestOption('b1', 'Shri Ganesh Fruit Commission Agents, Vashi APMC, Navi Mumbai')];
+  @override
+  Future<List<HarvestRow>> sellableLots() async => (await list('/v1/lots', const ListQuery(), null)).items;
+  @override
   Future<Map<String, dynamic>> trace(String lotId) async => {
     'lot': {'code': 'L261206-001-12', 'date': '2026-12-06', 'qty': 1234567.5, 'qty_left': 123456.25, 'unit': 'quintal', 'status': 'part_sold'},
     'crop_batch': {'name': 'Mango 2026 north orchard', 'crop_name': 'Mango'},
@@ -268,6 +275,8 @@ void main() {
     'Harvest lots': () => const HarvestPage(),
     'Sales': () => const HarvestPage(),
     'Lot trace': () => const LotTracePage(lotId: 'l1', code: 'L261206-001-12'),
+    'Record harvest dialog': () => const HarvestPage(),
+    'New sale dialog': () => const HarvestPage(),
   };
   for (final s in _sizes.entries) {
     for (final p in pages.entries) {
@@ -300,6 +309,24 @@ void main() {
             await t.tap(find.byType(Tab).at(1));
             await t.pumpAndSettle();
             expect(find.byKey(const Key('harvest-new-sale')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Harvest lots') {
+            expect(find.byKey(const Key('harvest-record')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Record harvest dialog' || p.key == 'New sale dialog') {
+            final sale = p.key == 'New sale dialog';
+            if (sale) {
+              await t.tap(find.byType(Tab).at(1));
+              await t.pumpAndSettle();
+            }
+            await t.tap(find.byKey(Key(sale ? 'harvest-new-sale' : 'harvest-record')));
+            await t.pumpAndSettle();
+            for (final k in sale ? ['sale-buyer', 'sale-lot', 'sale-qty', 'sale-price'] : ['lot-place', 'lot-qty', 'lot-grade']) {
+              await t.ensureVisible(find.byKey(Key(k)));
+              await t.pumpAndSettle();
+              expect(find.byKey(Key(k)).hitTestable(), findsOneWidget, reason: k);
+            }
+            expect(find.byKey(Key(sale ? 'sale-save' : 'lot-save')).hitTestable(), findsOneWidget);
           }
           if (p.key == 'Lot trace') {
             await t.scrollUntilVisible(

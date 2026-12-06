@@ -105,10 +105,11 @@ class StockPage extends ConsumerWidget {
                 decoration: InputDecoration(labelText: l.name),
               ),
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 key: const Key('item-category'),
                 initialValue: cat,
                 decoration: InputDecoration(labelText: l.category),
-                items: [for (final c in cats) DropdownMenuItem(value: c.id, child: Text(c.label))],
+                items: [for (final c in cats) DropdownMenuItem(value: c.id, child: Text(c.label, overflow: TextOverflow.ellipsis))],
                 onChanged: (v) => set(() => cat = v),
               ),
               DropdownButtonFormField<String>(
