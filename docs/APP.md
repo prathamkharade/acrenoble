@@ -246,6 +246,15 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   weather-only role 404 on assets and energy meters) + OWM parsing unit test + all Go tests on PG 18; Flutter 445/445
   (matrix adds Machines, Meters, Weather, Add machine dialog); go vet, govulncheck, flutter analyze clean. Also fixed
   `work_test` Today fixture (a hard-coded due time turned "overdue" after 18:00 IST on 2026-12-06).
+  Follow-up 2026-12-06: Android UI e2e covers M7 and passed 3 runs in a row (M0–M7, ~4 min): add tractor 240 h (UI) →
+  oil-change plan 250 h/lead 5 + hours meter (API) → reading 248 in Meters (UI) opens the service task → "Service due"
+  chip → Report breakdown "stopped" (UI) → In repair + repair task → today's rain 7 mm in Weather (UI). It found and we
+  fixed: **PHI was checked by timestamp, not day** — a harvest planned today (form default 18:00) passed after a spray
+  done today after 18:00; checkPHI now compares org-local days (spray day ≤ harvest day < spray day + PHI), regression
+  in TestStockFlow. Two older e2e steps now scroll items into view (activity-type menu and lookup list grew with M7).
+  Screen matrix adds machine actions + breakdown, log hours, add reading and add weather dialogs (27 screens × 6 sizes ×
+  3 text settings = 486 cases; Flutter 517/517); it found the machine actions sheet overflowing on 320×568 at text ×1.5
+  → sheet now scrolls and sizes to content.
 - Next: **M8** (insights: metric_facts, cost/kg, resource efficiency, YoY, anomalies, alerts + FCM, search, CSV).
 - Open TODOs: (27) M7 scope cuts: no asset edit/detail page, plan editor, breakdown list, meter create, irrigation form,
   lab-test or water-source screens in Flutter (API only); asset/breakdown writes are online-only; `activity_machine`

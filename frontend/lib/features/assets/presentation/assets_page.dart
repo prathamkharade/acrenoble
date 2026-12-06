@@ -233,26 +233,29 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
     final canBreak = ref.read(canProvider('assets.create'));
     final choice = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true, // size to content; scroll on small phones with large text
       builder: (sc) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(title: Text(a.name, style: Theme.of(sc).textTheme.titleMedium)),
-            if (canEdit)
-              ListTile(
-                key: const Key('asset-log-hours'),
-                leading: const Icon(Icons.timer_outlined),
-                title: Text(l.logHours),
-                onTap: () => Navigator.of(sc).pop('hours'),
-              ),
-            if (canBreak)
-              ListTile(
-                key: const Key('asset-breakdown'),
-                leading: const Icon(Icons.car_repair_outlined),
-                title: Text(l.reportBreakdown),
-                onTap: () => Navigator.of(sc).pop('breakdown'),
-              ),
-          ],
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(title: Text(a.name, style: Theme.of(sc).textTheme.titleMedium)),
+              if (canEdit)
+                ListTile(
+                  key: const Key('asset-log-hours'),
+                  leading: const Icon(Icons.timer_outlined),
+                  title: Text(l.logHours),
+                  onTap: () => Navigator.of(sc).pop('hours'),
+                ),
+              if (canBreak)
+                ListTile(
+                  key: const Key('asset-breakdown'),
+                  leading: const Icon(Icons.car_repair_outlined),
+                  title: Text(l.reportBreakdown),
+                  onTap: () => Navigator.of(sc).pop('breakdown'),
+                ),
+            ],
+          ),
         ),
       ),
     );

@@ -313,6 +313,10 @@ void main() {
     'Meters': () => const AssetsPage(),
     'Weather': () => const AssetsPage(),
     'Add machine dialog': () => const AssetsPage(),
+    'Machine actions + breakdown dialog': () => const AssetsPage(),
+    'Log hours dialog': () => const AssetsPage(),
+    'Add reading dialog': () => const AssetsPage(),
+    'Add weather dialog': () => const AssetsPage(),
   };
   for (final s in _sizes.entries) {
     for (final p in pages.entries) {
@@ -353,6 +357,34 @@ void main() {
             await t.tap(find.byType(Tab).at(p.key == 'Meters' ? 1 : 2));
             await t.pumpAndSettle();
             if (p.key == 'Weather') expect(find.byKey(const Key('weather-add')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Machine actions + breakdown dialog' || p.key == 'Log hours dialog') {
+            await t.tap(find.byKey(const Key('asset-Mahindra Arjun Novo 605 DI-i with front loader')));
+            await t.pumpAndSettle();
+            final breakdown = p.key != 'Log hours dialog';
+            final action = Key(breakdown ? 'asset-breakdown' : 'asset-log-hours');
+            expect(find.byKey(action).hitTestable(), findsOneWidget);
+            await t.tap(find.byKey(action));
+            await t.pumpAndSettle();
+            final k = breakdown ? 'breakdown-desc' : 'asset-hours-value';
+            await t.ensureVisible(find.byKey(Key(k)));
+            await t.pumpAndSettle();
+            expect(find.byKey(Key(k)).hitTestable(), findsOneWidget);
+            final save = find.widgetWithText(FilledButton, lang == 'hi' ? 'सहेजें' : 'Save');
+            expect(save.hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Add reading dialog' || p.key == 'Add weather dialog') {
+            final reading = p.key == 'Add reading dialog';
+            await t.tap(find.byType(Tab).at(reading ? 1 : 2));
+            await t.pumpAndSettle();
+            await t.tap(find.byKey(reading ? const Key('meter-$_long pump electricity meter') : const Key('weather-add')));
+            await t.pumpAndSettle();
+            final keys = reading ? ['reading-value', 'assets-save'] : ['weather-rain', 'weather-tmin', 'weather-tmax', 'weather-save'];
+            for (final k in keys) {
+              await t.ensureVisible(find.byKey(Key(k)));
+              await t.pumpAndSettle();
+              expect(find.byKey(Key(k)).hitTestable(), findsOneWidget, reason: k);
+            }
           }
           if (p.key == 'Add machine dialog') {
             await t.tap(find.byKey(const Key('assets-add')));

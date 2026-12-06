@@ -1,4 +1,4 @@
-// End-to-end test for milestones M0–M6: the real app (Android emulator locally, Chrome in CI) against the real API.
+// End-to-end test for milestones M0–M7: the real app (Android emulator locally, Chrome in CI) against the real API.
 //
 // UI steps drive screens that exist; steps whose screens are not built yet (role/member editor,
 // farmer catalogue picker) call the API with the user's own login and are marked [API].
@@ -263,7 +263,7 @@ Future<(String, String)> enrolViaUi(WidgetTester t, String code) async {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('M0–M6: enrol, permissions, farm, tasks, stock, spray, money, harvest, sales, trace', (t) async {
+  testWidgets('M0–M7: enrol, permissions, farm, tasks, stock, spray, money, harvest, sales, trace, machines, weather', (t) async {
     try {
       await _flow(t);
     } on _Stop {
@@ -409,7 +409,15 @@ Future<void> _flow(WidgetTester t) async {
     await settle(t);
     await pumpUntil(t, find.textContaining('E2E soil $run'));
     final row = find.ancestor(of: find.textContaining('E2E soil $run'), matching: find.byType(ListTile)).first;
-    await t.tap(find.descendant(of: row, matching: find.byType(PopupMenuButton<String>)));
+    final menu = find.descendant(of: row, matching: find.byType(PopupMenuButton<String>));
+    // M7 added lookup lists, so the chip row is taller and the new value can sit at the screen edge.
+    await t.ensureVisible(menu);
+    await settle(t);
+    for (var i = 0; i < 3 && find.text('Rename').evaluate().isEmpty; i++) {
+      await t.tap(menu, warnIfMissed: false);
+      await t.pump(const Duration(seconds: 1));
+      await settle(t);
+    }
     await pumpUntil(t, find.text('Rename'));
     await t.tap(find.text('Rename'));
     await pumpUntil(t, find.widgetWithText(TextField, 'English label'));
@@ -649,6 +657,9 @@ Future<void> _flow(WidgetTester t) async {
       await settle(t);
       await t.tap(find.byKey(const Key('record-type')));
       await pumpUntil(t, find.text(type));
+      // The type menu scrolls on a phone (M7 added Maintenance): bring the item into view first.
+      await t.ensureVisible(find.text(type).last);
+      await settle(t);
       await t.tap(find.text(type).last);
       await settle(t);
     }
@@ -855,6 +866,117 @@ Future<void> _flow(WidgetTester t) async {
     expect(stT, 200, reason: '$tr');
     expect((tr['sources'] as List).map((s) => (s as Map)['plot_id']), contains(p2['id']));
     expect((tr['chemicals'] as List).map((c) => (c as Map)['activity_id']), [spray2['id']]);
+
+    // ===== M7: machine (UI) → hours reading (UI) opens a service task → breakdown (UI) → weather (UI)
+    Future<void> openMachines() async {
+      await t.tap(find.text('Settings').last);
+      await settle(t);
+      while (find.byTooltip('Back').evaluate().isNotEmpty) {
+        await t.tap(find.byTooltip('Back').last);
+        await settle(t);
+      }
+      await pumpUntil(t, find.byKey(const Key('more-assets')));
+      await t.ensureVisible(find.byKey(const Key('more-assets')));
+      await settle(t);
+      await t.tap(find.byKey(const Key('more-assets')));
+      await pumpUntil(t, find.byKey(const Key('assets-add')));
+      await settle(t);
+      await noSnackBar(t);
+    }
+
+    step('machines UI: add a tractor');
+    await openMachines();
+    await t.tap(find.byKey(const Key('assets-add')));
+    await pumpUntil(t, find.byKey(const Key('asset-name')));
+    await settle(t);
+    await typeInto(t, find.byKey(const Key('asset-name')), 'Tractor $run');
+    await typeInto(t, find.byKey(const Key('asset-hours')), '240');
+    await t.tap(find.byKey(const Key('assets-save')));
+    await pumpUntil(t, find.byKey(Key('asset-Tractor $run')));
+    final (_, assetList) = await a.call('GET', '/v1/assets');
+    final tractor = (assetList['items'] as List).single as Map;
+    expect(tractor['hour_meter'], 240);
+    expect(tractor['farm_id'], isNotNull);
+
+    step('API oil-change plan + hours meter');
+    final (stP, plan) = await a.call('POST', '/v1/maintenance-plans', {
+      'asset_id': tractor['id'],
+      'name': 'Oil change',
+      'every_hours': 250,
+      'lead_hours': 5,
+    });
+    expect(stP, 201, reason: '$plan');
+    expect(plan['open_activity_id'], isNull, reason: '240 h is not due yet');
+    final (stM, _) = await a.call('POST', '/v1/meters', {
+      'kind': 'machine_hours',
+      'name': 'Hours $run',
+      'unit': 'h',
+      'target_type': 'asset',
+      'target_id': tractor['id'],
+    });
+    expect(stM, 201);
+
+    step('meters UI: reading 248 opens a service task');
+    await t.tap(find.byTooltip('Back'));
+    await settle(t);
+    await openMachines();
+    await t.tap(find.text('Meters'));
+    await pumpUntil(t, find.byKey(Key('meter-Hours $run')));
+    await settle(t);
+    await t.tap(find.byKey(Key('meter-Hours $run')));
+    await pumpUntil(t, find.byKey(const Key('reading-value')));
+    await settle(t);
+    await typeInto(t, find.byKey(const Key('reading-value')), '248');
+    await t.tap(find.byKey(const Key('assets-save')));
+    final taskId = await () async {
+      for (var i = 0; i < 50; i++) {
+        await t.pump(const Duration(milliseconds: 200));
+        final (_, p) = await a.call('GET', '/v1/maintenance-plans/${plan['id']}');
+        if (p['open_activity_id'] != null) return p['open_activity_id'] as String;
+      }
+      throw TestFailure('no service task');
+    }();
+    final (_, task) = await a.call('GET', '/v1/activities/$taskId');
+    expect(task['status'], 'todo');
+    expect(task['title'], contains('Oil change'));
+    await pumpUntil(t, find.textContaining('248 h'));
+
+    step('machines UI: service due + report breakdown');
+    await t.tap(find.byTooltip('Back'));
+    await settle(t);
+    await openMachines();
+    await pumpUntil(t, find.text('Service due'));
+    await t.tap(find.byKey(Key('asset-Tractor $run')));
+    await pumpUntil(t, find.byKey(const Key('asset-breakdown')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('asset-breakdown')));
+    await pumpUntil(t, find.byKey(const Key('breakdown-desc')));
+    await settle(t);
+    await typeInto(t, find.byKey(const Key('breakdown-desc')), 'Hydraulic leak');
+    await t.tap(find.text('Machine has stopped'));
+    await settle(t);
+    await t.tap(find.text('Save').last);
+    await pumpUntil(t, find.text('In repair'));
+    final (_, tr2) = await a.call('GET', '/v1/assets/${tractor['id']}');
+    expect(tr2['status'], 'in_repair');
+    final (_, bds) = await a.call('GET', '/v1/breakdowns');
+    expect(((bds['items'] as List).single as Map)['activity_id'], isNotNull, reason: 'repair task');
+
+    step('weather UI: add today\'s rain');
+    await t.tap(find.text('Weather'));
+    await pumpUntil(t, find.byKey(const Key('weather-add')));
+    await settle(t);
+    await noSnackBar(t);
+    await t.tap(find.byKey(const Key('weather-add')));
+    await pumpUntil(t, find.byKey(const Key('weather-rain')));
+    await settle(t);
+    await typeInto(t, find.byKey(const Key('weather-rain')), '7');
+    await t.tap(find.byKey(const Key('weather-save')));
+    await pumpUntil(t, find.textContaining('7 mm'));
+    final (_, w) = await a.call('GET', '/v1/weather');
+    final today = (w['days'] as List).first as Map;
+    expect(today['source'], 'manual');
+    expect(today['rain_mm'], 7);
     step('ALL DONE');
   }
 }

@@ -198,6 +198,19 @@ func TestStockFlow(t *testing.T) {
 	fields := out["error"].(map[string]any)["fields"].(map[string]any)
 	require.Equal(t, time.Now().AddDate(0, 0, 7).Format("2006-01-02"), fields["safe_from"])
 	require.Contains(t, out["error"].(map[string]any)["message"], "Testacloprid")
+	// PHI counts org-local days: a harvest planned for today 18:00 is inside the PHI of a spray done today
+	// at 19:00 (the Record form plans harvests at 18:00; found by the Android e2e run in the evening).
+	var origDone time.Time
+	require.NoError(t, d.DB.QueryRow(ctx, `SELECT done_at FROM activities WHERE id=$1`, sprayID).Scan(&origDone))
+	var at18 string
+	require.NoError(t, d.DB.QueryRow(ctx, `WITH day AS (SELECT date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AS d)
+		UPDATE activities SET done_at = ((SELECT d FROM day) + interval '19 hours') AT TIME ZONE 'Asia/Kolkata' WHERE id=$1
+		RETURNING to_char((((SELECT d FROM day) + interval '18 hours') AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`, sprayID).Scan(&at18))
+	st, out = call(t, app, "POST", "/v1/activities", a, map[string]any{"plot_id": plot["id"], "type": harvestType, "title": "Pick P1 tonight", "due_at": at18})
+	require.Equal(t, http.StatusUnprocessableEntity, st, out)
+	require.Equal(t, "phi_active", errCode(out))
+	_, err := d.DB.Exec(ctx, `UPDATE activities SET done_at=$2 WHERE id=$1`, sprayID, origDone)
+	require.NoError(t, err)
 	post(a, "/v1/activities", map[string]any{"field_id": f2["id"], "type": harvestType, "title": "Pick F2",
 		"due_at": time.Now().Add(48 * time.Hour).Format(time.RFC3339)})
 	post(a, "/v1/activities", map[string]any{"field_id": f1["id"], "type": harvestType, "title": "Pick F1 later",

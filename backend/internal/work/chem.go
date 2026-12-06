@@ -166,11 +166,14 @@ func checkPHI(ctx context.Context, tx pgx.Tx, org, id uuid.UUID, at time.Time) e
 	var product string
 	var sprayed time.Time
 	var phi int
-	err := tx.QueryRow(ctx, `SELECT coalesce(ci.name, 'a chemical'), s.done_at, (s.chem->>'phi_days')::numeric::int
-		FROM activities h, activities s LEFT JOIN catalog_items ci ON ci.id = (s.chem->>'product_id')::uuid
+	err := tx.QueryRow(ctx, `SELECT coalesce(ci.name, 'a chemical'), s.done_at AT TIME ZONE z.tz, (s.chem->>'phi_days')::numeric::int
+		FROM (SELECT co.timezone AS tz FROM orgs o JOIN countries co ON co.code=o.country_code WHERE o.id=$2) z,
+		  activities h, activities s LEFT JOIN catalog_items ci ON ci.id = (s.chem->>'product_id')::uuid
 		WHERE h.id=$1 AND s.org_id=$2 AND s.id<>h.id AND s.deleted_at IS NULL AND s.status='done' AND s.done_at IS NOT NULL
 		  AND s.chem ? 'product_id' AND jsonb_typeof(s.chem->'phi_days')='number'
-		  AND s.done_at <= $3 AND $3 < s.done_at + make_interval(days => (s.chem->>'phi_days')::numeric::int)
+		  -- in org-local days (a harvest planned for today at 18:00 is inside the PHI of a spray done today at 19:00)
+		  AND (s.done_at AT TIME ZONE z.tz)::date <= ($3::timestamptz AT TIME ZONE z.tz)::date
+		  AND ($3::timestamptz AT TIME ZONE z.tz)::date < (s.done_at AT TIME ZONE z.tz)::date + (s.chem->>'phi_days')::numeric::int
 		  AND `+overlap+`
 		ORDER BY s.done_at + make_interval(days => (s.chem->>'phi_days')::numeric::int) DESC LIMIT 1`, id, org, at).Scan(&product, &sprayed, &phi)
 	if errors.Is(err, pgx.ErrNoRows) {
