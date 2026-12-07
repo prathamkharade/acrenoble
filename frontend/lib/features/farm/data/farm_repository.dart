@@ -219,6 +219,61 @@ class FarmRepository {
     }
   }
 
+  /// What the grid colours by: yield this year and days since the last done task (GET /v1/plots/:id/plant-stats).
+  Future<Map<String, dynamic>> plantStats(String plotId) => _get('/v1/plots/$plotId/plant-stats');
+
+  /// Plant page: timeline + yield by season (GET /v1/insights/plants/:id).
+  Future<Map<String, dynamic>> plantPage(String id) => _get('/v1/insights/plants/$id');
+
+  /// Yield of one plant over the last five years (GET /v1/insights/yoy?level=plant).
+  Future<Map<String, dynamic>> plantYoY(String id) => _get('/v1/insights/yoy', {'level': 'plant', 'id': id});
+
+  /// Names of catalogue varieties the org can see (cached for offline use), id → name.
+  Future<Map<String, String>> varietyNames() async {
+    const key = 'catalog:variety';
+    Map<String, String> names(Map<String, dynamic> d) => {
+      for (final x in (d['items'] as List)) (x as Map)['id'] as String: x['name'] as String? ?? '',
+    };
+    try {
+      final r = await _dio.get<Map<String, dynamic>>(
+        '/v1/catalog',
+        queryParameters: {'filter[kind]': 'variety', 'sort': 'name', 'limit': 100},
+      );
+      await LocalCache.putJson(key, r.data);
+      return names(r.data!);
+    } catch (e) {
+      final cached = LocalCache.getJson<Map<String, dynamic>>(key);
+      if (cached != null) return names(cached);
+      throw ApiException.from(e);
+    }
+  }
+
+  /// Catalogue rows of one kind (crop, variety…), for pickers; cached for offline use.
+  Future<List<Map<String, dynamic>>> catalog(String kind) async {
+    final key = 'catalog:list:$kind';
+    try {
+      final r = await _dio.get<Map<String, dynamic>>(
+        '/v1/catalog',
+        queryParameters: {'filter[kind]': kind, 'sort': 'name', 'limit': 100},
+      );
+      await LocalCache.putJson(key, r.data);
+      return [for (final x in (r.data!['items'] as List)) (x as Map).cast<String, dynamic>()];
+    } catch (e) {
+      final cached = LocalCache.getJson<Map<String, dynamic>>(key);
+      if (cached != null) return [for (final x in (cached['items'] as List)) (x as Map).cast<String, dynamic>()];
+      throw ApiException.from(e);
+    }
+  }
+
+  Future<Map<String, dynamic>> _get(String path, [Map<String, dynamic>? q]) async {
+    try {
+      final r = await _dio.get<Map<String, dynamic>>(path, queryParameters: q);
+      return r.data!;
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
+
   /// Lookup values for a list (field status, soil, feature types…), cached by refdata's ETag.
   Future<List<Map<String, dynamic>>> lookups(String key) async {
     try {

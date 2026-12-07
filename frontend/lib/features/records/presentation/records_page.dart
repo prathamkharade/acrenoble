@@ -184,6 +184,7 @@ class _RecordsPageState extends ConsumerState<RecordsPage> with TickerProviderSt
               ),
               'incidents' => _List(
                 path: '/v1/incidents',
+                header: ref.watch(canProvider('risks.create')) ? _WeatherSuggestions(onRecord: _recordSuggestion) : null,
                 empty: EmptyState(icon: Icons.health_and_safety_outlined, title: l.noIncidents),
                 item: (c, r) => Card(
                   child: ListTile(
@@ -400,6 +401,19 @@ class _RecordsPageState extends ConsumerState<RecordsPage> with TickerProviderSt
     });
   }
 
+  /// Records a suggested weather incident as-is (the user can edit it later).
+  Future<void> _recordSuggestion(Map<String, dynamic> x) async {
+    final l = AppLocalizations.of(context);
+    await _saveOffline('/v1/incidents', {
+      'farm_id': x['farm_id'],
+      'date': x['date'],
+      'kind': x['kind'],
+      'severity': x['severity'],
+      'description': weatherSummary(l, x),
+    });
+    ref.invalidate(_suggestionsProvider);
+  }
+
   Future<void> _recordWaste() async {
     final l = AppLocalizations.of(context);
     final repo = ref.read(recordsRepositoryProvider);
@@ -460,10 +474,58 @@ class _RecordsPageState extends ConsumerState<RecordsPage> with TickerProviderSt
   }
 }
 
+/// "Heavy rain 120 mm · strong wind 18 m/s" from a suggestion's reasons and readings.
+String weatherSummary(AppLocalizations l, Map<String, dynamic> x) {
+  String n(Object? v) => v is num ? (v == v.roundToDouble() ? '${v.toInt()}' : v.toStringAsFixed(1)) : '';
+  return [
+    for (final r in (x['reasons'] as List? ?? const []))
+      switch (r) {
+        'heavy_rain' => l.wxHeavyRain(n(x['rain_mm'])),
+        'gale' => l.wxGale(n(x['wind'])),
+        'heat' => l.wxHeat(n(x['tmax'])),
+        _ => l.wxFrost(n(x['tmin'])),
+      },
+  ].join(' · ');
+}
+
+final _suggestionsProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>(
+  (ref) => ref.read(recordsRepositoryProvider).incidentSuggestions(),
+);
+
+/// Weather events worth an incident (TODO 29): shown above the incident list, one tap records them.
+class _WeatherSuggestions extends ConsumerWidget {
+  const _WeatherSuggestions({required this.onRecord});
+  final Future<void> Function(Map<String, dynamic>) onRecord;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = AppLocalizations.of(context);
+    final items = ref.watch(_suggestionsProvider).value ?? const [];
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Card(
+      key: const Key('weather-suggestions'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListTile(leading: const Icon(Icons.thunderstorm_outlined), title: Text(l.weatherSuggestionsTitle)),
+          for (final x in items.take(5))
+            ListTile(
+              key: Key('weather-suggestion-${x['farm_id']}-${x['date']}'),
+              title: Text('${x['farm_name'] ?? ''} · ${x['date'] ?? ''}', overflow: TextOverflow.ellipsis),
+              subtitle: Text(weatherSummary(l, x)),
+              trailing: TextButton(onPressed: () => onRecord(x), child: Text(l.recordIt)),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _List extends ConsumerWidget {
-  const _List({required this.path, required this.empty, required this.item});
+  const _List({required this.path, required this.empty, required this.item, this.header});
   final String path;
   final Widget empty;
+  final Widget? header;
   final Widget Function(BuildContext, RecordRow) item;
 
   @override
@@ -475,6 +537,7 @@ class _List extends ConsumerWidget {
         state: state,
         onRefresh: ctrl.refresh,
         onLoadMore: ctrl.loadMore,
+        header: header,
         empty: empty,
         itemBuilder: item,
       ),

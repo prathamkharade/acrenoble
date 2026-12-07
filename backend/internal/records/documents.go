@@ -56,6 +56,37 @@ var attachable = map[string][2]string{
 	"plots": {"plots", "structure"}, "parties": {"parties", "parties"}, "people": {"people", "people"},
 }
 
+// fieldPhotos: records a field worker photographs. Their attachments need the record's module permission
+// (view / create / edit for delete) instead of documents.* (M10c-B6 observation photos).
+var fieldPhotos = map[string]bool{"observations": true, "activities": true}
+
+var photoAction = map[string]string{"view": "view", "create": "create", "delete": "edit"}
+
+// attachGate is the route gate: documents.<action>, or the action on one of the field-record modules.
+// The handler then checks the exact entity with canAttach.
+func attachGate(action string) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		a := perm.FromCtx(c)
+		if a.Can("documents." + action) {
+			return c.Next()
+		}
+		for e := range fieldPhotos {
+			if a.Can(attachable[e][1] + "." + photoAction[action]) {
+				return c.Next()
+			}
+		}
+		if action == "view" {
+			return httpx.ErrNotFound
+		}
+		return perm.ErrDenied
+	}
+}
+
+func canAttach(c fiber.Ctx, entity, action string) bool {
+	a := perm.FromCtx(c)
+	return a.Can("documents."+action) || (fieldPhotos[entity] && a.Can(attachable[entity][1]+"."+photoAction[action]))
+}
+
 // attachScope: how a target row is limited for a farm-scoped member (TODO 29). Place tables use their place
 // columns; farm-level machines/tests use "the farm contains the member's scope" (like internal/assets).
 var attachScope = map[string]perm.ScopeCols{
@@ -122,6 +153,9 @@ func (m *Module) listAttachments(c fiber.Ctx) error {
 	if _, err := m.target(c, c.Query("entity"), id); err != nil {
 		return err
 	}
+	if !canAttach(c, c.Query("entity"), "view") {
+		return perm.ErrDenied
+	}
 	rows, err := m.d.DB.Query(c, `SELECT a.id, a.media_id, a.document_id, a.caption, a.created_at::text,
 		coalesce(md.original_name, d.title, ''), coalesce(md.content_type, ''), coalesce(md.kind, '')
 		FROM attachments a LEFT JOIN media md ON md.id=a.media_id LEFT JOIN documents d ON d.id=a.document_id AND d.deleted_at IS NULL
@@ -170,6 +204,9 @@ func (m *Module) createAttachment(c fiber.Ctx) error {
 	table, err := m.target(c, in.Entity, in.EntityID)
 	if err != nil {
 		return err
+	}
+	if !canAttach(c, in.Entity, "create") {
+		return perm.ErrDenied
 	}
 	f := map[string]string{}
 	switch {
@@ -245,6 +282,9 @@ func (m *Module) deleteAttachment(c fiber.Ctx) error {
 	}
 	if err != nil {
 		return err
+	}
+	if !canAttach(c, entity, "delete") {
+		return perm.ErrDenied
 	}
 	if _, err := m.target(c, entity, entityID); err != nil { // the row it hangs on must be visible to the caller
 		var ae *httpx.APIError

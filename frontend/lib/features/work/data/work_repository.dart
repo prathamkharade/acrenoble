@@ -151,6 +151,102 @@ class WorkRepository {
     }
   }
 
+  /// One row (task, observation, batch, schedule). Offline: the copy kept by [sync], or a pending local row.
+  Future<WorkRow> get(String table, String id) async {
+    try {
+      final r = await _dio.get<Map<String, dynamic>>('${path(table)}/$id');
+      return WorkRow(r.data!);
+    } catch (e) {
+      if (ApiException.from(e).isOffline) {
+        final store = LocalCache.getJson<Map<String, dynamic>>('work-sync:rows') ?? const {};
+        final row = ((store[table] as Map?) ?? const {})[id] as Map?;
+        if (row != null) return WorkRow(row.cast<String, dynamic>());
+        final local = localPending(table).where((r) => r.id == id).firstOrNull;
+        if (local != null) return local;
+      }
+      throw ApiException.from(e);
+    }
+  }
+
+  /// Rows of a child table under one parent (stage logs of a batch…), first 100.
+  Future<List<WorkRow>> children(String table, Map<String, String> filter, {String sort = '-date'}) async {
+    final key = 'children:$table?${filter.entries.map((e) => '${e.key}=${e.value}').join('&')}';
+    try {
+      final r = await _dio.get<Map<String, dynamic>>(
+        path(table),
+        queryParameters: {for (final e in filter.entries) 'filter[${e.key}]': e.value, 'sort': sort, 'limit': 100},
+      );
+      await LocalCache.putJson(key, r.data);
+      return [...localPending(table).where((p) => filter.entries.every((e) => '${p.json[e.key]}' == e.value)), ..._rows(r.data!)];
+    } catch (e) {
+      final cached = LocalCache.getJson<Map<String, dynamic>>(key);
+      if (ApiException.from(e).isOffline && cached != null) return _rows(cached);
+      throw ApiException.from(e);
+    }
+  }
+
+  static List<WorkRow> _rows(Map<String, dynamic> d) => [
+    for (final x in (d['items'] as List? ?? const [])) WorkRow((x as Map).cast<String, dynamic>()),
+  ];
+
+  /// Online edit (version-checked); throws on conflict so the form can reload.
+  Future<WorkRow> patch(String table, WorkRow row, Map<String, dynamic> changes) async {
+    try {
+      final r = await _dio.patch<Map<String, dynamic>>('${path(table)}/${row.id}', data: {...changes, 'version': row.version});
+      return WorkRow(r.data!);
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
+
+  Future<void> delete(String table, String id) async {
+    try {
+      await _dio.delete<void>('${path(table)}/$id');
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
+
+  /// Labour / machine / resource lines of a task (GET /v1/activity-lines/:id).
+  Future<Map<String, dynamic>> lines(String activityId) async {
+    try {
+      final r = await _dio.get<Map<String, dynamic>>('/v1/activity-lines/$activityId');
+      return r.data!;
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
+
+  Future<void> addLine(String activityId, String kind, Map<String, dynamic> line) async {
+    try {
+      await _dio.post<void>('/v1/activity-lines/$activityId/$kind', data: line);
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
+
+  Future<void> deleteLine(String activityId, String kind, String lineId) async {
+    try {
+      await _dio.delete<void>('/v1/activity-lines/$activityId/$kind/$lineId');
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
+
+  /// Org members to assign a task to (GET /v1/org/directory: names only), cached for offline use.
+  Future<List<Map<String, dynamic>>> members() async {
+    try {
+      final r = await _dio.get<Map<String, dynamic>>('/v1/org/directory');
+      final items = [for (final i in (r.data!['items'] as List? ?? const [])) (i as Map).cast<String, dynamic>()];
+      await LocalCache.putJson('pick:directory', items);
+      return items;
+    } catch (e) {
+      final cached = LocalCache.getJson<List<dynamic>>('pick:directory');
+      if (cached != null) return [for (final i in cached) (i as Map).cast<String, dynamic>()];
+      throw ApiException.from(e);
+    }
+  }
+
   /// Rows to pick from in "+ Record" lines (items, people, machines): the first 100, cached for offline use.
   Future<List<Map<String, dynamic>>> pickOptions(String path) async {
     try {

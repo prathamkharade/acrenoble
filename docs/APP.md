@@ -471,7 +471,23 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   Checks: Go all tests incl. new TestStockMoneyHarvestB5 on PG 18, vet clean; Flutter 1887/1887 incl. b5_test (8)
   and screen matrix (+11 screens ×27; it caught a purchase-total row and a payment row that broke at 320 dp ×1.5),
   analyze clean; Android e2e (M0–M10b) regression passed (sale now goes through the new form).
-- Next: **M10c-B6** (farm & work).
+- **M10c-B6 done (2026-12-07)**: farm & work. Migration 0022: `inspection_findings` (structured non-compliances,
+  `/v1/inspection-findings`, export `inspection_findings_recorded`) and trigger `activities_cover` (a task created or
+  re-assigned/re-dated into an absence goes to its cover, whoever writes it). API: `/v1/incident-suggestions`
+  (IMD-style heavy rain/gale/heat/frost farm-days without a weather/flood incident), `/v1/insights/plants/:id`
+  (timeline + yield by season), `/v1/plots/:id/plant-stats` (yield this year, days since last done task);
+  attachments on activities/observations need only that module's view/create/edit (field photos). Flutter: Work tab
+  with Tasks (list / board with "Move to" / month calendar), Observations, Crop batches, Schedules; task page (edit,
+  delete, work lines with remove, photos), observation page (severity/open/notes, photos), crop batch page + form +
+  "Log stage" (offline), schedule form (daily / every N days / weekly on days, first run, until, pause); Today shows
+  tasks created offline; plot grid: select by variety, colour by yield / last work, long-press → plant page
+  (details, yield by season, year on year, timeline); farm map edit tools: move, add corner, remove corner, draw
+  outline; Records → Incidents shows weather suggestions with one-tap Record. Closed TODO 15 and 18, most of 14 and
+  17, 28's plant page, 29's cover-after-absence, weather suggestions and findings (API).
+  Checks: Go all tests incl. new TestFarmWorkB6 on PG 18, vet + govulncheck clean; Flutter 2192/2192 incl. b6_test
+  (6) and screen matrix (+10 screens ×27; it caught a calendar cell, a task-status dropdown and the grid filter
+  sheet overflowing at 320 dp / large text), analyze clean; Android e2e (M0–M10b) regression passed.
+- Next: **M10c-B7** (records, assets, sensors screens).
 - Push not verified live: needs the user's Firebase project (service-account key for the server, client values in
   `env/*.env`); web push not built (needs a service worker + VAPID key).
 - Open TODOs: (31) M10b scope cuts: no interlock
@@ -487,11 +503,13 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   not in reading_daily (rollups prefer the frozen row); Android UI
   e2e not extended to sensors.
   (29) M9 scope cuts: no document upload, certification, inspection, risk, ecology, training or cover-plan
-  screens in Flutter (API only; upload = kit media flow then POST /v1/documents); tasks created *after* an absence starts (schedules, maintenance
-  job, new assignments) are not redirected to the cover; media DELETE 409 not covered by an API test (media routes need object storage); weather events → incidents still manual; inspection
-  non-compliances are linked tasks only (no structured findings list).
+  screens in Flutter (API only; upload = kit media flow then POST /v1/documents); media DELETE 409 not covered by an
+  API test (media routes need object storage). Done in M10c-B6: tasks created/re-assigned into an absence go to the
+  cover (DB trigger; no push to the cover for those, and the absence's `reassigned` count is not bumped); weather →
+  incident suggestions (Records → Incidents card); structured findings (`/v1/inspection-findings`, API only until
+  the B7 inspection screens).
   (28) M8 scope cuts: push + daily digest done in M10c-B3 (live FCM unverified, no web push); **"Ask your farm" not built**; no charts yet (numbers + YoY via API only;
-  Flutter has no YoY/plant page, no months view); rules, costs, season/month facts, threshold editor and lot dates done
+  plant page with timeline, yield by season and YoY done in M10c-B6; no months view); rules, costs, season/month facts, threshold editor and lot dates done
   in M10c-B4. Still open: "repeated disease on the same plant (≥ 3 seasons)" and "yield below peers of the same crop
   and variety" rules; input overuse compares with peers only (catalogue max dose is per litre, not per acre);
   maintenance due stays a generated task (task_overdue covers it); readings not in CSV export (Data Act export with
@@ -551,16 +569,19 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   test/farm_test.dart); no on-device profile run yet — do one with `flutter run --profile` on a mid-range Android
   before M11.
   (14) Area unit done in M10c-B2 (Settings picker; farm screens use the org's unit). Still acres: the admin plan
-  limits line (desktop admin) and the server's `yield_per_acre` insight. Map shapes: move + vertex drag only (no add/remove vertex, no free polygon
-  drawing yet). Plant page (timeline, yield by season, YoY) is M6/M8; plant detail API exists (`GET /v1/plants/:id`).
-  (15) Bulk "select by variety" filter and colour-by yield / last activity wait for M3/M6 data.
+  limits line (desktop admin) and the server's `yield_per_acre` insight. Map shapes: move, vertex drag, add/remove a corner and
+  free-hand outline done in M10c-B6 (the outline replaces the selected shape; no new shape from a drawing — add the
+  area first). Plant page done in M10c-B6 (long-press a plant on the grid → Open plant page).
+  (15) Done in M10c-B6: select by variety, colour by yield this year (fifths by rank) and by last done task
+  (`/v1/plots/:id/plant-stats`, loaded when picked; online only). Variety names: first 100 catalogue varieties.
   (16) Done in M10c-B2. Role editor names modules by their API key ("Tasks assign"), not translated.
   (17) M3 scope cuts: multi-place records and activity lines done in M10c-B4, but list filters by place match only a
-  record's first place, `/v1/work-sync` does not carry targets or lines, and Flutter shows lines only while recording
-  (no line list/edit on an existing task; API `/v1/activity-lines`); `sop_id` for M9; no crop-batch create/edit UI,
-  stage-log UI or schedule UI in Flutter yet (API only); task board/calendar views not built (list only); no edit form
-  for an existing task beyond "mark done"; observation photos wait for media on org data.
-  (18) Offline record → Today: a task created offline shows in the Work list with a badge but not in Today until synced.
+  record's first place, `/v1/work-sync` does not carry targets or lines; `sop_id` for M9. Done in M10c-B6: task page
+  (edit title/type/status/priority/due/assignee/notes, delete, line list with remove — adding lines to an existing
+  task stays API-only), board + month calendar views, crop-batch create/edit + stage log (offline), schedules list +
+  form, observation page with photos (field workers attach with observations.create; photos need the network and a
+  synced record). Task/batch/schedule edits are online-only (Outbox only for stage logs and "Move to").
+  (18) Done in M10c-B6: tasks created offline show in Today (by due date, "waiting to sync") until the server has them.
   (19) Done 2026-12-06: M0–M3 verified. Go: all API e2e flows pass on PG 18. UI: `e2e_flow_test.dart` now covers M2/M3
   (add farm UI, record task via "+ Record", overdue in Today, tick done, Work list) and passes on the Android emulator
   (API 30, `bash frontend/tool/e2e_android.sh`, ~2.5 min). It found and we fixed: dialogs/sheets in Farm screens

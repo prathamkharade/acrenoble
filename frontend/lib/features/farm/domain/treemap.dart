@@ -90,3 +90,80 @@ bool polyContains(List<Offset> pts, Offset p, {double radius = 12}) {
 
 /// Snaps to the canvas grid (RULES §7: shapes are polygons snapped to a grid).
 Offset snap(Offset p, double grid) => grid <= 0 ? p : Offset((p.dx / grid).roundToDouble() * grid, (p.dy / grid).roundToDouble() * grid);
+
+// ---- shape editing (M10c-B6, TODO 14): add / remove a vertex, free-hand outline.
+
+/// Inserts a vertex at [p] on the edge of [pts] nearest to it (closed polygon). Returns null when [p] is
+/// farther than [tol] from every edge.
+List<Offset>? insertVertex(List<Offset> pts, Offset p, double tol) {
+  if (pts.length < 2) return null;
+  var best = -1;
+  var bestD = double.infinity;
+  for (var i = 0; i < pts.length; i++) {
+    final d = _segDistance(p, pts[i], pts[(i + 1) % pts.length]);
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  }
+  if (bestD > tol) return null;
+  return [...pts]..insert(best + 1, p);
+}
+
+/// Removes the vertex within [tol] of [p]. A polygon keeps at least 3 vertices (null = nothing removed).
+List<Offset>? removeVertex(List<Offset> pts, Offset p, double tol) {
+  if (pts.length <= 3) return null;
+  for (var i = 0; i < pts.length; i++) {
+    if ((pts[i] - p).distance <= tol) return [...pts]..removeAt(i);
+  }
+  return null;
+}
+
+/// A finger stroke as a polygon: drops points closer than [minGap] to the last kept one, then
+/// Douglas–Peucker with [tol]. Null when fewer than 3 points are left or the outline has no area.
+List<Offset>? strokeToPolygon(List<Offset> stroke, double minGap, double tol) {
+  final kept = <Offset>[];
+  for (final p in stroke) {
+    if (kept.isEmpty || (p - kept.last).distance >= minGap) kept.add(p);
+  }
+  if (kept.length < 3) return null;
+  final keep = List<bool>.filled(kept.length, false)
+    ..[0] = true
+    ..[kept.length - 1] = true;
+  void dp(int a, int b) {
+    var idx = -1;
+    var maxD = tol;
+    for (var i = a + 1; i < b; i++) {
+      final d = _segDistance(kept[i], kept[a], kept[b]);
+      if (d > maxD) {
+        maxD = d;
+        idx = i;
+      }
+    }
+    if (idx >= 0) {
+      keep[idx] = true;
+      dp(a, idx);
+      dp(idx, b);
+    }
+  }
+
+  dp(0, kept.length - 1);
+  final out = [for (var i = 0; i < kept.length; i++) if (keep[i]) kept[i]];
+  if (out.length >= 4 && (out.first - out.last).distance < minGap) out.removeLast(); // closed by the user
+  if (out.length < 3) return null;
+  var area = 0.0;
+  for (var i = 0; i < out.length; i++) {
+    final a = out[i], b = out[(i + 1) % out.length];
+    area += a.dx * b.dy - b.dx * a.dy;
+  }
+  return area.abs() / 2 < minGap * minGap ? null : out;
+}
+
+double _segDistance(Offset p, Offset a, Offset b) {
+  final ab = b - a;
+  final len2 = ab.dx * ab.dx + ab.dy * ab.dy;
+  if (len2 == 0) return (p - a).distance;
+  var t = ((p.dx - a.dx) * ab.dx + (p.dy - a.dy) * ab.dy) / len2;
+  t = t < 0 ? 0 : (t > 1 ? 1 : t);
+  return (p - (a + ab * t)).distance;
+}

@@ -96,9 +96,10 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 		r.Delete("/:id", perm.Require(e.module+".delete"), m.remove(e))
 	}
 	r := group("/attachments")
-	r.Get("/", perm.Require("documents.view"), m.listAttachments)
-	r.Post("/", perm.Require("documents.create"), m.createAttachment)
-	r.Delete("/:id", perm.Require("documents.delete"), m.deleteAttachment)
+	// documents.<action>, or for field records (observation/task photos) that record's own module (attachGate).
+	r.Get("/", attachGate("view"), m.listAttachments)
+	r.Post("/", attachGate("create"), m.createAttachment)
+	r.Delete("/:id", attachGate("delete"), m.deleteAttachment)
 }
 
 func validation(f map[string]string) error {

@@ -11,6 +11,7 @@ import '../features/auth/presentation/change_password_page.dart' deferred as cha
 import '../features/auth/presentation/sign_in_page.dart';
 import '../features/farm/presentation/farm_map_page.dart' deferred as farm_map;
 import '../features/farm/presentation/farms_page.dart' deferred as farms;
+import '../features/farm/presentation/plant_page.dart' deferred as plant_page;
 import '../features/farm/presentation/plot_grid_page.dart' deferred as plot_grid;
 import '../features/harvest/presentation/harvest_page.dart' deferred as harvest;
 import '../features/harvest/presentation/lot_trace_page.dart' deferred as lot_trace;
@@ -30,6 +31,9 @@ import '../features/stock/presentation/purchase_form_page.dart' deferred as purc
 import '../features/stock/presentation/stock_page.dart' deferred as stock;
 import '../features/team/presentation/role_page.dart' deferred as role;
 import '../features/team/presentation/team_page.dart' deferred as team;
+import '../features/work/presentation/batch_page.dart' deferred as batch_page;
+import '../features/work/presentation/observation_page.dart' deferred as observation_page;
+import '../features/work/presentation/task_page.dart' deferred as task_page;
 import '../features/work/presentation/today_page.dart';
 import '../features/work/presentation/work_page.dart' deferred as work;
 import '../shared/widgets/app_shell.dart';
@@ -111,6 +115,13 @@ final routerProvider = Provider<GoRouter>((ref) {
                     ),
                   ),
                   GoRoute(
+                    path: 'plant/:plantId',
+                    builder: (_, s) => DeferredPage(
+                      plant_page.loadLibrary,
+                      () => plant_page.PlantPage(plantId: s.pathParameters['plantId']!, code: s.uri.queryParameters['code']),
+                    ),
+                  ),
+                  GoRoute(
                     path: ':id',
                     builder: (_, s) =>
                         DeferredPage(farm_map.loadLibrary, () => farm_map.FarmMapPage(farmId: s.pathParameters['id']!)),
@@ -120,7 +131,31 @@ final routerProvider = Provider<GoRouter>((ref) {
             ],
           ),
           StatefulShellBranch(
-            routes: [GoRoute(path: '/work', builder: (_, _) => DeferredPage(work.loadLibrary, () => work.WorkPage()))],
+            routes: [
+              GoRoute(
+                path: '/work',
+                builder: (_, _) => DeferredPage(work.loadLibrary, () => work.WorkPage()),
+                routes: [
+                  GoRoute(
+                    path: 'task/:id',
+                    builder: (_, s) =>
+                        DeferredPage(task_page.loadLibrary, () => task_page.TaskPage(taskId: s.pathParameters['id']!)),
+                  ),
+                  GoRoute(
+                    path: 'observation/:id',
+                    builder: (_, s) => DeferredPage(
+                      observation_page.loadLibrary,
+                      () => observation_page.ObservationPage(observationId: s.pathParameters['id']!),
+                    ),
+                  ),
+                  GoRoute(
+                    path: 'batch/:id',
+                    builder: (_, s) =>
+                        DeferredPage(batch_page.loadLibrary, () => batch_page.BatchPage(batchId: s.pathParameters['id']!)),
+                  ),
+                ],
+              ),
+            ],
           ),
           StatefulShellBranch(
             routes: [

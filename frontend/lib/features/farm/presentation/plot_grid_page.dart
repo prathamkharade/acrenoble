@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_theme.dart';
@@ -172,12 +173,22 @@ class _PlotGridViewState extends ConsumerState<PlotGridView> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(title: Text(g.code(i))),
+            ListTile(
+              key: const Key('grid-open-plant'),
+              leading: const Icon(Icons.park_outlined),
+              title: Text(l.openPlant),
+              onTap: () => Navigator.pop(sheetCtx, 'open'),
+            ),
             ListTile(leading: const Icon(Icons.table_rows_outlined), title: Text(l.selectRow), onTap: () => Navigator.pop(sheetCtx, 'row')),
             ListTile(leading: const Icon(Icons.view_column_outlined), title: Text(l.selectColumn), onTap: () => Navigator.pop(sheetCtx, 'col')),
           ],
         ),
       ),
     );
+    if (pick == 'open' && mounted) {
+      await context.push('/farm/plant/${g.ids[i]}?code=${Uri.encodeComponent(g.code(i))}');
+      return;
+    }
     if (pick == 'row') _ctl.select(g.inRow(g.row[i]));
     if (pick == 'col') _ctl.select(g.inColumn(g.pos[i]));
   }
@@ -186,8 +197,10 @@ class _PlotGridViewState extends ConsumerState<PlotGridView> {
     final l = AppLocalizations.of(context);
     final pick = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       builder: (sheetCtx) => SafeArea(
-        child: Column(
+        child: SingleChildScrollView(
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             for (final (k, label) in [
@@ -198,11 +211,20 @@ class _PlotGridViewState extends ConsumerState<PlotGridView> {
               ('flagged', l.flagged),
             ])
               ListTile(title: Text(l.selectAll(label)), onTap: () => Navigator.pop(sheetCtx, k)),
+            if (g.varieties.isNotEmpty)
+              ListTile(
+                key: const Key('grid-select-variety'),
+                leading: const Icon(Icons.category_outlined),
+                title: Text(l.selectByVariety),
+                onTap: () => Navigator.pop(sheetCtx, 'variety'),
+              ),
           ],
+          ),
         ),
       ),
     );
     if (pick == null) return;
+    if (pick == 'variety') return _selectVariety();
     _ctl.select(
       g.where(
         (i) => switch (pick) {
@@ -214,6 +236,57 @@ class _PlotGridViewState extends ConsumerState<PlotGridView> {
         },
       ),
     );
+  }
+
+  /// Select every plant of one variety (TODO 15). Names come from the catalogue; unknown ids show a number.
+  Future<void> _selectVariety() async {
+    final l = AppLocalizations.of(context);
+    var names = <String, String>{};
+    try {
+      names = await ref.read(farmRepositoryProvider).varietyNames();
+    } catch (_) {} // offline without a cached list: numbered varieties
+    if (!mounted) return;
+    final counts = List<int>.filled(g.varieties.length, 0);
+    for (var i = 0; i < g.length; i++) {
+      if (g.kind[i] == PackedGrid.kTree && g.variety[i] >= 0) counts[g.variety[i]]++;
+    }
+    final colours = GridPalette(Theme.of(context).colorScheme).colours(ColourBy.variety);
+    final v = await showModalBottomSheet<int>(
+      context: context,
+      builder: (sheetCtx) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(title: Text(l.selectByVariety)),
+              for (var k = 0; k < g.varieties.length; k++)
+                if (counts[k] > 0)
+                  ListTile(
+                    key: Key('grid-variety-$k'),
+                    leading: Container(width: 18, height: 18, color: colours[3 + k % (colours.length - 3)]),
+                    title: Text(names[g.varieties[k]] ?? l.varietyNumber(k + 1), overflow: TextOverflow.ellipsis),
+                    trailing: Text('${counts[k]}'),
+                    onTap: () => Navigator.pop(sheetCtx, k),
+                  ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (v == null) return;
+    _ctl.select(g.where((i) => g.kind[i] == PackedGrid.kTree && g.variety[i] == v), add: false);
+  }
+
+  Future<void> _colourBy(ColourBy? v) async {
+    if (v == null) return;
+    setState(() => _by = v);
+    if ((v == ColourBy.yieldKg || v == ColourBy.lastActivity) && g.yieldKg == null) {
+      try {
+        await _ctl.loadStats();
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiException.from(e).message)));
+      }
+    }
   }
 
   Future<void> _actions() async {
@@ -269,12 +342,15 @@ class _PlotGridViewState extends ConsumerState<PlotGridView> {
                 child: DropdownButton<ColourBy>(
                   isExpanded: MediaQuery.sizeOf(context).width / MediaQuery.textScalerOf(context).scale(1) < 400,
                   value: _by,
-                  onChanged: (v) => setState(() => _by = v ?? _by),
+                  key: const Key('grid-colour-by'),
+                  onChanged: _colourBy,
                   items: [
                     DropdownMenuItem(value: ColourBy.status, child: Text(l.colourByStatus)),
                     DropdownMenuItem(value: ColourBy.health, child: Text(l.colourByHealth)),
                     DropdownMenuItem(value: ColourBy.variety, child: Text(l.colourByVariety)),
                     DropdownMenuItem(value: ColourBy.flag, child: Text(l.colourByFlag)),
+                    DropdownMenuItem(value: ColourBy.yieldKg, child: Text(l.colourByYield)),
+                    DropdownMenuItem(value: ColourBy.lastActivity, child: Text(l.colourByLastActivity)),
                   ],
                 ),
               ),
@@ -374,6 +450,13 @@ class _Legend extends StatelessWidget {
         ColourBy.health => [(c[2], l.unknown, null), for (var h = 0; h <= 4; h++) (c[3 + h], l.healthLevel(h), null)],
         ColourBy.variety => [(c[2], l.unknown, null), (c[3], l.varietyColours, null)],
         ColourBy.flag => [(c[3], l.noFlag, null), (c[4], l.flagged, Icons.flag)],
+        ColourBy.yieldKg => [(c[2], l.noHarvestYet, null), (c[3], l.yieldLowest, null), (c[7], l.yieldHighest, null)],
+        ColourBy.lastActivity => [
+          (c[2], l.neverWorked, null),
+          (c[7], l.withinWeek, null),
+          (c[5], l.withinThreeMonths, null),
+          (c[3], l.overSixMonths, null),
+        ],
       },
     ];
     return Padding(

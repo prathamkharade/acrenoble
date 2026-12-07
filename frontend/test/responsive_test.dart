@@ -18,6 +18,7 @@ import 'package:app/features/farm/data/farm_repository.dart';
 import 'package:app/features/farm/domain/plot_grid.dart';
 import 'package:app/features/farm/presentation/farm_map_page.dart';
 import 'package:app/features/farm/presentation/farms_page.dart';
+import 'package:app/features/farm/presentation/plant_page.dart';
 import 'package:app/features/farm/presentation/plot_grid_page.dart';
 import 'package:app/features/harvest/data/harvest_repository.dart';
 import 'package:app/features/harvest/presentation/harvest_page.dart';
@@ -45,11 +46,16 @@ import 'package:app/features/team/presentation/org_settings_dialog.dart';
 import 'package:app/features/team/presentation/role_page.dart';
 import 'package:app/features/team/presentation/team_page.dart';
 import 'package:app/features/work/data/work_repository.dart';
+import 'package:app/features/work/presentation/batch_page.dart';
+import 'package:app/features/work/presentation/observation_page.dart';
 import 'package:app/features/work/presentation/record_sheet.dart';
+import 'package:app/features/work/presentation/schedule_form.dart';
+import 'package:app/features/work/presentation/task_page.dart';
 import 'package:app/features/work/presentation/today_page.dart';
 import 'package:app/features/work/presentation/work_page.dart';
 import 'package:app/l10n/gen/app_localizations.dart';
 import 'package:app/shared/widgets/paged_list_view.dart';
+import 'package:app/shared/widgets/photo_strip.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
 import 'package:dio/dio.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -89,6 +95,37 @@ class _Work extends WorkRepository {
   @override
   Future<List<Map<String, dynamic>>> pickOptions(String path) async => [
     {'id': 'o1', 'name': 'Option with a long name $_long', 'unit': 'kg'},
+  ];
+  // M10c-B6
+  @override
+  Future<WorkRow> get(String table, String id) async => WorkRow(switch (table) {
+    'crop_batches' => {'id': id, 'name': 'Mango 2026 $_long', 'status': 'harvesting', 'farm_id': 'f1', 'crop_id': 'cr1',
+      'start_date': '2026-06-01', 'expected_harvest': '2027-04-30', 'year': 2026, 'version': 1},
+    'observations' => {'id': id, 'kind': 'disease', 'date': '2026-12-06', 'severity': 3, 'count': 1234, 'open': true,
+      'notes': _long, 'version': 1},
+    'schedules' => {'id': id, 'title': 'Water $_long', 'type': 't-irr', 'rrule': {'freq': 'weekly', 'interval': 2, 'weekdays': [1, 4]},
+      'next_run': '2026-12-08', 'active': true, 'version': 1},
+    _ => {..._task(id), 'type': 't-irr', 'assignee_id': 'u1', 'notes': _long, 'cover_absence_id': 'ab1'},
+  });
+  @override
+  Future<List<WorkRow>> children(String table, Map<String, String> filter, {String sort = '-date'}) async => [
+    WorkRow({'id': 'st1', 'stage': 't-spray', 'date': '2026-12-01', 'condition': 3, 'version': 1}),
+  ];
+  @override
+  Future<Map<String, dynamic>> lines(String activityId) async => {
+    'labour': [{'id': 'lb1', 'person_name': 'Ramachandran Subramanian $_long', 'hours': 8, 'units': 120}],
+    'machine': [{'id': 'm1', 'asset_name': 'Mahindra 575 DI tractor', 'hours': 2.5, 'fuel_l': 6}],
+    'resources': [],
+  };
+  @override
+  Future<List<Map<String, dynamic>>> members() async => [{'id': 'u1', 'name': 'Ramachandran Subramanian (Field supervisor)'}];
+}
+
+class _Attachments extends AttachmentsRepository {
+  _Attachments() : super(Dio());
+  @override
+  Future<List<Map<String, dynamic>>> list(String entity, String id) async => [
+    {'id': 'at1', 'name': 'leaf.jpg', 'kind': 'image'},
   ];
 }
 
@@ -135,6 +172,38 @@ class _Farm extends FarmRepository {
   });
   @override
   Future<PackedGrid> plants(String plotId) async => _grid(40, 60);
+  // M10c-B6
+  @override
+  Future<Map<String, dynamic>> plant(String id) async =>
+      {'id': id, 'code': 'NO-B1-F1-P1-R02-004', 'status': 'alive', 'planted_on': '2019-07-15', 'health': 3};
+  @override
+  Future<Map<String, dynamic>> plantPage(String id) async => {
+    'timeline': [
+      {'kind': 'activity', 'id': 'e1', 'at': '2026-12-05T10:00:00Z', 'title': 'Prune $_long', 'status': 'done'},
+      {'kind': 'observation', 'id': 'e2', 'at': '2026-12-01', 'obs_kind': 'disease', 'severity': 2},
+      {'kind': 'stage', 'id': 'e3', 'at': '2026-11-20', 'condition': 3},
+      {'kind': 'harvest', 'id': 'e4', 'at': '2026-05-02', 'code': 'L260502-001-12', 'qty': 123.5, 'unit': 'kg'},
+    ],
+    'seasons': [
+      {'season': '2026-kharif', 'kg': 123.5},
+      {'season': '2025-kharif', 'kg': 98765.25},
+    ],
+  };
+  @override
+  Future<Map<String, dynamic>> plantYoY(String id) async => {
+    'years': [
+      for (var y = 2022; y <= 2026; y++)
+        {'year': y, 'metrics': [{'key': 'yield_kg', 'value': y == 2023 ? null : (y - 2020) * 31.5}]},
+    ],
+  };
+  @override
+  Future<Map<String, dynamic>> plantStats(String plotId) async => {'ids': <String>[], 'yield_kg': [], 'days_since_done': []};
+  @override
+  Future<List<Map<String, dynamic>>> catalog(String kind) async => [
+    {'id': kind == 'crop' ? 'cr1' : 'v1', 'name': '$kind with a long name $_long'},
+  ];
+  @override
+  Future<Map<String, String>> varietyNames() async => {'v1': 'Alphonso (Hapus) $_long'};
 }
 
 PackedGrid _grid(int rows, int perRow) {
@@ -149,8 +218,8 @@ PackedGrid _grid(int rows, int perRow) {
     'kind': List.filled(n, 0),
     'status': List.filled(n, 0),
     'health': List.filled(n, -1),
-    'variety': List.filled(n, -1),
-    'varieties': <String>[],
+    'variety': [for (var i = 0; i < n; i++) i.isEven ? 0 : -1],
+    'varieties': <String>['v1'],
     'flagged': <int>[],
   });
 }
@@ -353,6 +422,11 @@ class _Records extends RecordsRepository {
   @override
   Future<List<RecordOption>> members() async => const [RecordOption('u1', 'Ramachandran Subramanian (Field supervisor)')];
   @override
+  Future<List<Map<String, dynamic>>> incidentSuggestions() async => [
+    {'farm_id': 'f1', 'farm_name': 'Home farm with a rather long name $_long', 'date': '2026-12-05', 'kind': 'flood',
+      'severity': 'high', 'reasons': ['heavy_rain', 'gale'], 'rain_mm': 212.5, 'wind': 18},
+  ];
+  @override
   Future<List<RecordOption>> lookups(String list, String lang) async => const [RecordOption('v1', 'Empty chemical containers (triple rinsed)')];
 }
 
@@ -459,6 +533,7 @@ Future<void> _pump(WidgetTester t, Size size, Widget page, {double scale = 1, St
         harvestRepositoryProvider.overrideWithValue(_Harvest()),
         assetsRepositoryProvider.overrideWithValue(_Assets()),
         recordsRepositoryProvider.overrideWithValue(_Records()),
+        attachmentsRepositoryProvider.overrideWithValue(_Attachments()),
         insightsRepositoryProvider.overrideWithValue(_Insights()),
         orgFormatProvider.overrideWith(_Format.new),
         orgAccessProvider.overrideWith(_Owner.new),
@@ -564,6 +639,17 @@ void main() {
     'Sale + return dialog': () => const SalePage(saleId: 's1'),
     'Lot actions: merge dialog': () => const LotTracePage(lotId: 'l1', code: 'L261206-001-12'),
     'Lot label with QR': () => const LotTracePage(lotId: 'l1', code: 'L261206-001-12'),
+    // M10c-B6
+    'Work: board': () => const WorkPage(),
+    'Work: calendar': () => const WorkPage(),
+    'Work: schedules': () => const WorkPage(),
+    'Task page': () => const TaskPage(taskId: 'a1'),
+    'Observation page': () => const ObservationPage(observationId: 'o1'),
+    'Batch page + stage dialog': () => const BatchPage(batchId: 'b1'),
+    'Batch form': () => const BatchForm(),
+    'Schedule form': () => const ScheduleForm(),
+    'Plant page': () => const PlantPage(plantId: 'pl1', code: 'NO-B1-F1-P1-R02-004'),
+    'Plot grid: select by variety': () => const PlotGridPage(plotId: 'p1', title: 'North orchard › F1 › P1'),
   };
   for (final s in _sizes.entries) {
     for (final p in pages.entries) {
@@ -917,6 +1003,12 @@ void main() {
                 'Payment form': 'payment-form',
                 'Sale form': 'sale-form',
                 'Sale + return dialog': 'sale-detail',
+                'Task page': 'task-form',
+                'Observation page': 'observation-form',
+                'Batch form': 'batch-form',
+                'Batch page + stage dialog': 'batch-detail',
+                'Schedule form': 'schedule-form',
+                'Plant page': 'plant-list',
               };
               final list = find.descendant(of: find.byKey(Key(lists[p.key] ?? '')), matching: find.byType(Scrollable)).first;
               try {
@@ -950,6 +1042,51 @@ void main() {
             await t.pumpAndSettle();
           }
           switch (p.key) {
+            case 'Work: board':
+              await tapKey('task-view');
+              await t.tap(find.byIcon(Icons.view_kanban_outlined));
+              await t.pumpAndSettle();
+              expect(find.byKey(const Key('board-todo')), findsOneWidget);
+              await reach('board-move-w1');
+            case 'Work: calendar':
+              await t.tap(find.byIcon(Icons.calendar_month_outlined));
+              await t.pumpAndSettle();
+              await reach('calendar-next');
+            case 'Work: schedules':
+              await tab(3);
+              await reach('work-new-schedule');
+            case 'Task page':
+              for (final k in ['task-title', 'task-status', 'task-save', 'line-labour-lb1', 'photo-add']) {
+                await reach(k);
+              }
+            case 'Observation page':
+              for (final k in ['observation-severity', 'observation-open', 'observation-save', 'photo-add']) {
+                await reach(k);
+              }
+            case 'Batch page + stage dialog':
+              await reach('stage-st1');
+              await tapKey('batch-log-stage');
+              await reach('stage-stage');
+              await reach('stage-save');
+            case 'Batch form':
+              for (final k in ['batch-farm', 'batch-crop', 'batch-season', 'batch-save']) {
+                await reach(k);
+              }
+            case 'Schedule form':
+              for (final k in ['schedule-title', 'schedule-freq-weekly', 'schedule-day-1', 'schedule-active', 'schedule-save']) {
+                await reach(k);
+              }
+            case 'Plant page':
+              expect(find.byKey(const Key('plant-seasons')), findsOneWidget);
+              await reach('plant-event-e4');
+            case 'Plot grid: select by variety':
+              await tapKey('grid-colour-by');
+              await t.tap(find.text(lang == 'hi' ? 'रंग: इस साल उपज' : 'Colour: yield this year').last);
+              await t.pumpAndSettle();
+              await t.tap(find.byIcon(Icons.filter_alt_outlined));
+              await t.pumpAndSettle();
+              await tapKey('grid-select-variety');
+              expect(find.byKey(const Key('grid-variety-0')), findsOneWidget);
             case 'Stock: parties + party form':
               await tab(2);
               await tapKey('stock-add-party');

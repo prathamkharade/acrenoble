@@ -55,6 +55,16 @@ class RecordsRepository {
     }
   }
 
+  /// Extreme-weather farm-days with no weather/flood incident yet (GET /v1/incident-suggestions).
+  Future<List<Map<String, dynamic>>> incidentSuggestions() async {
+    try {
+      final r = await _dio.get<Map<String, dynamic>>('/v1/incident-suggestions', queryParameters: {'days': 14});
+      return [for (final x in (r.data!['items'] as List? ?? const [])) (x as Map).cast<String, dynamic>()];
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
+
   /// Returns the saved absence: cover_name and reassigned tell who took how many tasks.
   Future<Map<String, dynamic>> markAway(String userId, String from, String to) =>
       _post('/v1/absences', {'user_id': userId, 'from_date': from, 'to_date': to});

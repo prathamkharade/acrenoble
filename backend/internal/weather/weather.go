@@ -41,6 +41,7 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 	r.Get("/", perm.Require("weather.view"), m.get)
 	r.Post("/", perm.Require("weather.create"), m.putManual)
 	r.Delete("/:id", perm.Require("weather.delete"), m.deleteManual)
+	group("/incident-suggestions").Get("/", perm.Require("risks.create"), m.suggestions)
 }
 
 // Job is the periodic task: resolve farm points, then fetch due points. client may be nil
@@ -370,4 +371,88 @@ func (m *Module) deleteManual(c fiber.Ctx) error {
 		return err
 	}
 	return c.SendStatus(204)
+}
+
+// Weather events worth an incident (TODO 29). Thresholds follow IMD's daily categories: heavy rain ≥ 64.5 mm,
+// gale ≥ 17 m/s, heat ≥ 42 °C, frost ≤ 2 °C. A farm-day already holding a weather/flood incident is not suggested.
+const (
+	heavyRainMM = 64.5
+	galeMS      = 17.0
+	heatC       = 42.0
+	frostC      = 2.0
+)
+
+// suggestions: GET /v1/incident-suggestions?days=14 — farm-days of the last N days (max 60) with extreme
+// weather and no weather/flood incident yet, newest first. Farm-scoped members see their farms only.
+func (m *Module) suggestions(c fiber.Ctx) error {
+	org := httpx.OrgID(c)
+	days := fiber.Query[int](c, "days", 14)
+	if days < 1 || days > 60 {
+		return validation(map[string]string{"days": "invalid"})
+	}
+	args := []any{org, days, heavyRainMM, galeMS, heatC, frostC}
+	scope := ""
+	if a := perm.FromCtx(c); !a.IsOwner && a.Scope != nil {
+		sc, sargs := perm.ScopeSQL(a, perm.ScopeCols{Farm: "f.id"}, len(args)+1)
+		if sc != "" {
+			scope = " AND " + sc
+			args = append(args, sargs...)
+		}
+	}
+	rows, err := m.d.DB.Query(c, `SELECT f.id, f.name, x.date::text, x.rain_mm, x.wind, x.tmax, x.tmin
+		FROM farms f CROSS JOIN LATERAL (
+			SELECT DISTINCT ON (w.date) w.date, w.rain_mm, w.wind, w.tmax, w.tmin FROM weather_daily w
+			WHERE w.deleted_at IS NULL AND w.date > org_today($1) - $2::int AND w.date <= org_today($1)
+			  AND (w.farm_id = f.id OR (w.weather_point_id IS NOT NULL AND w.weather_point_id = f.weather_point_id))
+			ORDER BY w.date, (w.source = 'api')) x
+		WHERE f.org_id=$1 AND f.deleted_at IS NULL`+scope+`
+		  AND (x.rain_mm >= $3 OR x.wind >= $4 OR x.tmax >= $5 OR x.tmin <= $6)
+		  AND NOT EXISTS (SELECT 1 FROM incidents i WHERE i.org_id=$1 AND i.farm_id=f.id AND i.date=x.date
+		    AND i.kind IN ('weather','flood') AND i.deleted_at IS NULL)
+		ORDER BY x.date DESC, f.name LIMIT 100`, args...)
+	if err != nil {
+		return err
+	}
+	type sug struct {
+		FarmID   uuid.UUID `json:"farm_id"`
+		FarmName string    `json:"farm_name"`
+		Date     string    `json:"date"`
+		Kind     string    `json:"kind"`
+		Severity string    `json:"severity"`
+		Reasons  []string  `json:"reasons"`
+		RainMM   *float64  `json:"rain_mm"`
+		Wind     *float64  `json:"wind"`
+		TMax     *float64  `json:"tmax"`
+		TMin     *float64  `json:"tmin"`
+	}
+	items := []sug{}
+	for rows.Next() {
+		var x sug
+		if err := rows.Scan(&x.FarmID, &x.FarmName, &x.Date, &x.RainMM, &x.Wind, &x.TMax, &x.TMin); err != nil {
+			rows.Close()
+			return err
+		}
+		x.Kind, x.Severity = "weather", "medium"
+		if x.RainMM != nil && *x.RainMM >= heavyRainMM {
+			x.Reasons = append(x.Reasons, "heavy_rain")
+			x.Kind = "flood"
+			if *x.RainMM >= 204.5 { // IMD "extremely heavy"
+				x.Severity = "high"
+			}
+		}
+		if x.Wind != nil && *x.Wind >= galeMS {
+			x.Reasons = append(x.Reasons, "gale")
+		}
+		if x.TMax != nil && *x.TMax >= heatC {
+			x.Reasons = append(x.Reasons, "heat")
+		}
+		if x.TMin != nil && *x.TMin <= frostC {
+			x.Reasons = append(x.Reasons, "frost")
+		}
+		items = append(items, x)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return c.JSON(fiber.Map{"items": items})
 }

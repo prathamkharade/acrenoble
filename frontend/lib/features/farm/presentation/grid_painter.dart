@@ -9,7 +9,7 @@ import '../domain/plot_grid.dart';
 /// What the cell colour means. Each mode has a legend, and statuses are also
 /// drawn as shapes (cross = dead, dot = sick, ring = vacant, slash = blocked),
 /// so nothing relies on colour alone (RULES §7).
-enum ColourBy { status, health, variety, flag }
+enum ColourBy { status, health, variety, flag, yieldKg, lastActivity }
 
 /// Legend entry: colour + the shape drawn for it.
 typedef LegendItem = ({Color colour, String label, String mark});
@@ -49,6 +49,12 @@ class GridPalette {
         return v < 0 ? 2 : 3 + v % _varieties.length;
       case ColourBy.flag:
         return g.flagged.contains(i) ? 4 : 3;
+      case ColourBy.yieldKg:
+        final b = g.yieldBucket(i);
+        return b < 0 ? 2 : 3 + b;
+      case ColourBy.lastActivity:
+        final b = g.recentBucket(i);
+        return b < 0 ? 2 : 3 + b;
     }
   }
 
@@ -58,7 +64,7 @@ class GridPalette {
     unknown,
     ...switch (by) {
       ColourBy.status => [const Color(0xFF2E7D32), const Color(0xFFF9AB00), const Color(0xFFB3261E)],
-      ColourBy.health => _health,
+      ColourBy.health || ColourBy.yieldKg || ColourBy.lastActivity => _health,
       ColourBy.variety => _varieties,
       ColourBy.flag => [const Color(0xFF7CB342), const Color(0xFFE8710A)],
     },

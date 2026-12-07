@@ -236,6 +236,8 @@ func (m *Module) export(c fiber.Ctx) error {
 		"risks_owned": `SELECT r.description, r.mitigation, r.review_on, r.created_at FROM risks r WHERE r.owner_id=$1 AND r.deleted_at IS NULL`,
 		"incidents_reported": `SELECT i.date, i.kind, i.severity, i.description, i.actions, i.created_at FROM incidents i
 			WHERE i.created_by=$1 AND i.deleted_at IS NULL ORDER BY i.date`,
+		"inspection_findings_recorded": `SELECT f.clause, f.severity, f.description, f.due_date, f.closed, f.created_at FROM inspection_findings f
+			WHERE f.created_by=$1 AND f.deleted_at IS NULL ORDER BY f.created_at`,
 		"documents_filed": `SELECT d.title, d.notes, d.created_at FROM documents d WHERE d.created_by=$1 AND d.deleted_at IS NULL ORDER BY d.created_at`,
 		// Sales (M10c-B5): returns and complaints this member recorded (free text may name people).
 		"sale_returns_recorded": `SELECT r.date, r.qty, r.credit, r.restock, r.reason, r.created_at FROM sale_returns r WHERE r.created_by=$1 ORDER BY r.created_at`,

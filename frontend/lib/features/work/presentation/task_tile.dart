@@ -6,9 +6,10 @@ import 'work_labels.dart';
 
 /// One task row: title, due date, priority and status in words + icons (never colour alone).
 class TaskTile extends StatelessWidget {
-  const TaskTile({super.key, required this.row, this.onDone});
+  const TaskTile({super.key, required this.row, this.onDone, this.onTap, this.trailing});
   final WorkRow row;
-  final VoidCallback? onDone;
+  final VoidCallback? onDone, onTap;
+  final Widget? trailing; // replaces the done button (board: "Move to")
 
   @override
   Widget build(BuildContext context) {
@@ -33,14 +34,14 @@ class TaskTile extends StatelessWidget {
         ),
         title: Text(row.title.isEmpty ? '—' : row.title),
         subtitle: Text(parts.join(' · ')),
-        trailing: onDone == null || !row.isOpen || row.pending
+        trailing: trailing ?? (onDone == null || !row.isOpen || row.pending
             ? (row.pending ? const Icon(Icons.cloud_upload_outlined) : null)
             : IconButton(
                 key: Key('done-${row.id}'),
                 tooltip: l.markDone,
                 icon: const Icon(Icons.check_circle_outline),
                 onPressed: onDone,
-              ),
+              )),
       ),
     );
   }

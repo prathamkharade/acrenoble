@@ -157,10 +157,11 @@ expires/sent/acked/finished at; never deleted). `ingest_keys` + network, downlin
 | attachments | entity*, entity_id*, media_id* or document_id | any record can hold files/photos |
 | knowledge | kind*(sop/protocol/manual/training/lesson), title*, body (markdown), version, crops cat:[], activity_types lk:[], docs | q full text; offline read |
 | training_records | person_id*, knowledge_id*, date*, trainer | |
-| cover_plans / absences | user_id or role_id* (one live plan each) → backups[] ordered members, duties, handover notes / user_id*, from_date*, to_date*, reason lk:, cover_user_id, reassigned | absence moves the member's open tasks due inside it (org-local days) to the first free backup (own plan, then role plan); tasks keep `cover_absence_id` + `covered_user_id` and go back when the absence is changed or removed; absences T1 |
+| cover_plans / absences | user_id or role_id* (one live plan each) → backups[] ordered members, duties, handover notes / user_id*, from_date*, to_date*, reason lk:, cover_user_id, reassigned | absence moves the member's open tasks due inside it (org-local days) to the first free backup (own plan, then role plan); tasks keep `cover_absence_id` + `covered_user_id` and go back when the absence is changed or removed; tasks created or re-assigned/re-dated into an absence later (API, schedules, maintenance) go to its cover too (trigger `activities_cover`, migration 0022); absences T1 |
 | waste_records | stream lk:*, qty*, unit*, date*, method lk:* (compost/reuse/recycle/return/landfill/burn⚑), destination, source target | |
 | ecology_records | kind*(pollinator/beehive/beneficial/wildlife/tree_planting/habitat/conservation), target, count, date*, subject cat: | |
 | certifications / inspections | type lk:*, body, number, valid_from/to, scope / date*, authority, findings, non_compliances → activities (corrective), closed | expiry reminders |
+| inspection_findings | inspection_id*, clause, severity observation/minor/major/critical, description* (T1 free text), due_date, corrective_id → activities, closed | one row per non-compliance (M10c-B6) |
 | risks / incidents | description*, probability, impact, assets, mitigation, owner, review_on / date*, kind*(accident/theft/fire/flood/weather/spill/outbreak/power…), severity, description (no medical details), loss, actions | |
 
 ## Insights

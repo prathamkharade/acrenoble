@@ -142,6 +142,14 @@ class PlotGridController extends AsyncNotifier<GridState?> {
     await reload();
   }
 
+  /// Loads yield / last-activity per plant for the colour modes (online only; the grid keeps the last values).
+  Future<void> loadStats() async {
+    final s = state.value;
+    if (s == null) return;
+    s.grid.applyStats(await _repo.plantStats(plotId));
+    state = AsyncData(GridState(s.grid, selected: s.selected, queued: s.queued)..tick = s.tick + 1);
+  }
+
   void select(Iterable<int> idx, {bool add = true}) {
     final s = state.value;
     if (s == null) return;

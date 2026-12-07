@@ -46,6 +46,7 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 		if name == "plots" {
 			r.Post("/:id/grid", perm.Require("plants.create"), m.grid)
 			r.Get("/:id/plants", perm.Require("plants.view"), m.packed)
+			r.Get("/:id/plant-stats", perm.Require("plants.view"), m.plantStats)
 			r.Post("/:id/plants/bulk", perm.Require("plants.edit"), m.bulk)
 		}
 	}

@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_theme.dart';
@@ -62,12 +63,22 @@ class TodayPage extends ConsumerWidget {
                 if (d.overdue.isEmpty && d.dueToday.isEmpty) EmptyState(icon: Icons.wb_sunny_outlined, title: l.nothingDue, message: l.nothingDueBody),
                 if (d.overdue.isNotEmpty) ...[
                   Text('${l.overdue} (${d.overdue.length})', key: const Key('today-overdue'), style: t.titleMedium),
-                  for (final r in d.overdue) TaskTile(row: r, onDone: canDone ? () => _done(context, ctrl, r) : null),
+                  for (final r in d.overdue)
+                    TaskTile(
+                      row: r,
+                      onTap: r.pending ? null : () => context.push('/work/task/${r.id}'),
+                      onDone: canDone ? () => _done(context, ctrl, r) : null,
+                    ),
                   const SizedBox(height: Tokens.md),
                 ],
                 if (d.dueToday.isNotEmpty) ...[
                   Text('${l.dueToday} (${d.dueToday.length})', style: t.titleMedium),
-                  for (final r in d.dueToday) TaskTile(row: r, onDone: canDone ? () => _done(context, ctrl, r) : null),
+                  for (final r in d.dueToday)
+                    TaskTile(
+                      row: r,
+                      onTap: r.pending ? null : () => context.push('/work/task/${r.id}'),
+                      onDone: canDone ? () => _done(context, ctrl, r) : null,
+                    ),
                 ],
                 if (d.openObservations != null && d.openObservations! > 0) ...[
                   const SizedBox(height: Tokens.md),

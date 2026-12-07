@@ -8,10 +8,23 @@ import '../data/work_repository.dart';
 /// Today tab: overdue and due-today tasks for me and my team.
 class TodayController extends AsyncNotifier<TodayData> {
   @override
-  Future<TodayData> build() => ref.read(workRepositoryProvider).today();
+  Future<TodayData> build() => _load();
 
   Future<void> refresh() async {
-    state = await AsyncValue.guard(() => ref.read(workRepositoryProvider).today());
+    state = await AsyncValue.guard(_load);
+  }
+
+  /// Server Today + tasks made on this device and not yet synced (TODO 18), placed by their due date.
+  Future<TodayData> _load() async {
+    final repo = ref.read(workRepositoryProvider);
+    final today = await repo.today();
+    List<WorkRow> pending;
+    try {
+      pending = repo.localPending('activities');
+    } catch (_) {
+      pending = const []; // no local store (tests, storage unavailable)
+    }
+    return withPending(today, pending, DateTime.now());
   }
 
   /// Tick a task done. Optimistic: the row leaves the list at once; offline it is queued.
@@ -44,6 +57,30 @@ class TodayController extends AsyncNotifier<TodayData> {
   }
 }
 
+/// Adds offline-created open tasks to [d]: due before today -> overdue, due today (or no due date) -> due today.
+TodayData withPending(TodayData d, List<WorkRow> pending, DateTime now) {
+  final known = {for (final r in [...d.overdue, ...d.dueToday]) r.id};
+  final start = DateTime(now.year, now.month, now.day), end = start.add(const Duration(days: 1));
+  final over = <WorkRow>[], today = <WorkRow>[];
+  for (final r in pending) {
+    if (known.contains(r.id) || !r.isOpen) continue;
+    final due = r.dueAt;
+    if (due == null || (!due.isBefore(start) && due.isBefore(end))) {
+      today.add(r);
+    } else if (due.isBefore(start)) {
+      over.add(r);
+    }
+  }
+  if (over.isEmpty && today.isEmpty) return d;
+  return TodayData(
+    date: d.date,
+    overdue: [...over, ...d.overdue],
+    dueToday: [...today, ...d.dueToday],
+    openObservations: d.openObservations,
+    fromCache: d.fromCache,
+  );
+}
+
 final todayProvider = AsyncNotifierProvider<TodayController, TodayData>(TodayController.new);
 
 /// A list of one work table (activities, observations, crop_batches).
@@ -55,6 +92,7 @@ class WorkListController extends PagedNotifier<WorkRow> {
   ListQuery get initialQuery => switch (table) {
     'activities' => const ListQuery(sort: 'due_at', filters: {'status][in': 'todo,in_progress,blocked'}),
     'observations' => const ListQuery(sort: '-date'),
+    'schedules' => const ListQuery(sort: 'next_run'),
     _ => const ListQuery(sort: '-start_date'),
   };
 

@@ -123,6 +123,55 @@ class PackedGrid {
     }
   }
 
+  // Plant stats (GET /v1/plots/:id/plant-stats, M10c-B6): yield kg this year and days since the last done task.
+  // -1 = no value. Loaded on demand when the user colours by yield or last activity.
+  Float32List? yieldKg;
+  Int32List? daysSince;
+  List<double> _sortedYield = const []; // yields of the plants that have one, ascending
+
+  void applyStats(Map<String, dynamic> j) {
+    final y = Float32List(length)..fillRange(0, length, -1);
+    final d = Int32List(length)..fillRange(0, length, -1);
+    final at = {for (var i = 0; i < length; i++) ids[i]: i};
+    final sids = (j['ids'] as List? ?? const []).cast<String>();
+    final ys = j['yield_kg'] as List? ?? const [];
+    final ds = j['days_since_done'] as List? ?? const [];
+    for (var k = 0; k < sids.length; k++) {
+      final i = at[sids[k]];
+      if (i == null) continue;
+      if (k < ys.length && ys[k] != null) y[i] = (ys[k] as num).toDouble();
+      if (k < ds.length && ds[k] != null) d[i] = (ds[k] as num).toInt();
+    }
+    _sortedYield = [for (final v in y) if (v >= 0) v.toDouble()]..sort();
+    yieldKg = y;
+    daysSince = d;
+  }
+
+  /// Yield bucket 0 (lowest fifth) … 4 (highest) by rank among plants with a yield, -1 = none.
+  int yieldBucket(int i) {
+    final y = yieldKg;
+    if (y == null || y[i] < 0) return -1;
+    final v = y[i];
+    var lo = 0, hi = _sortedYield.length; // first index with value >= v = how many plants yield less
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (_sortedYield[mid] < v) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo * 5 ~/ _sortedYield.length;
+  }
+
+  /// Last-activity bucket: 4 = this week, 3 = this month, 2 = 3 months, 1 = 6 months, 0 = older; -1 = never.
+  int recentBucket(int i) {
+    final d = daysSince;
+    if (d == null || d[i] < 0) return -1;
+    final n = d[i];
+    return n <= 7 ? 4 : n <= 30 ? 3 : n <= 90 ? 2 : n <= 180 ? 1 : 0;
+  }
+
   /// Applies a bulk action locally (optimistic; the server answer replaces it on refresh).
   void apply(String action, Iterable<int> idx, {String? varietyId}) {
     var v = -1;

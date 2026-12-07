@@ -84,6 +84,8 @@ class _FarmMapPageState extends ConsumerState<FarmMapPage> {
   String? _selected; // node id being edited
   int? _vertex;
   Offset? _last;
+  _Tool _tool = _Tool.move;
+  List<Offset>? _stroke; // free drawing in progress (canvas units)
 
   FarmLayoutController get _ctl => ref.read(farmLayoutProvider(widget.farmId).notifier);
 
@@ -157,6 +159,17 @@ class _FarmMapPageState extends ConsumerState<FarmMapPage> {
 
   void _tap(List<Placed> shapes, Offset p, LayoutState s) {
     final hit = shapes.reversed.where((x) => polyContains(x.pts, p, radius: s.base.canvas.shortestSide * 0.02)).firstOrNull;
+    final sel = shapes.where((x) => x.node.id == _selected).firstOrNull;
+    if (_edit && sel != null && sel.kind != 'features' && (_tool == _Tool.addPoint || _tool == _Tool.removePoint)) {
+      final tol = s.base.canvas.shortestSide * 0.025;
+      final next = _tool == _Tool.addPoint ? insertVertex(sel.pts, snap(p, s.base.grid), tol) : removeVertex(sel.pts, p, tol);
+      if (next != null) {
+        _ctl.setShape(sel.node.id, next);
+      } else if (_tool == _Tool.removePoint && sel.pts.length <= 3) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).minThreePoints)));
+      }
+      return;
+    }
     if (_edit) {
       setState(() => _selected = hit?.node.id);
       return;
@@ -177,6 +190,11 @@ class _FarmMapPageState extends ConsumerState<FarmMapPage> {
   void _dragStart(List<Placed> shapes, Offset p, LayoutState s) {
     final sel = shapes.where((x) => x.node.id == _selected).firstOrNull;
     if (sel == null) return;
+    if (_tool == _Tool.draw) {
+      if (sel.kind != 'features') setState(() => _stroke = [p]);
+      return;
+    }
+    if (_tool != _Tool.move) return;
     final tol = s.base.canvas.shortestSide * 0.025;
     _vertex = null;
     for (var i = 0; i < sel.pts.length; i++) {
@@ -186,7 +204,22 @@ class _FarmMapPageState extends ConsumerState<FarmMapPage> {
     _ctl.setShape(sel.node.id, sel.pts); // materialise auto shapes + one undo step
   }
 
+  void _dragEnd(LayoutState s) {
+    final stroke = _stroke;
+    if (stroke == null) return;
+    setState(() => _stroke = null);
+    final unit = s.base.canvas.shortestSide;
+    final pts = strokeToPolygon(stroke, unit * 0.01, unit * 0.005);
+    if (pts == null || _selected == null) return;
+    _ctl.setShape(_selected!, [for (final x in pts) snap(x, s.base.grid)]);
+  }
+
   void _dragUpdate(Offset p, LayoutState s) {
+    if (_stroke != null) {
+      setState(() => _stroke = [..._stroke!, p]);
+      return;
+    }
+    if (_tool != _Tool.move) return;
     final id = _selected;
     if (id == null || _last == null) return;
     final cur = s.edits[id];
@@ -242,7 +275,28 @@ class _FarmMapPageState extends ConsumerState<FarmMapPage> {
                   children: [
                     IconButton(tooltip: l.undo, onPressed: s?.undo.isNotEmpty == true ? _ctl.undo : null, icon: const Icon(Icons.undo)),
                     IconButton(tooltip: l.redo, onPressed: s?.redo.isNotEmpty == true ? _ctl.redo : null, icon: const Icon(Icons.redo)),
-                    const Spacer(),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final (t, icon, tip) in [
+                              (_Tool.move, Icons.open_with, l.toolMove),
+                              (_Tool.addPoint, Icons.add_circle_outline, l.toolAddPoint),
+                              (_Tool.removePoint, Icons.remove_circle_outline, l.toolRemovePoint),
+                              (_Tool.draw, Icons.gesture, l.toolDraw),
+                            ])
+                              IconButton(
+                                key: Key('map-tool-${t.name}'),
+                                tooltip: tip,
+                                isSelected: _tool == t,
+                                onPressed: () => setState(() => _tool = t),
+                                icon: Icon(icon),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
                     Padding(
                       padding: const EdgeInsets.only(right: Tokens.sm),
                       child: FilledButton(key: const Key('layout-save'), onPressed: _save, child: Text(l.save)),
@@ -317,6 +371,7 @@ class _FarmMapPageState extends ConsumerState<FarmMapPage> {
                   onPanUpdate: _edit
                       ? (d) => _dragUpdate(toCanvas(d.localPosition), ref.read(farmLayoutProvider(widget.farmId)).value!)
                       : null,
+                  onPanEnd: _edit ? (_) => _dragEnd(ref.read(farmLayoutProvider(widget.farmId)).value!) : null,
                   child: CustomPaint(
                     key: const Key('farm-map'),
                     size: view,
@@ -327,12 +382,26 @@ class _FarmMapPageState extends ConsumerState<FarmMapPage> {
                       scheme: scheme,
                       selected: _selected,
                       edit: _edit,
+                      stroke: _stroke,
                       text: Theme.of(context).textTheme.bodyMedium!,
                       areaLabel: (m2) => _areaText(ref, context, m2),
                     ),
                   ),
                 );
               },
+            ),
+          ),
+        if (_edit)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Tokens.sm),
+            child: Text(
+              _selected == null ? l.mapPickShape : switch (_tool) {
+                _Tool.move => l.toolMoveHint,
+                _Tool.addPoint => l.toolAddPointHint,
+                _Tool.removePoint => l.toolRemovePointHint,
+                _Tool.draw => l.toolDrawHint,
+              },
+              style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
         if (shapes.any((x) => x.auto))
@@ -345,6 +414,8 @@ class _FarmMapPageState extends ConsumerState<FarmMapPage> {
   }
 }
 
+enum _Tool { move, addPoint, removePoint, draw }
+
 class MapPainter extends CustomPainter {
   MapPainter({
     required this.shapes,
@@ -354,6 +425,7 @@ class MapPainter extends CustomPainter {
     required this.text,
     this.selected,
     this.edit = false,
+    this.stroke,
     this.areaLabel,
   });
   final List<Placed> shapes;
@@ -363,6 +435,9 @@ class MapPainter extends CustomPainter {
   final TextStyle text;
   final String? selected;
   final bool edit;
+
+  /// Free-hand outline being drawn (canvas units).
+  final List<Offset>? stroke;
 
   /// m² → text in the org's unit (default: acres).
   final String Function(num m2)? areaLabel;
@@ -419,6 +494,16 @@ class MapPainter extends CustomPainter {
           canvas.drawCircle(p, 8, Paint()..color = scheme.primary);
         }
       }
+    }
+    final st = stroke;
+    if (st != null && st.length > 1) {
+      canvas.drawPath(
+        Path()..addPolygon([for (final p in st) t(p)], false),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3
+          ..color = scheme.primary,
+      );
     }
   }
 

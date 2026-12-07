@@ -589,3 +589,47 @@ func diffOf(v any) map[string]any {
 	}
 	return m
 }
+
+// plantStats: GET /v1/plots/:id/plant-stats — what the grid colours by (M10c-B6, TODO 15): harvest kg this
+// calendar year per plant (needs harvest.view) and days since the last done task on the plant (needs
+// activities.view; tasks via activity_places). Parallel arrays; plants without a value are left out.
+func (m *Module) plantStats(c fiber.Ctx) error {
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	if _, err := m.loadPlot(c, m.d.DB, id, true, false); err != nil {
+		return err
+	}
+	org, a := httpx.OrgID(c), perm.FromCtx(c)
+	type stat struct {
+		ID   uuid.UUID `json:"-"`
+		Kg   *float64  `json:"-"`
+		Days *int      `json:"-"`
+	}
+	rows, err := m.d.DB.Query(c, `SELECT pl.id,
+		CASE WHEN $3 THEN (SELECT sum(coalesce(ls.qty, l.qty)*u.to_base) FROM lot_sources ls JOIN lots l ON l.id=ls.lot_id
+			JOIN units u ON u.code=l.unit WHERE ls.plant_id=pl.id AND ls.org_id=$2 AND l.deleted_at IS NULL
+			AND cardinality(l.parent_ids)=0 AND u.kind='weight' AND extract(year FROM l.date)=extract(year FROM org_today($2))) END,
+		CASE WHEN $4 THEN (SELECT org_today($2) - max((t.done_at AT TIME ZONE org_tz($2))::date) FROM activity_places ap
+			JOIN activities t ON t.id=ap.activity_id WHERE ap.plant_id=pl.id AND ap.org_id=$2 AND t.status='done' AND t.deleted_at IS NULL) END
+		FROM plants pl WHERE pl.plot_id=$1 AND pl.org_id=$2 AND pl.status<>'removed' AND pl.deleted_at IS NULL`,
+		id, org, a.Can("harvest.view"), a.Can("activities.view"))
+	if err != nil {
+		return err
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[stat])
+	if err != nil {
+		return err
+	}
+	out := fiber.Map{}
+	ids, kg, days := []uuid.UUID{}, []*float64{}, []*int{}
+	for _, s := range list {
+		if s.Kg == nil && s.Days == nil {
+			continue
+		}
+		ids, kg, days = append(ids, s.ID), append(kg, s.Kg), append(days, s.Days)
+	}
+	out["ids"], out["yield_kg"], out["days_since_done"] = ids, kg, days
+	return c.JSON(out)
+}

@@ -132,6 +132,20 @@ var entities = []*entity{
 		extra: `jsonb_build_object('corrective_open', (SELECT count(*) FROM activities a WHERE a.id = ANY(t.corrective_ids)
 			AND a.deleted_at IS NULL AND a.status IN ('todo','in_progress','blocked')))`,
 	},
+	{ // structured inspection findings (TODO 29): one non-compliance each, with its own corrective task
+		path: "inspection-findings", table: "inspection_findings", module: "compliance",
+		fields: []field{{name: "inspection_id", k: kRef, table: "inspections"}, {name: "clause", k: kText, max: 120},
+			{name: "severity", k: kEnum, opts: []string{"observation", "minor", "major", "critical"}},
+			{name: "description", k: kText, max: 2000}, {name: "due_date", k: kDate},
+			{name: "corrective_id", k: kRef, table: "activities"}, {name: "closed", k: kBool}},
+		required:   []string{"inspection_id", "description"},
+		createOnly: []string{"inspection_id"},
+		sorts:      map[string]listquery.Field{"created_at": f("t.created_at", tTime), "updated_at": updated},
+		defSort:    "created_at",
+		filters: map[string]listquery.Field{"inspection_id": f("t.inspection_id", tUUID), "closed": f("t.closed", tBool),
+			"severity": f("t.severity", tText)},
+		extra: `jsonb_build_object('corrective_status', (SELECT a.status FROM activities a WHERE a.id = t.corrective_id AND a.deleted_at IS NULL))`,
+	},
 	{
 		path: "risks", table: "risks", module: "risks",
 		fields: []field{{name: "description", k: kText, max: 2000}, {name: "probability", k: kInt, min: 1, max: 5},
