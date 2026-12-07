@@ -59,6 +59,8 @@ class SettingsPage extends ConsumerWidget {
           if (user != null && !user.isPlatformAdmin && ['cover', 'knowledge', 'documents', 'risks', 'waste'].any((m) => ref.watch(canProvider('$m.view'))))
             ListTile(key: const Key('more-records'), leading: const Icon(Icons.folder_shared_outlined), title: Text(l.records), onTap: () => context.go('/settings/records')),
           if (user != null && !user.isPlatformAdmin)
+            ListTile(key: const Key('more-notifications'), leading: const Icon(Icons.notifications_outlined), title: const Text('Notifications'), onTap: () => context.go('/settings/notifications')),
+          if (user != null && !user.isPlatformAdmin)
             ListTile(key: const Key('more-files'), leading: const Icon(Icons.perm_media_outlined), title: const Text('Files'), onTap: () => context.go('/settings/files')),
           if (user != null && !user.isPlatformAdmin && (ref.watch(canProvider('members.view')) || ref.watch(canProvider('roles.view'))))
             ListTile(key: const Key('more-team'), leading: const Icon(Icons.manage_accounts_outlined), title: Text(l.team), onTap: () => context.go('/settings/team')),

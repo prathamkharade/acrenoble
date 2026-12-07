@@ -29,6 +29,7 @@ import (
 	"app/internal/platform/notify"
 	"app/internal/platform/partition"
 	"app/internal/platform/perm"
+	"app/internal/platform/push"
 	"app/internal/platform/refs"
 	"app/internal/records"
 	"app/internal/refdata"
@@ -106,6 +107,7 @@ func New(d *kit.Deps) *fiber.App {
 			"maintenance": cfg.Maintenance, "sms_login": cfg.SMSProvider != "none",
 			"terms_version": cfg.TermsVersion, "privacy_version": cfg.PrivacyVersion,
 			"features": fiber.Map{}, // add flags here
+			"push":     cfg.FCMServiceAccount != "",
 		})
 	})
 
@@ -193,6 +195,16 @@ func NewWorker(d *kit.Deps, email notify.EmailSender, sms notify.SMSSender) *job
 	w.Handle(sensors.JobDownlink, sensors.DownlinkJob(d))
 	w.Every(time.Hour, "sensors.rollup", sensors.Job(d.DB))
 	w.Every(time.Minute, "sensors.commands", sensors.Sweep(d.DB))
+	fcm, err := push.NewFCM(d.Cfg.FCMServiceAccount, d.Cfg.FCMEndpoint)
+	if err != nil { // config.validate already checked the key; a PEM that does not parse lands here
+		d.Log.Error("push disabled", "err", err)
+	}
+	var sender push.Sender
+	if fcm != nil {
+		sender = fcm
+	}
+	w.Handle(push.JobSend, push.Job(d.DB, sender, d.Log))
+	w.Every(15*time.Minute, "push.digest", push.Digest(d.DB, sender != nil))
 	w.Every(10*time.Minute, "jobs.maintenance", jobs.Maintenance(d.DB))
 	w.Every(time.Hour, "history.partitions", func(ctx context.Context) error {
 		return partition.Ensure(ctx, d.DB, partition.History, time.Now())

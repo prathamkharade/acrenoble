@@ -43,6 +43,7 @@ import (
 	"app/internal/platform/kit"
 	"app/internal/platform/listquery"
 	"app/internal/platform/perm"
+	"app/internal/platform/push"
 	"app/internal/sensors/decode"
 )
 
@@ -655,6 +656,18 @@ func afterIngest(ctx context.Context, tx pgx.Tx, org, device uuid.UUID, latest m
 			return err
 		}
 		if err := dispatch(ctx, tx, org, h.device, id); err != nil {
+			return err
+		}
+		// TODO 31: a stop is something a person must hear about now: open an alert (pushed to phones).
+		var devName string
+		if err := tx.QueryRow(ctx, `SELECT name FROM devices WHERE id=$1`, h.device).Scan(&devName); err != nil {
+			return err
+		}
+		dev := h.device
+		if err := push.EventAlert(ctx, tx, org, push.Event{Rule: "interlock_stop", Key: id.String(), Severity: "high",
+			Entity: "devices", EntityID: &dev, Module: "automation",
+			Title:  fmt.Sprintf("%s stopped: %s (reading %g)", devName, h.name, h.value),
+			Params: map[string]any{"command_id": id, "command": safe.Key, "interlock_id": h.id, "interlock": h.name, "value": h.value}}); err != nil {
 			return err
 		}
 	}

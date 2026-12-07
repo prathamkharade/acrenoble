@@ -32,6 +32,8 @@ Mobile clients send `X-Client: mobile` to receive `refresh_token` in bodies; web
 | GET | /v1/me/export | ✓ | JSON download of all personal data (GDPR Art. 15/20) |
 | DELETE | /v1/me | ✓ | {confirm:"DELETE"} → 202 {purge_at}; sign-in during grace cancels |
 | GET/DELETE | /v1/me/sessions[/:id] | ✓ | list / revoke all / revoke one |
+| POST/DELETE | /v1/me/push-devices | ✓ | {token (20–4096), platform android/ios/web} → 204 (a token moves to the caller) / {token} → 204 (only the caller's; token never in the URL) |
+| GET/PUT | /v1/me/notifications | ✓ | {alerts, digest, tasks, push_enabled} / any of {alerts, digest, tasks} booleans (else 422 `validation_failed`, fields per key) |
 | GET | /v1/ref/countries · /regions?country=&level=&parent= · /units?country= · /lookups · /lookups/:key | ✓ | reference data with ETag (304 on If-None-Match); `Cache-Control: private, no-cache` so clients revalidate every time and admin edits show at once |
 | GET/POST | /v1/admin/orgs | super_admin, support | list (q, filters: status, country_code, plan_id, plan_expires_at · sorts: created_at, name) / enrol {code,name,country_code,region_id,district_id?,language?,plan_id? (default free),owner:{name,login},age_confirmed:true} → 201 {org, owner:{id,username,temporary_password}} · 409 org_code_taken |
 | GET/PATCH | /v1/admin/orgs/:id | super_admin, support | metadata / {name?,approval_enabled?,version}; plan_id?, plan_expires_at?, clear_plan_expiry?, status? are super_admin only (403) |

@@ -19,6 +19,7 @@ import '../features/media/media_page.dart' deferred as media;
 import '../features/money/presentation/money_page.dart' deferred as money;
 import '../features/money/presentation/worker_page.dart' deferred as worker;
 import '../features/records/presentation/records_page.dart' deferred as records;
+import '../features/settings/notifications_page.dart' deferred as notifications;
 import '../features/settings/settings_page.dart' deferred as settings;
 import '../features/stock/presentation/approvals_page.dart' deferred as approvals;
 import '../features/stock/presentation/stock_page.dart' deferred as stock;
@@ -140,6 +141,10 @@ final routerProvider = Provider<GoRouter>((ref) {
                 builder: (_, _) => DeferredPage(settings.loadLibrary, () => settings.SettingsPage()),
                 routes: [
                   GoRoute(path: 'files', builder: (_, _) => DeferredPage(media.loadLibrary, () => media.MediaPage())),
+                  GoRoute(
+                    path: 'notifications',
+                    builder: (_, _) => DeferredPage(notifications.loadLibrary, () => notifications.NotificationsPage()),
+                  ),
                   GoRoute(path: 'stock', builder: (_, _) => DeferredPage(stock.loadLibrary, () => stock.StockPage())),
                   GoRoute(path: 'assets', builder: (_, _) => DeferredPage(assets.loadLibrary, () => assets.AssetsPage())),
                   GoRoute(

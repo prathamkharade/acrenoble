@@ -5,6 +5,7 @@ package config
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -51,6 +52,8 @@ type Config struct {
 	TwilioToken         string
 	TwilioFrom          string
 	OpenWeatherKey      string // empty = API weather off (manual + district points still work)
+	FCMServiceAccount   string // Google service-account JSON (or base64 of it); empty = push off
+	FCMEndpoint         string // FCM API origin (tests use a fake server)
 	SMSHTTPURL          string
 	SMSHTTPAuthHeader   string
 	SMSHTTPBodyTemplate string
@@ -118,6 +121,8 @@ func Load() (*Config, error) {
 
 		SMSProvider:         str("SMS_PROVIDER", "console"),
 		OpenWeatherKey:      str("OPENWEATHER_API_KEY", ""),
+		FCMServiceAccount:   str("FCM_SERVICE_ACCOUNT", ""),
+		FCMEndpoint:         str("FCM_ENDPOINT", "https://fcm.googleapis.com"),
 		TwilioSID:           str("TWILIO_ACCOUNT_SID", ""),
 		TwilioToken:         str("TWILIO_AUTH_TOKEN", ""),
 		TwilioFrom:          str("TWILIO_FROM", ""),
@@ -174,7 +179,15 @@ func (c *Config) validate() error {
 	if len(c.DataEncKey) != 32 || len(c.DataIndexKey) != 32 {
 		errs = append(errs, errors.New("DATA_ENC_KEY and DATA_INDEX_KEY must be base64 of 32 bytes (run: task secrets)"))
 	}
+	if c.FCMServiceAccount != "" {
+		if err := checkServiceAccount(c.FCMServiceAccount); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	if c.IsProd() {
+		if strings.Contains(c.FCMServiceAccount, devMarker) || (c.FCMServiceAccount != "" && c.FCMEndpoint != "https://fcm.googleapis.com") {
+			errs = append(errs, errors.New("FCM_SERVICE_ACCOUNT must be a real key and FCM_ENDPOINT the Google API in production"))
+		}
 		// The repository is public: every sample value in .env.example is known to everyone.
 		if strings.Contains(string(c.JWTSecret), devMarker) ||
 			strings.Contains(os.Getenv("DATA_ENC_KEY"), "REVWLU9OTFk") ||
@@ -194,6 +207,28 @@ func (c *Config) validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// checkServiceAccount: JSON (or base64 JSON) with project_id, client_email and a PEM private_key.
+func checkServiceAccount(s string) error {
+	s = strings.TrimSpace(s)
+	if !strings.HasPrefix(s, "{") {
+		b, err := base64.StdEncoding.DecodeString(s)
+		if err != nil {
+			return errors.New("FCM_SERVICE_ACCOUNT is neither JSON nor base64 JSON")
+		}
+		s = string(b)
+	}
+	var sa struct {
+		ProjectID   string `json:"project_id"`
+		ClientEmail string `json:"client_email"`
+		PrivateKey  string `json:"private_key"`
+	}
+	if err := json.Unmarshal([]byte(s), &sa); err != nil || sa.ProjectID == "" || sa.ClientEmail == "" ||
+		!strings.Contains(sa.PrivateKey, "PRIVATE KEY") {
+		return errors.New("FCM_SERVICE_ACCOUNT needs project_id, client_email and a PEM private_key")
+	}
+	return nil
 }
 
 // ---- helpers ---------------------------------------------------------------

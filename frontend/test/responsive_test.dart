@@ -8,6 +8,7 @@ import 'package:app/core/format/area_units.dart';
 import 'package:app/core/format/org_format.dart';
 import 'package:app/core/offline/outbox.dart';
 import 'package:app/core/pagination/paged.dart';
+import 'package:app/core/push/push.dart';
 import 'package:app/core/storage/local_cache.dart';
 import 'package:app/features/assets/data/assets_repository.dart';
 import 'package:app/features/assets/presentation/assets_page.dart';
@@ -28,6 +29,7 @@ import 'package:app/features/money/presentation/money_page.dart';
 import 'package:app/features/money/presentation/worker_page.dart';
 import 'package:app/features/records/data/records_repository.dart';
 import 'package:app/features/records/presentation/records_page.dart';
+import 'package:app/features/settings/notifications_page.dart';
 import 'package:app/features/stock/data/stock_repository.dart';
 import 'package:app/features/stock/presentation/approvals_page.dart';
 import 'package:app/features/stock/presentation/stock_page.dart';
@@ -339,6 +341,16 @@ class _Format extends OrgFormatController {
   Future<OrgFormat> build() async => const OrgFormat();
 }
 
+class _Prefs extends NotifyPrefsNotifier {
+  @override
+  Future<NotifyPrefs> build() async => const NotifyPrefs(alerts: true, digest: false, tasks: true, serverOn: false);
+}
+
+class _NoPush extends PushController {
+  @override
+  String? build() => null;
+}
+
 class _Owner extends OrgAccessController {
   @override
   Future<OrgAccess> build() async => const OrgAccess(isOwner: true);
@@ -374,6 +386,8 @@ Future<void> _pump(WidgetTester t, Size size, Widget page, {double scale = 1, St
         orgFormatProvider.overrideWith(_Format.new),
         orgAccessProvider.overrideWith(_Owner.new),
         teamRepositoryProvider.overrideWithValue(_Team()),
+        notifyPrefsProvider.overrideWith(_Prefs.new),
+        pushControllerProvider.overrideWith(_NoPush.new),
         areaUnitsProvider.overrideWith((_) async => const [
           AreaUnit.acre,
           AreaUnit('guntha', {'en': 'Guntha', 'hi': 'गुंठा'}, 101.17141056),
@@ -456,6 +470,7 @@ void main() {
     'Worker edit dialog': () => const WorkerPage(personId: 'w1'),
     'Pay wages dialogs': () => const WorkerPage(personId: 'w1'),
     'Farm settings dialog': () => const _SettingsHost(),
+    'Notifications': () => const NotificationsPage(),
   };
   for (final s in _sizes.entries) {
     for (final p in pages.entries) {
@@ -482,6 +497,19 @@ void main() {
               scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first,
             );
             expect(find.byKey(const Key('record-save')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Notifications') {
+            expect(find.byKey(const Key('push-status')), findsOneWidget);
+            for (final k in ['notify-alerts', 'notify-digest', 'notify-tasks']) {
+              await t.scrollUntilVisible(
+                find.byKey(Key(k)),
+                100,
+                scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first,
+              );
+              await t.ensureVisible(find.byKey(Key(k)));
+              await t.pumpAndSettle();
+              expect(find.byKey(Key(k)).hitTestable(), findsOneWidget, reason: k);
+            }
           }
           if (p.key == 'Team: roles') {
             await t.tap(find.byType(Tab).at(1));

@@ -41,6 +41,10 @@ func Register(r fiber.Router, d *kit.Deps) {
 	g.Get("/sessions", m.sessions)
 	g.Delete("/sessions", m.logoutAll)
 	g.Delete("/sessions/:id", m.revokeSession)
+	g.Post("/push-devices", m.addPushDevice)
+	g.Delete("/push-devices", m.removePushDevice)
+	g.Get("/notifications", m.notifications)
+	g.Put("/notifications", m.setNotifications)
 }
 
 type profile struct {
@@ -229,6 +233,8 @@ func (m *Module) export(c fiber.Ctx) error {
 		"incidents_reported": `SELECT i.date, i.kind, i.severity, i.description, i.actions, i.created_at FROM incidents i
 			WHERE i.created_by=$1 AND i.deleted_at IS NULL ORDER BY i.date`,
 		"documents_filed": `SELECT d.title, d.notes, d.created_at FROM documents d WHERE d.created_by=$1 AND d.deleted_at IS NULL ORDER BY d.created_at`,
+		"push_devices":    `SELECT platform, created_at, last_seen_at FROM push_devices WHERE user_id=$1 ORDER BY created_at`,
+		"notify_prefs":    `SELECT notify_prefs FROM users WHERE id=$1`,
 		"alerts_assigned": `SELECT al.rule, al.title, al.status, al.opened_at, al.resolved_at FROM alerts al WHERE al.assignee_id=$1 ORDER BY al.opened_at`,
 	}
 	for key, q := range sections {

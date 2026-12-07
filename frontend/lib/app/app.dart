@@ -5,6 +5,7 @@ import 'package:form_builder_validators/form_builder_validators.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/config/env.dart';
+import '../core/push/push.dart';
 import '../l10n/gen/app_localizations.dart';
 import 'preferences.dart';
 import 'router.dart';
@@ -16,6 +17,11 @@ class App extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final prefs = ref.watch(preferencesProvider);
+    ref.watch(pushControllerProvider); // registers this phone for notifications after sign-in
+    ref.listen(pushOpenedProvider, (_, next) {
+      final to = routeForPush(next.value ?? const {});
+      if (to != null) ref.read(routerProvider).go(to);
+    });
     return MaterialApp.router(
       title: Env.appName,
       debugShowCheckedModeBanner: false,

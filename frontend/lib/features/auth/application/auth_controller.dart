@@ -131,7 +131,17 @@ class AuthController extends Notifier<AuthState> {
         }
       });
 
+  /// Work that needs the session one last time (e.g. forgetting this phone's push token). Registered by
+  /// providers that depend on auth, so auth does not depend on them (no circular dependency).
+  final _beforeSignOut = <Future<void> Function()>[];
+  void onBeforeSignOut(Future<void> Function() f) => _beforeSignOut.add(f);
+
   Future<void> signOut({bool everywhere = false}) async {
+    for (final f in _beforeSignOut) {
+      try {
+        await f();
+      } catch (_) {/* never block sign-out */}
+    }
     try {
       await _dio.request<void>(everywhere ? '/v1/me/sessions' : '/v1/auth/logout',
           options: Options(method: everywhere ? 'DELETE' : 'POST'));

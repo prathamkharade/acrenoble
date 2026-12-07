@@ -57,9 +57,25 @@ Only fill env vars — no code changes:
 |---|---|---|
 | Email OTP / transactional | Amazon SES (high volume), Brevo or Resend free tiers (low volume) | `EMAIL_PROVIDER=smtp`, `SMTP_*` |
 | SMS OTP | Use sparingly (expensive + fraud target). Twilio, or any HTTP gateway (MSG91, Vonage, Infobip, WhatsApp BSP) | `SMS_PROVIDER=twilio\|http` |
-| Push | Firebase Cloud Messaging is free — add `firebase_messaging` + a `push.send` job when needed | – |
+| Push | Firebase Cloud Messaging (free), HTTP v1 API — see **Push** below | `FCM_SERVICE_ACCOUNT` |
 OTP abuse protection built in: hashed codes, 10-min TTL, 5 attempts, ≤5 sends/hour/destination, 30s cooldown,
 per-IP limits. For SMS also restrict destination countries in your provider console (SMS pumping fraud).
+
+## Push (M10c-B3, `internal/platform/push`)
+- Off until `FCM_SERVICE_ACCOUNT` holds a service-account key (JSON or base64 JSON; `config.validate` checks it, prod
+  refuses `DEV-ONLY` and a non-Google `FCM_ENDPOINT`). Off = devices still register, `push.send` jobs no-op, no digest.
+- Writers never call FCM: `push.Notify` (enqueue a `push.send` job for some users, only if one has a device),
+  `push.Alert` (a just-opened **medium/high** alert, once — `alerts.pushed_at` — to members with `alerts.view` and the
+  alert's `<module>.view`, owners always), `push.EventAlert` (opens an event alert, e.g. `interlock_stop`, then
+  pushes; event rules in `push.EventRules` are never auto-resolved by the rules run — people resolve them).
+- Senders today: alert rules (`insights.run`), interlock stops (`sensors.afterIngest`), absence cover
+  (`records.absenceAfter`: "N tasks while a teammate is away", no names). Morning digest: `push.digest` every 15 min,
+  from 07:00 org time, once per member per org day (`memberships.digest_sent_on`); nothing to say = nothing sent.
+- Per-person switches `users.notify_prefs` {alerts, digest, tasks} (absent = on). Dead tokens (404/UNREGISTERED) are
+  deleted; other failures retry that device twice, a minute apart. Devices unused 270 days are deleted.
+- Payloads carry titles + ids only (no phone/email); alert titles may name a party or task (see COMPLIANCE.md).
+- Flutter: `lib/core/push/push.dart` registers after sign-in (not platform admins / before the forced password
+  change), deletes on sign-out; needs `FIREBASE_*` in `env/*.env` (public client values) — Android/iOS only.
 
 ## Commands
 `go run ./cmd/app secrets` (fresh keys) · `migrate` · `worker` · `purge-user <uuid>` (immediate erasure for support).

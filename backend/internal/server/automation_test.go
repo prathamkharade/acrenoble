@@ -138,6 +138,12 @@ func TestAutomationFlow(t *testing.T) {
 	require.Contains(t, stop["reason"], "reading 25")
 	run(tankTok, sim.Options{N: 1, Set: map[string]float64{"level": 24}, Now: func() time.Time { return time.Now().Add(4 * time.Second) }})
 	require.Len(t, req(a, "GET", "/v1/commands?filter[device_id]="+pumpID+"&filter[source]=interlock", nil, 200)["items"], 1, "one stop while it is open")
+	// TODO 31: the stop opened a high alert on the pump (pushed to phones when FCM is on), once
+	stopAlerts := req(a, "GET", "/v1/alerts?rule=interlock_stop", nil, 200)["items"].([]any)
+	require.Len(t, stopAlerts, 1)
+	require.Equal(t, "high", stopAlerts[0].(map[string]any)["severity"])
+	require.Equal(t, pumpID, stopAlerts[0].(map[string]any)["entity_id"])
+	require.Contains(t, stopAlerts[0].(map[string]any)["title"], "Borewell pump stopped: Tank empty")
 	r = run(pumpTok, sim.Options{N: 1, Act: true, Set: map[string]float64{"power": 0}, Now: func() time.Time { return time.Now().Add(5 * time.Second) }})
 	require.Equal(t, []string{"stop"}, r.Commands)
 	require.Equal(t, "acked", req(a, "GET", "/v1/commands/"+stop["id"].(string), nil, 200)["status"])

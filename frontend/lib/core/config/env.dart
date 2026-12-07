@@ -35,4 +35,10 @@ class Env {
   static String get privacyUrl => _get('PRIVACY_URL', '');
   static String get termsUrl => _get('TERMS_URL', '');
   static String get supportEmail => _get('SUPPORT_EMAIL', '');
+
+  /// Firebase client config for phone notifications (public by design; empty = push off in the app).
+  static String get firebaseApiKey => _get('FIREBASE_API_KEY', '');
+  static String get firebaseAppId => _get('FIREBASE_APP_ID', '');
+  static String get firebaseSenderId => _get('FIREBASE_SENDER_ID', '');
+  static String get firebaseProjectId => _get('FIREBASE_PROJECT_ID', '');
 }

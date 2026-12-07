@@ -418,25 +418,40 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   tests (directory: Supervisor allowed, Field worker 404, other org's members absent), vet clean; Flutter 1494/1494
   (team_test 12 cases; screen matrix +216 cases for members, roles, add-member + password, member sheet, role editor,
   worker edit, Pay wages, Farm settings), analyze clean; Android e2e (M0–M10b) passed.
-- Next: **M10c-B3** (notifications).
-- Open TODOs: (31) M10b scope cuts: no alert/push when an interlock stops a pump (only the audit row); no interlock
+- **M10c-B3 done (2026-12-07)**: push notifications. `internal/platform/push`: FCM HTTP v1 client (service-account
+  JWT grant, cached access token, dead tokens deleted, other failures retried per device), `push.send` job, off until
+  `FCM_SERVICE_ACCOUNT` (prod guard + test). Migration 0019: `push_devices`, `users.notify_prefs`,
+  `memberships.digest_sent_on`, `alerts.pushed_at`. A newly opened medium/high alert is pushed once to members who see
+  it in the inbox (sensor out-of-range/silent now reach phones); an interlock stop opens a high `interlock_stop` alert
+  (event alert: never auto-resolved) and pushes it; an absence pushes "N tasks moved to you" to the cover person (no
+  names); morning digest from 07:00 org time, once a day (tasks due/overdue, open alerts). `/v1/me/push-devices`,
+  `/v1/me/notifications` (alerts / digest / tasks switches), `push` flag in `/v1/app/config`, export + DATA_CATALOG +
+  COMPLIANCE (FCM as processor). Flutter: `firebase_messaging` (BSD-3) behind `FIREBASE_*` env (empty = off, Android/
+  iOS only), registers after sign-in / forced password change, deletes on sign-out, taps route (alert → Insights,
+  cover/digest → Today); More → Notifications page. Closed TODO 28's push + digest, 29's cover notice, 31's alert/push.
+  Checks: Go all tests (new TestPushFlow vs a fake FCM; automation e2e asserts the stop alert), vet clean; Flutter
+  1526/1526 incl. push_test (5) and screen matrix (Notifications ×27), analyze clean; Android e2e (M0–M10b) passed
+  (it caught a Riverpod circular dependency: sign-out now runs hooks registered by dependants, `onBeforeSignOut`).
+- Next: **M10c-B4** (activity lines, costs & rules).
+- Push not verified live: needs the user's Firebase project (service-account key for the server, client values in
+  `env/*.env`); web push not built (needs a service worker + VAPID key).
+- Open TODOs: (31) M10b scope cuts: no interlock
   editor or command-history screen in Flutter (API only; sheet shows last 5); downlink
   uses the newest ingest key with downlink settings (no per-device key); vendor-cloud pump starters still cannot be
   commanded (no poller/API adapter); stop interlocks fire only on ingest (not on a timer); real hardware payloads
   must be checked against the seeded generic command spec before field use.
   (30) M10 scope cuts: no vendor-cloud pollers (solar inverter, pump starter models exist with the `json`
   decoder; data must be pushed to `/v1/ingest` for now); solar < 70 % of the 7-day median rule not built; readings and
-  reading_daily not yet in `/v1/export` (Data Act CSV/JSON export); no FCM push for sensor alerts (TODO 28); no sensor
+  reading_daily not yet in `/v1/export` (Data Act CSV/JSON export); no sensor
   charts in Flutter (latest values only), no device edit/rotate/disable/delete or ingest-key screens (API only), no
   meter alert-bound editor in Flutter; manual readings added for days older than 89 days after that day was rolled up are
   not in reading_daily (rollups prefer the frozen row); Android UI
   e2e not extended to sensors.
   (29) M9 scope cuts: no document upload, certification, inspection, risk, ecology, training or cover-plan
   screens in Flutter (API only; upload = kit media flow then POST /v1/documents); tasks created *after* an absence starts (schedules, maintenance
-  job, new assignments) are not redirected to the cover; no push/notice to the cover person; media DELETE 409 not covered by an API test (media routes need object storage); weather events → incidents still manual; inspection
+  job, new assignments) are not redirected to the cover; media DELETE 409 not covered by an API test (media routes need object storage); weather events → incidents still manual; inspection
   non-compliances are linked tasks only (no structured findings list).
-  (28) M8 scope cuts: **no FCM push** (in-app alerts only; needs a Firebase service account secret +
-  device-token table) and no daily digest; **"Ask your farm" not built**; no charts yet (numbers + YoY via API only;
+  (28) M8 scope cuts: push + daily digest done in M10c-B3 (live FCM unverified, no web push); **"Ask your farm" not built**; no charts yet (numbers + YoY via API only;
   Flutter has no YoY/plant page); rules not built: plant yield anomaly, input overuse (formula exists, no
   activity-input-per-acre gathering), PHI/REI as alerts (still enforced on write), no attendance by 6 pm, worker balance,
   maintenance/warranty/insurance/document/test-due expiry, sensor rules (M10); labour, machine and energy cost not in

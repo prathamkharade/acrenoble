@@ -3,6 +3,7 @@ package insights
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -13,11 +14,12 @@ import (
 
 	"app/internal/platform/db"
 	"app/internal/platform/meterkind"
+	"app/internal/platform/push"
 )
 
 // Alert rules (RULES §6). Each rule returns the subjects that currently match; RunAlerts opens new alerts,
 // refreshes live ones and resolves those whose condition cleared. Muted alerts stay muted while the
-// condition holds. In-app only for now (FCM push: open TODO).
+// condition holds. A newly opened medium/high alert is pushed once (push.Alert).
 
 type found struct {
 	Rule, Key, Severity, Entity, Title, Module string
@@ -71,20 +73,30 @@ func run(ctx context.Context, q db.Querier, org uuid.UUID, rs []rule, onlyRules 
 			if err != nil {
 				return err
 			}
-			if _, err := q.Exec(ctx, `INSERT INTO alerts(org_id, rule, dedupe_key, severity, entity, entity_id, title, params, module)
+			var id uuid.UUID
+			var inserted bool
+			err = q.QueryRow(ctx, `INSERT INTO alerts(org_id, rule, dedupe_key, severity, entity, entity_id, title, params, module)
 				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
 				ON CONFLICT (org_id, rule, dedupe_key) WHERE status <> 'resolved' DO UPDATE
 				SET severity=EXCLUDED.severity, title=EXCLUDED.title, params=EXCLUDED.params
-				WHERE (alerts.severity, alerts.title, alerts.params) IS DISTINCT FROM (EXCLUDED.severity, EXCLUDED.title, EXCLUDED.params)`,
-				org, f.Rule, f.Key, f.Severity, f.Entity, f.EntityID, trim(f.Title, 200), p, f.Module); err != nil {
+				WHERE (alerts.severity, alerts.title, alerts.params) IS DISTINCT FROM (EXCLUDED.severity, EXCLUDED.title, EXCLUDED.params)
+				RETURNING id, xmax = 0`,
+				org, f.Rule, f.Key, f.Severity, f.Entity, f.EntityID, trim(f.Title, 200), p, f.Module).Scan(&id, &inserted)
+			switch {
+			case errors.Is(err, pgx.ErrNoRows): // unchanged
+			case err != nil:
 				return err
+			case inserted:
+				if err := push.Alert(ctx, q, org, id); err != nil {
+					return err
+				}
 			}
 			live = append(live, f.Rule+":"+f.Key)
 		}
 	}
 	_, err = q.Exec(ctx, `UPDATE alerts SET status='resolved', resolved_at=now(), version=version+1
 		WHERE org_id=$1 AND status <> 'resolved' AND NOT ((rule || ':' || dedupe_key) = ANY($2))
-		  AND ($3::text[] IS NULL OR rule = ANY($3))`, org, live, onlyRules)
+		  AND ($3::text[] IS NULL OR rule = ANY($3)) AND rule <> ALL($4)`, org, live, onlyRules, push.EventRules)
 	return err
 }
 

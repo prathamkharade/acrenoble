@@ -62,3 +62,27 @@ func TestValidateDevAllowsSampleValues(t *testing.T) {
 		t.Fatalf("dev should allow sample values: %v", err)
 	}
 }
+
+func TestValidateFCMServiceAccount(t *testing.T) {
+	t.Setenv("DATA_ENC_KEY", "cmVhbA==")
+	t.Setenv("DATA_INDEX_KEY", "cmVhbA==")
+	good := `{"project_id":"p","client_email":"x@p.iam.gserviceaccount.com","private_key":"-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n"}`
+	c := prodConfig()
+	c.FCMServiceAccount, c.FCMEndpoint = good, "https://fcm.googleapis.com"
+	if err := c.validate(); err != nil {
+		t.Fatalf("real key rejected: %v", err)
+	}
+	for name, mod := range map[string]func(*Config){
+		"broken json":   func(c *Config) { c.FCMServiceAccount = "{nope" },
+		"no key":        func(c *Config) { c.FCMServiceAccount = `{"project_id":"p","client_email":"e"}` },
+		"dev marker":    func(c *Config) { c.FCMServiceAccount = strings.Replace(good, `"p"`, `"DEV-ONLY"`, 1) },
+		"fake endpoint": func(c *Config) { c.FCMEndpoint = "http://127.0.0.1:9999" },
+	} {
+		c := prodConfig()
+		c.FCMServiceAccount, c.FCMEndpoint = good, "https://fcm.googleapis.com"
+		mod(c)
+		if c.validate() == nil {
+			t.Errorf("%s: expected validation error", name)
+		}
+	}
+}

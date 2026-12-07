@@ -2,6 +2,7 @@ package records
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/gofiber/fiber/v3"
@@ -10,6 +11,7 @@ import (
 
 	"app/internal/platform/history"
 	"app/internal/platform/httpx"
+	"app/internal/platform/push"
 )
 
 // Cover plans + absences. An absence moves the member's open tasks due inside [from_date, to_date] (org-local
@@ -185,6 +187,14 @@ func absenceAfter(c fiber.Ctx, tx pgx.Tx, id uuid.UUID, op string) error {
 			}
 		}
 		n = len(ids)
+		if n > 0 { // TODO 29: tell the cover person (no names in the push: it passes through Google)
+			if err := push.Notify(c, tx, push.SendJob{Org: org, Users: []uuid.UUID{*cover}, Kind: push.KindTasks,
+				Msg: push.Message{Title: "Tasks moved to you",
+					Body: fmt.Sprintf("%d %s while a teammate is away (%s to %s)", n, map[bool]string{true: "task", false: "tasks"}[n == 1], a.from, a.to),
+					Data: map[string]string{"type": "cover", "absence_id": id.String()}}}); err != nil {
+				return err
+			}
+		}
 	}
 	_, err = tx.Exec(c, `UPDATE absences SET cover_user_id = $2, reassigned = $3 WHERE id = $1`, id, cover, n)
 	return err

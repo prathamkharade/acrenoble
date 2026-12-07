@@ -39,6 +39,8 @@ lawful basis; if you can't name both, drop the field. Keep this file in sync wit
 | Worker money ledger (advances, wages, repayments; method only, no account numbers) | worker_ledger.amount, effect, method, notes | T1 (financial) | contract (business record) | org lifetime + grace; never deleted (reversing entries); exported under `worker_ledger` |
 | Expenses (who paid, amount) | expenses.paid_by, amount, notes | T1 | contract (business record) | org lifetime + grace; exported under `expenses_paid_by_me` |
 | Alerts (generated title may contain a party or task name; who it is assigned to) | alerts.title, alerts.assignee_id | T1 | contract | org lifetime + grace; exported under `alerts_assigned` |
+| Push devices (FCM registration token, platform) | push_devices.token, platform | T1 | contract | until sign-out, FCM says unregistered, or 270 days unused; account deletion cascades; exported under `push_devices` (no token) |
+| Notification choices (alerts / morning summary / tasks moved to me) | users.notify_prefs | T1 | contract | account lifetime; exported under `notify_prefs` |
 | Absences (who is away, dates, coarse reason; no medical details) and who covered | absences.user_id, from_date, to_date, reason, notes, cover_user_id; activities.covered_user_id | T1 | contract (work organisation) | org lifetime + grace; exported under `absences`, `absences_covered` |
 | Cover plans (backups, duties, handover notes) | cover_plans.user_id, backups, duties, handover_notes | T1 | contract | org lifetime + grace; exported under `cover_plans` |
 | Training records (who was trained on what, trainer name) | training_records.person_id, trainer | T1 | contract | org lifetime + grace; exported under `training_records` |
