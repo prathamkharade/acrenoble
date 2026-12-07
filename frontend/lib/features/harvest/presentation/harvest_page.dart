@@ -10,6 +10,7 @@ import '../../../l10n/gen/app_localizations.dart';
 import '../../../shared/widgets/adaptive_fab.dart';
 import '../../../shared/widgets/paged_list_view.dart';
 import '../../farm/data/farm_repository.dart';
+import '../../work/data/work_repository.dart';
 import '../../work/presentation/record_sheet.dart' show PlaceOption, placeOptions;
 import '../application/harvest_controllers.dart';
 import '../data/harvest_repository.dart';
@@ -83,6 +84,15 @@ class _HarvestPageState extends ConsumerState<HarvestPage> with TickerProviderSt
     return Scaffold(
       appBar: AppBar(
         title: Text(l.harvestSales),
+        actions: [
+          if (canSales)
+            IconButton(
+              key: const Key('harvest-recall'),
+              tooltip: l.recall,
+              icon: const Icon(Icons.campaign_outlined),
+              onPressed: () => context.push('/settings/harvest/recall'),
+            ),
+        ],
         bottom: TabBar(
           controller: _tc,
           tabs: [
@@ -164,7 +174,14 @@ class _HarvestPageState extends ConsumerState<HarvestPage> with TickerProviderSt
     try {
       grades = await repo.grades(lang);
     } catch (_) {}
+    var items = const <Map<String, dynamic>>[];
+    if (ref.read(canProvider('stock.view'))) {
+      try {
+        items = await ref.read(workRepositoryProvider).pickOptions('/v1/items');
+      } catch (_) {}
+    }
     if (!mounted) return;
+    String? item;
     final qty = TextEditingController();
     PlaceOption? place;
     String? grade;
@@ -223,6 +240,22 @@ class _HarvestPageState extends ConsumerState<HarvestPage> with TickerProviderSt
                 ],
                 onChanged: (v) => set(() => unit = v ?? unit),
               ),
+              if (items.isNotEmpty)
+                DropdownButtonFormField<String?>(
+                  key: const Key('lot-item'),
+                  initialValue: item,
+                  isExpanded: true,
+                  decoration: InputDecoration(labelText: l.lotStockItem, helperText: l.lotStockItemHelp, helperMaxLines: 2),
+                  items: [
+                    DropdownMenuItem<String?>(child: Text(l.noneLabel)),
+                    for (final i in items)
+                      DropdownMenuItem<String?>(
+                        value: i['id'] as String,
+                        child: Text('${i['name'] ?? ''} (${i['unit'] ?? ''})', overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (v) => set(() => item = v),
+                ),
               if (grades.isNotEmpty)
                 DropdownButtonFormField<String>(
                   key: const Key('lot-grade'),
@@ -254,6 +287,7 @@ class _HarvestPageState extends ConsumerState<HarvestPage> with TickerProviderSt
         'qty': q,
         'unit': unit,
         'grade': ?grade,
+        'item_id': ?item,
         'sources': plants.isEmpty
             ? [
                 {place!.key: place!.id},

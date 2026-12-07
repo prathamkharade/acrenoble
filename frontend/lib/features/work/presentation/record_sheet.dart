@@ -106,7 +106,7 @@ class _RecordFormState extends ConsumerState<RecordForm> {
   // Multi-place record and activity lines (sent with the record, so they survive offline).
   Set<String> _extra = {};
   List<Map<String, dynamic>> _items = const [], _people = const [], _assets = const [];
-  final _lines = <String, List<Map<String, dynamic>>>{'inputs': [], 'labour': [], 'machine': []};
+  final _lines = <String, List<Map<String, dynamic>>>{for (final k in lineKinds) k: []};
 
   bool get _isSprayType => _types.any((t) => t['id'] == _type && t['code'] == 'spray');
   Map<String, dynamic>? get _productRow => _products.where((p) => p['id'] == _product).firstOrNull;
@@ -216,37 +216,13 @@ class _RecordFormState extends ConsumerState<RecordForm> {
   ];
 
   Future<void> _addLine(String kind) async {
-    final l = AppLocalizations.of(context);
-    final (title, key, label, options, fields) = switch (kind) {
-      'inputs' => (
-        l.addInput,
-        'item_id',
-        l.inputItem,
-        [for (final i in _items) LineOption(i['id'] as String, i['name'] as String? ?? '', unit: i['unit'] as String?)],
-        [LineField('qty', l.quantity)],
-      ),
-      'labour' => (
-        l.addWorker,
-        'person_id',
-        l.worker,
-        [for (final p in _people) LineOption(p['id'] as String, p['name'] as String? ?? '')],
-        [LineField('hours', l.hoursField, max: 24), LineField('units', l.piecesField)],
-      ),
-      _ => (
-        l.addMachine,
-        'asset_id',
-        l.machine,
-        [for (final a in _assets) LineOption(a['id'] as String, a['name'] as String? ?? '')],
-        [LineField('hours', l.hoursField, max: 24), LineField('fuel_l', l.fuelLitres)],
-      ),
-    };
-    final line = await showLineDialog(
+    final line = await askLine(
       context,
-      title: title,
-      optionKey: key,
-      optionLabel: label,
-      options: options,
-      fields: fields,
+      kind,
+      items: _items,
+      people: _people,
+      assets: _assets,
+      seeMoney: ref.read(seeMoneyProvider),
     );
     if (line != null) setState(() => _lines[kind]!.add(line));
   }
@@ -256,6 +232,7 @@ class _RecordFormState extends ConsumerState<RecordForm> {
       if (ref.watch(canProvider('stock.view'))) ('inputs', l.addInput, Icons.science_outlined),
       if (ref.watch(canProvider('people.view'))) ('labour', l.addWorker, Icons.person_add_alt_outlined),
       if (ref.watch(canProvider('assets.view'))) ('machine', l.addMachine, Icons.agriculture_outlined),
+      if (ref.watch(canProvider('energy.create'))) ('resources', l.addFuel, Icons.local_gas_station_outlined),
     ];
     if (kinds.isEmpty) return const [];
     return [

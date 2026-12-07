@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
+import '../../core/offline/outbox.dart';
 import '../../core/pagination/paged.dart';
 import '../../core/storage/local_cache.dart';
 import '../widgets/paged_list_view.dart';
@@ -21,9 +22,29 @@ class ApiRow {
 
 /// Plain CRUD for org entities (`/v1/<path>`): list pages (first page cached offline), get, create with a
 /// client id, PATCH with the row's version (409 conflict when stale), DELETE. Option loaders feed [FieldSpec]s.
+///
+/// Writes that must survive offline (records, asset/breakdown/plan/lab-test, RULES §8) use [send]/[editEntity]
+/// with `offline: true`: they go through the [Outbox] (Idempotency-Key), so a queued write replays once; a stale
+/// version replays as 409 and is shown by the shell's "not synced" message.
 class EntityApi {
-  EntityApi(this._dio);
+  EntityApi(this._dio, [this._outbox]);
   final Dio _dio;
+  final Outbox? _outbox;
+
+  /// Offline-capable write: the server answer, or null when queued on this device.
+  Future<Map<String, dynamic>?> send(String method, String path, [Map<String, dynamic>? body]) async {
+    final o = _outbox;
+    if (o == null) return _call(method, path, body);
+    try {
+      return await o.send(method, path, body);
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
+
+  /// Offline-capable create with a client id (replays exactly once).
+  Future<Map<String, dynamic>?> createOffline(String path, Map<String, dynamic> body) =>
+      send('POST', path, {'id': const Uuid().v7(), ...body});
 
   /// [path] may carry fixed filters (`/v1/breakdowns?asset_id=…`).
   Future<PageData<ApiRow>> list(String path, ListQuery q, String? cursor) async {
@@ -101,7 +122,7 @@ class EntityApi {
   Future<FieldOptions> members() => options('/v1/org/directory', (m) => m['name'] as String? ?? '');
 }
 
-final entityApiProvider = Provider((ref) => EntityApi(ref.watch(dioProvider)));
+final entityApiProvider = Provider((ref) => EntityApi(ref.watch(dioProvider), ref.watch(outboxProvider)));
 
 class EntityListController extends PagedNotifier<ApiRow> {
   EntityListController(this.path);
@@ -140,7 +161,8 @@ class EntityList extends ConsumerWidget {
   }
 }
 
-/// Create (row == null) or edit/delete one `/v1/<base>` row through [showRecordForm]. Returns true when saved.
+/// Create (row == null) or edit/delete one `/v1/<base>` row through [showRecordForm]. Returns true when saved
+/// (or, with [offline], queued on this device: a "saved on this phone" message is shown then).
 Future<bool> editEntity(
   BuildContext context,
   WidgetRef ref, {
@@ -151,6 +173,7 @@ Future<bool> editEntity(
   Map<String, dynamic> fixed = const {},
   bool canDelete = false,
   String keyPrefix = 'form',
+  bool offline = false,
 }) async {
   final body = await showRecordForm(
     context,
@@ -163,6 +186,19 @@ Future<bool> editEntity(
   if (body == null || !context.mounted) return false;
   final api = ref.read(entityApiProvider);
   try {
+    if (offline) {
+      final Map<String, dynamic>? res;
+      if (body['_delete'] == true) {
+        res = await api.send('DELETE', '$base/${row!.id}');
+      } else if (row == null) {
+        res = await api.createOffline(base, {...fixed, ...body});
+      } else {
+        if (body.isEmpty) return false;
+        res = await api.send('PATCH', '$base/${row.id}', {...body, 'version': row.version});
+      }
+      if (res == null && context.mounted) showSavedOffline(context);
+      return true;
+    }
     if (body['_delete'] == true) {
       await api.delete('$base/${row!.id}');
     } else if (row == null) {

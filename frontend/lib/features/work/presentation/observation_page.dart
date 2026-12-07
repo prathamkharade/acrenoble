@@ -51,7 +51,7 @@ class _ObservationPageState extends ConsumerState<ObservationPage> {
       if (!mounted) return;
       setState(() => _fill(saved));
       ref.invalidate(workListProvider('observations'));
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.saved)));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(saved.queued ? l.savedOffline : l.saved)));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiException.from(e).message)));
     }

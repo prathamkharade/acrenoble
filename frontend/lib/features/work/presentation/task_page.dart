@@ -10,6 +10,7 @@ import '../../../shared/widgets/paged_list_view.dart' show ContentWidth, EmptySt
 import '../../../shared/widgets/photo_strip.dart';
 import '../application/work_controllers.dart';
 import '../data/work_repository.dart';
+import 'record_lines.dart';
 import 'work_fields.dart';
 import 'work_labels.dart';
 
@@ -78,7 +79,7 @@ class _TaskPageState extends ConsumerState<TaskPage> {
       final saved = await ref.read(workRepositoryProvider).patch('activities', r, changes);
       if (!mounted) return;
       setState(() => _fill(saved));
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.saved)));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(saved.queued ? l.savedOffline : l.saved)));
       _reloadLists();
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiException.from(e).message)));
@@ -105,8 +106,9 @@ class _TaskPageState extends ConsumerState<TaskPage> {
     );
     if (ok != true || !mounted) return;
     try {
-      await ref.read(workRepositoryProvider).delete('activities', widget.taskId);
+      final sent = await ref.read(workRepositoryProvider).delete('activities', widget.taskId);
       _reloadLists();
+      if (!sent && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.savedOffline)));
       if (mounted) context.pop();
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiException.from(e).message)));
@@ -221,7 +223,7 @@ final _linesProvider = FutureProvider.autoDispose.family<Map<String, dynamic>, S
   (ref, id) => ref.read(workRepositoryProvider).lines(id),
 );
 
-/// Labour, machine and resource lines of a task, each removable (TODO 17: line list on an existing task).
+/// Inputs, labour, machine and energy/fuel lines of a task, each removable; more can be added (M10c-B10), offline too.
 class _Lines extends ConsumerWidget {
   const _Lines({required this.taskId, required this.canEdit});
   final String taskId;
@@ -237,6 +239,14 @@ class _Lines extends ConsumerWidget {
       for (final x in (d[k] as List? ?? const [])) (x as Map).cast<String, dynamic>(),
     ];
     final lines = [
+      for (final x in rows('inputs'))
+        (
+          'inputs',
+          x,
+          Icons.science_outlined,
+          '${x['item_name'] ?? ''}',
+          ['${x['qty'] ?? ''} ${x['unit'] ?? ''}'.trim()],
+        ),
       for (final x in rows('labour'))
         (
           'labour',
@@ -275,8 +285,13 @@ class _Lines extends ConsumerWidget {
                     icon: const Icon(Icons.delete_outline),
                     onPressed: () async {
                       try {
-                        await ref.read(workRepositoryProvider).deleteLine(taskId, kind, x['id'] as String);
+                        final sent = await ref
+                            .read(workRepositoryProvider)
+                            .deleteLine(taskId, kind, x['id'] as String);
                         ref.invalidate(_linesProvider(taskId));
+                        if (!sent && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.savedOffline)));
+                        }
                       } catch (e) {
                         if (context.mounted) {
                           ScaffoldMessenger.of(
@@ -287,7 +302,65 @@ class _Lines extends ConsumerWidget {
                     },
                   ),
           ),
+        if (canEdit)
+          Wrap(
+            spacing: Tokens.sm,
+            children: [
+              for (final (kind, perm, label, icon) in [
+                ('inputs', 'stock.view', l.addInput, Icons.science_outlined),
+                ('labour', 'people.view', l.addWorker, Icons.person_add_alt_outlined),
+                ('machine', 'assets.view', l.addMachine, Icons.agriculture_outlined),
+                ('resources', 'energy.create', l.addFuel, Icons.local_gas_station_outlined),
+              ])
+                if (ref.watch(canProvider(perm)))
+                  TextButton.icon(
+                    key: Key('task-add-$kind'),
+                    onPressed: () => _add(context, ref, kind),
+                    icon: Icon(icon),
+                    label: Text(label),
+                  ),
+            ],
+          ),
       ],
     );
+  }
+
+  /// Adds one line to this task (through the Outbox: works offline, replayed once).
+  Future<void> _add(BuildContext context, WidgetRef ref, String kind) async {
+    final l = AppLocalizations.of(context);
+    final repo = ref.read(workRepositoryProvider);
+    Future<List<Map<String, dynamic>>> pick(String path) async {
+      try {
+        return await repo.pickOptions(path);
+      } catch (_) {
+        return const [];
+      }
+    }
+
+    final items = kind == 'inputs' ? await pick('/v1/items') : const <Map<String, dynamic>>[];
+    final people = kind == 'labour' ? await pick('/v1/people') : const <Map<String, dynamic>>[];
+    final assets = kind == 'machine' ? await pick('/v1/assets') : const <Map<String, dynamic>>[];
+    if (!context.mounted) return;
+    final line = await askLine(
+      context,
+      kind,
+      items: items,
+      people: people,
+      assets: assets,
+      seeMoney: ref.read(seeMoneyProvider),
+    );
+    if (line == null || !context.mounted) return;
+    line.remove('_label');
+    try {
+      final sent = await repo.addLine(taskId, kind, line);
+      ref.invalidate(_linesProvider(taskId));
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(sent ? l.saved : l.savedOffline)));
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiException.from(e).message)));
+      }
+    }
   }
 }

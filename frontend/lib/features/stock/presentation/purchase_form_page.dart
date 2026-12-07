@@ -266,7 +266,7 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
   }
 
   Widget _lineCard(AppLocalizations l, int i, _Line x, bool seeMoney) {
-    final units = x.item == null ? const <String>[] : unitFamily(x.item!.unit);
+    final units = x.item == null ? const <String>[] : entryUnits(x.item!.json);
     return Card(
       key: Key('purchase-line-$i'),
       child: Padding(
@@ -327,7 +327,13 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
                         initialValue: units.contains(x.unit) ? x.unit : units.first,
                         isExpanded: true,
                         decoration: InputDecoration(labelText: l.unit),
-                        items: [for (final u in units) DropdownMenuItem(value: u, child: Text(u))],
+                        items: [
+                          for (final u in units)
+                            DropdownMenuItem(
+                              value: u,
+                              child: Text(entryUnitLabel(l, x.item!.json, u), overflow: TextOverflow.ellipsis),
+                            ),
+                        ],
                         onChanged: (v) => setState(() => x.unit = v ?? x.unit),
                       ),
                     ),

@@ -57,6 +57,24 @@ class _Api extends EntityApi {
 
   @override
   Future<void> delete(String path) async => calls.add(('DELETE', path, const {}));
+
+  // Offline-capable writes (M10c-B10) record like the online ones.
+  @override
+  Future<Map<String, dynamic>?> send(String method, String path, [Map<String, dynamic>? body]) async {
+    if (method == 'PATCH') {
+      final b = {...?body};
+      final v = b.remove('version') as int? ?? 1;
+      return patch(path, v, b);
+    }
+    if (method == 'DELETE') {
+      await delete(path);
+      return const {};
+    }
+    return post(path, body ?? const {});
+  }
+
+  @override
+  Future<Map<String, dynamic>?> createOffline(String path, Map<String, dynamic> body) => create(path, body);
   @override
   Future<FieldOptions> options(String path, String Function(Map<String, dynamic>) label, {String id = 'id'}) async =>
       const [('a1', 'Activity one')];

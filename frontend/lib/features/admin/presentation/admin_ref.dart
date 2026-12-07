@@ -378,14 +378,46 @@ Future<Map<String, dynamic>?> planForm(BuildContext context, Plan? p) async {
 }
 
 /// Catalogue item edit (TODO 12): name, brand, manufacturer (kind is fixed).
-Future<Map<String, dynamic>?> catalogItemForm(BuildContext context, CatalogItem x) => showRecordForm(
-  context,
-  title: 'Edit ${x.name}',
-  initial: x.json,
-  fields: const [
-    FieldSpec('name', 'Name', FieldKind.text, required: true),
-    FieldSpec('brand', 'Brand', FieldKind.text),
-    FieldSpec('manufacturer', 'Manufacturer', FieldKind.text),
-  ],
-  keyPrefix: 'catalog',
-);
+/// Catalogue item edit: name, brand, maker, parent crop (varieties and rootstocks) and the kind's attributes
+/// as `key = value` lines (numbers and true/false are typed; the server checks keys against the kind's schema).
+Future<Map<String, dynamic>?> catalogItemForm(BuildContext context, WidgetRef ref, CatalogItem x) async {
+  final child = x.kind == 'variety' || x.kind == 'rootstock';
+  final body = await showRecordForm(
+    context,
+    title: 'Edit ${x.name}',
+    initial: {
+      ...x.json,
+      'attrs': [for (final e in x.attrs.entries) '${e.key} = ${e.value}'],
+    },
+    fields: [
+      const FieldSpec('name', 'Name', FieldKind.text, required: true),
+      const FieldSpec('brand', 'Brand', FieldKind.text),
+      const FieldSpec('manufacturer', 'Manufacturer', FieldKind.text),
+      if (child)
+        FieldSpec(
+          'parent_id',
+          'Crop',
+          FieldKind.ref,
+          required: true,
+          load: () => ref
+              .read(entityApiProvider)
+              .options('/v1/admin/catalog?filter[kind]=crop&sort=name', (c) => c['name'] as String? ?? ''),
+        ),
+      const FieldSpec('attrs', 'Attributes', FieldKind.lines, helper: 'One per line: key = value'),
+    ],
+    keyPrefix: 'catalog',
+  );
+  if (body == null || body['attrs'] is! List) return body;
+  return {...body, 'attrs': parseAttrLines((body['attrs'] as List).cast<String>())};
+}
+
+/// `key = value` lines → attrs (numbers and true/false typed, other values as text).
+Map<String, dynamic> parseAttrLines(List<String> lines) => {
+  for (final line in lines)
+    if (line.contains('='))
+      line.substring(0, line.indexOf('=')).trim(): switch (line.substring(line.indexOf('=') + 1).trim()) {
+        'true' => true,
+        'false' => false,
+        final v => num.tryParse(v) ?? v,
+      },
+};

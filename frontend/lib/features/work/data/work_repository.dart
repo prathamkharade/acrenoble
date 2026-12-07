@@ -27,6 +27,9 @@ class WorkRow {
 
   /// Created on this device and not yet confirmed by the server.
   bool get pending => json['_pending'] == true;
+
+  /// An edit made offline, waiting in the Outbox (the row shows the edit; the server has the old version).
+  bool get queued => json['_queued'] == true;
 }
 
 class TodayData {
@@ -189,45 +192,71 @@ class WorkRepository {
     for (final x in (d['items'] as List? ?? const [])) WorkRow((x as Map).cast<String, dynamic>()),
   ];
 
-  /// Online edit (version-checked); throws on conflict so the form can reload.
+  /// Edit (version-checked) through the Outbox: online it throws on conflict so the form can reload;
+  /// offline it is queued and the edited copy (marked [WorkRow.queued]) is kept for offline reading.
+  /// A stale replay comes back as 409 through the shell's "not synced" message.
   Future<WorkRow> patch(String table, WorkRow row, Map<String, dynamic> changes) async {
+    final Map<String, dynamic>? res;
     try {
-      final r = await _dio.patch<Map<String, dynamic>>('${path(table)}/${row.id}', data: {...changes, 'version': row.version});
-      return WorkRow(r.data!);
+      res = await _outbox.send('PATCH', '${path(table)}/${row.id}', {...changes, 'version': row.version});
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+    if (res != null) return WorkRow(res);
+    // The server bumps version by one on the replay: a second offline edit then carries the right version.
+    final edited = {...row.json, ...changes, 'version': row.version + 1}..remove('_pending');
+    final store = LocalCache.getJson<Map<String, dynamic>>('work-sync:rows') ?? <String, dynamic>{};
+    final rows = ((store[table] as Map?) ?? const {}).cast<String, dynamic>();
+    await LocalCache.putJson('work-sync:rows', {
+      ...store,
+      table: {...rows, row.id: edited},
+    });
+    return WorkRow({...edited, '_queued': true});
+  }
+
+  /// Delete through the Outbox (a replayed delete of a gone row counts as done). Returns false when queued.
+  Future<bool> delete(String table, String id) async {
+    try {
+      return await _outbox.send('DELETE', '${path(table)}/$id') != null;
     } catch (e) {
       throw ApiException.from(e);
     }
   }
 
-  Future<void> delete(String table, String id) async {
-    try {
-      await _dio.delete<void>('${path(table)}/$id');
-    } catch (e) {
-      throw ApiException.from(e);
-    }
-  }
-
-  /// Labour / machine / resource lines of a task (GET /v1/activity-lines/:id).
+  /// Inputs, labour, machine and resource lines of a task (GET /v1/activity-lines/:id + /v1/activity-inputs/:id),
+  /// cached for offline reading.
   Future<Map<String, dynamic>> lines(String activityId) async {
+    final key = 'lines:$activityId';
     try {
       final r = await _dio.get<Map<String, dynamic>>('/v1/activity-lines/$activityId');
-      return r.data!;
+      final ins = await _dio.get<Map<String, dynamic>>('/v1/activity-inputs/$activityId');
+      final out = {...r.data!, 'inputs': ins.data?['items'] ?? const []};
+      await LocalCache.putJson(key, out);
+      return out;
+    } catch (e) {
+      final cached = LocalCache.getJson<Map<String, dynamic>>(key);
+      if (ApiException.from(e).isOffline && cached != null) return {...cached, '_cached': true};
+      throw ApiException.from(e);
+    }
+  }
+
+  static String _linePath(String activityId, String kind) =>
+      kind == 'inputs' ? '/v1/activity-inputs/$activityId' : '/v1/activity-lines/$activityId/$kind';
+
+  /// Adds an input / labour / machine / resources line to an existing task through the Outbox.
+  /// Returns false when queued.
+  Future<bool> addLine(String activityId, String kind, Map<String, dynamic> line) async {
+    try {
+      return await _outbox.send('POST', _linePath(activityId, kind), line) != null;
     } catch (e) {
       throw ApiException.from(e);
     }
   }
 
-  Future<void> addLine(String activityId, String kind, Map<String, dynamic> line) async {
+  /// Returns false when queued.
+  Future<bool> deleteLine(String activityId, String kind, String lineId) async {
     try {
-      await _dio.post<void>('/v1/activity-lines/$activityId/$kind', data: line);
-    } catch (e) {
-      throw ApiException.from(e);
-    }
-  }
-
-  Future<void> deleteLine(String activityId, String kind, String lineId) async {
-    try {
-      await _dio.delete<void>('/v1/activity-lines/$activityId/$kind/$lineId');
+      return await _outbox.send('DELETE', '${_linePath(activityId, kind)}/$lineId') != null;
     } catch (e) {
       throw ApiException.from(e);
     }

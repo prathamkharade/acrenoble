@@ -92,7 +92,10 @@ class _ScheduleFormState extends ConsumerState<ScheduleForm> {
       if (widget.row == null) {
         await repo.create('schedules', body);
       } else {
-        await repo.patch('schedules', widget.row!, body);
+        final saved = await repo.patch('schedules', widget.row!, body);
+        if (saved.queued && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).savedOffline)));
+        }
       }
       ref.invalidate(workListProvider('schedules'));
       if (mounted) Navigator.pop(context, true);

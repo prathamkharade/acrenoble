@@ -87,7 +87,7 @@ machine_hours_per_year}; `orgs.alerts_evening_on`.
 ## Stock & buying
 | Table | Fields | Index / filters / offline |
 |---|---|---|
-| items | name*, category lk:* (seed, fertilizer, pesticide…, fuel, spare, packaging, tool, ppe), catalog_id cat:, unit*, min_stock, reorder_qty, store feature, default_price | filters: category, low stock, expiring · q name/brand |
+| items | name*, category lk:* (seed, fertilizer, pesticide…, fuel, spare, packaging, tool, ppe), catalog_id cat:, unit*, min_stock, reorder_qty, store feature, default_price, pack_name + pack_qty (one pack: "bag of 50 kg"; unit `pack` in moves/inputs), density (kg/l: weight ↔ volume entry) | filters: category, low stock, expiring · q name/brand |
 | stock_moves | item_id*, kind*(purchase_in/issue/return/adjust/damage/transfer/harvest_in/sale_out), qty* (item unit), unit_cost, batch_no, expiry_on, store, ref(entity,id), date*, transfer_id (pairs the two legs of a transfer), entered_qty/entered_unit (what was typed before conversion) | balance views item_stock, item_store_stock (per store); FIFO · offline: manual moves through the Outbox |
 | parties | kind*(supplier/buyer/service/labour_contractor/lab/vet/transporter), name*, contact_name, phone, gstin, terms, credit_days, rating 1–5, products[] | contact_name T1, phone T2 · filters: kind, rating · q |
 | purchases | party_id, date*, status*(draft/pending/approved/ordered/received/paid/cancelled/rejected), lines(item*, qty*, price, tax), total, paid, invoice doc, is_asset | filters: status, party, date, unpaid |

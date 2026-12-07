@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/theme/app_theme.dart';
 import '../../../core/access/org_access.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
@@ -330,6 +331,7 @@ class _RecordsPageState extends ConsumerState<RecordsPage> with TickerProviderSt
       },
       canDelete: ref.read(canProvider('${e.module}.delete')),
       keyPrefix: t,
+      offline: true,
     );
     if (ok) await _refreshEntity(t);
   }
@@ -455,7 +457,8 @@ class _RecordsPageState extends ConsumerState<RecordsPage> with TickerProviderSt
     );
     if (ok != true || !mounted || title.text.trim().isEmpty) return;
     try {
-      await ref.read(recordsRepositoryProvider).addKnowledge(kind, title.text.trim(), body.text.trim());
+      final sent = await ref.read(recordsRepositoryProvider).addKnowledge(kind, title.text.trim(), body.text.trim());
+      if (!sent && mounted) showSavedOffline(context);
     } catch (e) {
       if (mounted) _snack(context, ApiException.from(e).message);
     }
@@ -467,8 +470,43 @@ class _RecordsPageState extends ConsumerState<RecordsPage> with TickerProviderSt
     builder: (dc) => AlertDialog(
       title: Text(r.s('title')),
       scrollable: true,
-      content: SelectableText(r.s('body')),
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SelectableText(r.s('body')),
+          if ((r.json['doc_ids'] as List? ?? const []).isNotEmpty) ...[
+            const SizedBox(height: Tokens.sm),
+            Text(
+              AppLocalizations.of(dc).linkedDocCount((r.json['doc_ids'] as List).length),
+              key: const Key('sop-docs'),
+              style: Theme.of(dc).textTheme.bodySmall,
+            ),
+          ],
+        ],
+      ),
       actions: [
+        if (!r.pending && ref.read(canProvider('knowledge.edit')))
+          TextButton(
+            key: const Key('sop-edit'),
+            onPressed: () async {
+              Navigator.of(dc).pop();
+              final l = AppLocalizations.of(context);
+              final ok = await editEntity(
+                context,
+                ref,
+                base: '/v1/knowledge',
+                title: l.edit,
+                row: ApiRow(r.json),
+                fields: _specs.knowledge(),
+                canDelete: ref.read(canProvider('knowledge.delete')),
+                keyPrefix: 'sop',
+                offline: true,
+              );
+              if (ok) await _refresh('/v1/knowledge');
+            },
+            child: Text(AppLocalizations.of(dc).edit),
+          ),
         TextButton(onPressed: () => Navigator.of(dc).pop(), child: Text(MaterialLocalizations.of(dc).closeButtonLabel)),
       ],
     ),

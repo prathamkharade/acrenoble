@@ -141,7 +141,17 @@ class MoneyRepository {
     }
   }
 
-  /// Online JSON write (payments, budgets: they move money already posted, so not queued).
+  /// Offline-capable JSON write (payments, M10c-B10): the answer, or null when queued in the Outbox. The server
+  /// re-checks the allocations against what is still open on replay; a refusal shows as "not synced".
+  Future<Map<String, dynamic>?> sendOffline(String method, String path, Map<String, dynamic> body) async {
+    try {
+      return await _outbox.send(method, path, body);
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
+
+  /// Online JSON write (budgets, wages, reversals).
   Future<Map<String, dynamic>> sendJson(String method, String path, [Map<String, dynamic>? body]) async {
     try {
       final r = await _dio.request<Map<String, dynamic>>(path, data: body, options: Options(method: method));

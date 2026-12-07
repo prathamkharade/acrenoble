@@ -403,7 +403,7 @@ class _CatalogActions extends ConsumerWidget {
               await _guard(context, () => n.review(item, 'reject', note: note), done: 'Rejected');
             }
           case 'edit':
-            final body = await catalogItemForm(context, item);
+            final body = await catalogItemForm(context, ref, item);
             if (body != null && body.isNotEmpty && context.mounted) {
               await _guard(context, () async {
                 await ref.read(adminRepositoryProvider).updateItem(item, body);

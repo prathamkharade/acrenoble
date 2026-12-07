@@ -204,7 +204,7 @@ void main() {
       {'plot_id': 'p2'},
     ]);
     expect(b['inputs'], [
-      {'item_id': 'i1', 'qty': 20},
+      {'item_id': 'i1', 'qty': 20, 'unit': 'kg'}, // the unit picker's default (the item's own unit)
     ]);
     expect(b['labour'], [
       {'person_id': 'w1', 'hours': 4},

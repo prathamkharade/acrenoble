@@ -5,8 +5,10 @@ import '../../../core/access/org_access.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/pagination/paged.dart';
 import '../../../l10n/gen/app_localizations.dart';
+import '../../../shared/data/entity_api.dart';
 import '../../../shared/widgets/adaptive_fab.dart';
 import '../../../shared/widgets/paged_list_view.dart';
+import '../../../shared/widgets/record_form.dart';
 import '../data/stock_repository.dart';
 import 'stock_forms.dart';
 
@@ -48,7 +50,33 @@ class ItemPage extends ConsumerWidget {
     final canMove = ref.watch(canProvider('stock.create'));
     final row = item.value;
     return Scaffold(
-      appBar: AppBar(title: Text(row?.name ?? name ?? l.stock, overflow: TextOverflow.ellipsis)),
+      appBar: AppBar(
+        title: Text(row?.name ?? name ?? l.stock, overflow: TextOverflow.ellipsis),
+        actions: [
+          if (row != null && ref.watch(canProvider('stock.edit')))
+            IconButton(
+              key: const Key('item-pack'),
+              tooltip: l.packAndDensity,
+              icon: const Icon(Icons.inventory_2_outlined),
+              onPressed: () async {
+                final ok = await editEntity(
+                  context,
+                  ref,
+                  base: '/v1/items',
+                  title: l.packAndDensity,
+                  row: ApiRow(row.json),
+                  fields: [
+                    FieldSpec('pack_name', l.packName, FieldKind.text),
+                    FieldSpec('pack_qty', l.packQty, FieldKind.number, helper: row.unit),
+                    FieldSpec('density', l.densityLabel, FieldKind.number, helper: l.densityHelp),
+                  ],
+                  keyPrefix: 'item',
+                );
+                if (ok) ref.invalidate(itemProvider(itemId));
+              },
+            ),
+        ],
+      ),
       floatingActionButton: !canMove || row == null
           ? null
           : AdaptiveFab(

@@ -551,7 +551,23 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   Not possible here (stays open): iOS (no macOS); real LoRaWAN/valve/pump hardware; a physical mid-range phone;
   live FCM/OWM/Claude calls (need the user's keys); the CI browser e2e has never run on GitHub (nothing pushed);
   media upload routes only tested as 503 (no object storage in tests; storage is a concrete S3 client).
-- Next: **M10c-B10** (work & records), then **M10c-B11**, then M11.
+- **M10c-B10 done (2026-12-07)**: work & records. Migration 0024 (items pack_name/pack_qty/density + inactive
+  `pack` unit). API: stock.Convert takes `pack` and weight ↔ volume by density (moves, purchase lines, activity
+  inputs, sale lines); `GET /v1/insights/batches/:id/weeks` (weekly harvest kg + direct cost, cost hidden without
+  see_money). Flutter: Recall screen (by lot from lot trace, by product + dates from Harvest; route
+  `/settings/harvest/recall`, deferred); task page lists inputs and adds input/labour/machine/energy-fuel lines;
+  "+ Record" energy/fuel lines and a unit picker for inputs (family, pack "bag (50 kg)", density); record-lot
+  stock-item picker; knowledge edit with linked documents, inspection corrective tasks; admin catalogue attrs
+  (`key = value` lines) + parent crop; item page "Pack & density"; irrigation plot picker; per-batch weekly chart.
+  Offline: `EntityApi.send`/`editEntity(offline: true)` and Outbox for task/batch/schedule/observation edits and
+  deletes (edited copy kept, version + 1), task lines, asset/breakdown/plan/plan-done/lab-test/hours, irrigation,
+  purchase receive, payments, records screens, knowledge; `Outbox.send` now returns `{}` for a 204 (before, a sent
+  DELETE/empty answer read as "queued").
+  Checks: Go all incl. new TestWorkRecordsB10 (packs, density, mismatch, lines on an existing task, idempotent
+  PATCH/DELETE replay, batch weeks + other org 404) on PG 18, route coverage meter green, vet; Flutter 2759/2759 incl.
+  b10_test (9) and Recall in the screen matrix (+54); analyze clean. Android e2e not re-run this batch (B11 ends with
+  full regression ×3).
+- Next: **M10c-B11** (scope, rules & platform), then M11.
 - Push not verified live: needs the user's Firebase project (service-account key for the server, client values in
   `env/*.env`); web push not built (needs a service worker + VAPID key).
 - Open TODOs: (31) M10b scope cuts: interlock editor and command history done in M10c-B7 (device page); per-device
@@ -566,8 +582,9 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   folded into reading_daily since M10c-B7 (on delete min/max/first/last of that day stay as they were); Android UI
   e2e covers the device page, ingest keys and vendor clouds since M10c-B9.
   (29) M9 scope cuts: document upload/open/edit, certification, inspection (+ findings), risk, ecology, training and
-  cover-plan screens done in M10c-B7 (online only; the inspection page is pushed inside the records chunk, not a
-  router route; ecology has no catalogue subject picker; knowledge `doc_ids`/inspection `corrective_ids` stay API-only); media DELETE 409 not covered by an
+  cover-plan screens done in M10c-B7 (offline through the Outbox since M10c-B10; the inspection page is pushed inside
+  the records chunk, not a router route; ecology has no catalogue subject picker; knowledge `doc_ids` and inspection
+  `corrective_ids` in the app since M10c-B10); media DELETE 409 not covered by an
   API test (media routes need object storage). Done in M10c-B6: tasks created/re-assigned into an absence go to the
   cover (DB trigger; no push to the cover for those, and the absence's `reassigned` count is not bumped); weather →
   incident suggestions (Records → Incidents card); structured findings (`/v1/inspection-findings`, API only until
@@ -575,14 +592,14 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   (28) M8 scope cuts: push + daily digest done in M10c-B3 (live FCM unverified, no web push); "Ask your farm" done in M10c-B8 (no live Claude call made: needs the
   user's `ANTHROPIC_API_KEY`; online only; no streaming, the answer comes whole; English/Hindi answers follow the org
   language or the question's); charts done in M10c-B7
-  (Insights → Months: one figure by month with last year; meter charts; plant page in B6; no per-batch chart yet); rules, costs, season/month facts, threshold editor and lot dates done
+  (Insights → Months: one figure by month with last year; meter charts; plant page in B6; per-batch weekly harvest + direct cost chart on the batch page since M10c-B10); rules, costs, season/month facts, threshold editor and lot dates done
   in M10c-B4. Still open: "repeated disease on the same plant (≥ 3 seasons)" and "yield below peers of the same crop
   and variety" rules; input overuse compares with peers only (catalogue max dose is per litre, not per acre);
   maintenance due stays a generated task (task_overdue covers it); readings in CSV export since M10c-B7; search_index table replaced by per-source name search.
   (27) M7 scope cuts: asset page (details, edit, delete, valuation), plan editor + mark done, breakdown list/edit,
   meter create/edit, irrigation form + log, lab tests, water sources done in M10c-B7; asset/breakdown/plan/lab-test
-  writes are online-only (manual readings stay offline); irrigation picks farm + field (no plot picker); machine and
-  energy/fuel lines done in M10c-B4 (Flutter "+ Record" has machine lines; energy/fuel via API only); readings partitions are
+  writes, hour logs and irrigation go through the Outbox since M10c-B10; irrigation has a plot picker (M10c-B10);
+  machine and energy/fuel lines done in M10c-B4 (energy/fuel in "+ Record" and the task page since M10c-B10); readings partitions are
   DEFAULT only (add the monthly partition job with TODO 7); asset_purchase creates the assets on receive (M10c-B5;
   first farm, type tool/other — edit them after); valuation = straight line without salvage value (M10c-B7; no
   revaluation or disposal entry); warranty/insurance expiry alerts done in B4; weather events → incidents (M9); OWM One Call 3.0 needs a paid-by-call subscription (1,000 free/day)
@@ -590,8 +607,9 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   (`go test -run OWMLive ./internal/weather`) but no live OWM call has been made yet (no key here).
   (26) Mostly done in M10c-B5. The lot label shows a QR code of the lot code (`qr`, BSD-3, pure Dart, drawn by
   `shared/widgets/qr_view.dart`; added with the user's OK). Still open: no print (the label is a screen to show
-  or photograph; printing needs a printing package); no in-app QR scanner (scan with any phone camera, then search); no recall screen in Flutter (API `/v1/recall`); the record-lot
-  dialog has no stock-item picker (`item_id` via API); a return credit cannot exceed what the buyer still owes
+  or photograph; printing needs a printing package); no in-app QR scanner (scan with any phone camera, then search). Recall screen (Harvest → recall icon:
+  by product + dates; lot trace → recall icon: by lot) and the record-lot stock-item picker done in M10c-B10. A
+  return credit cannot exceed what the buyer still owes
   (refund of a paid sale = an outgoing payment, not linked to the return); complaints are not scope-filtered by
   farm; one grade per lot (regrade = split); plant yield (Σ lot_sources) shows in M8 insights.
   (1) Done in M5: a role without money modules gets 404 on /v1/expenses, payments, budgets, worker-ledger,
@@ -604,10 +622,9 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   tokens directly (auth limit 10/min/IP); the sign-in flow itself stays covered by TestTenancyFlow.
   (3) Done in M4 (approval engine). M5 done: payment/expense/worker_advance call `approvals.Request` and register appliers.
   (21) Done in M10c-B5 (forms, offline moves, transfer, unit conversion, inputs returned on delete). Still open:
-  receiving a purchase is online-only (the receive button; manual "Received" moves work offline); conversion only
-  within one unit kind (no kg↔l density, no "bag of 50 kg" pack units); the "+ Record" inputs picker sends the
-  item's own unit (no unit picker there yet); the item page lists stores that have stock, any farm feature can be a
-  store (no `store` flag on features).
+  the item page lists stores that have stock, any farm feature can be a store (no `store` flag on features).
+  Done in M10c-B10: purchase receive through the Outbox; one pack per item ("bag of 50 kg", unit `pack`) and
+  density (kg/l, weight ↔ volume) in stock.Convert; unit picker in the "+ Record" and task-page inputs.
   (22) Done 2026-12-06: Android UI e2e covers M4 and passes (M0–M4, ~2.3 min): add item (UI), storekeeper purchase over the
   threshold [API] → owner approves in the Approvals inbox (UI) → receive in Stock (UI) → balance 100 → spray with input at FIFO
   + harvest inside PHI refused [API] → Stock shows 90. It found and we fixed: platform admins saw Stock/Approvals menu items
@@ -631,8 +648,8 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   catalogue add. Debug switches: E2E_STOP_AFTER, E2E_FAIL_AFTER, E2E_HOLD_ON_FAIL. CI job `e2e-web` uses the same
   command but has not run on GitHub yet.
   (12) Done in M10c-B7: admin Countries, Units, Regions (states → districts, add) tabs, full plan editor (every
-  limit, unlimited when empty, features, active, new plan), catalogue item edit (name/brand/manufacturer; attrs and
-  parent stay API-only). Admin stays English-only and outside the screen matrix (desktop-first); regions cannot be
+  limit, unlimited when empty, features, active, new plan), catalogue item edit (name/brand/manufacturer; attrs as
+  `key = value` lines and the parent crop since M10c-B10). Admin stays English-only and outside the screen matrix (desktop-first); regions cannot be
   renamed or deleted (no API).
   (13) M2 check deviation: the "≥ 50 fps on a mid-range device profile" check is a unit benchmark of the grid
   painter's CPU work per pan frame (50k plants, 3 zoom levels, ~1.2 ms/frame on the dev PC vs a 20 ms budget,
@@ -649,10 +666,11 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   (16) Done in M10c-B2. Role editor names modules by their API key ("Tasks assign"), not translated.
   (17) M3 scope cuts: multi-place records and activity lines done in M10c-B4, but list filters by place match only a
   record's first place, `/v1/work-sync` does not carry targets or lines; `sop_id` for M9. Done in M10c-B6: task page
-  (edit title/type/status/priority/due/assignee/notes, delete, line list with remove — adding lines to an existing
-  task stays API-only), board + month calendar views, crop-batch create/edit + stage log (offline), schedules list +
-  form, observation page with photos (field workers attach with observations.create; photos need the network and a
-  synced record). Task/batch/schedule edits are online-only (Outbox only for stage logs and "Move to").
+  (edit title/type/status/priority/due/assignee/notes, delete, line list with remove; adding inputs/labour/machine/
+  energy-fuel lines since M10c-B10), board + month calendar views, crop-batch create/edit + stage log (offline),
+  schedules list + form, observation page with photos (field workers attach with observations.create; photos need
+  the network and a synced record). Task/batch/schedule/observation edits and deletes go through the Outbox since
+  M10c-B10 (creates of batches and schedules stay online).
   (18) Done in M10c-B6: tasks created offline show in Today (by due date, "waiting to sync") until the server has them.
   (19) Done 2026-12-06: M0–M3 verified. Go: all API e2e flows pass on PG 18. UI: `e2e_flow_test.dart` now covers M2/M3
   (add farm UI, record task via "+ Record", overdue in Today, tick done, Work list) and passes on the Android emulator

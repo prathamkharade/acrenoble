@@ -7,6 +7,8 @@ import '../../../core/access/org_access.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/storage/local_cache.dart';
 import '../../../l10n/gen/app_localizations.dart';
+import '../../../shared/data/entity_api.dart';
+import '../../../shared/widgets/mini_chart.dart';
 import '../../../shared/widgets/paged_list_view.dart' show ContentWidth, EmptyState;
 import '../application/work_controllers.dart';
 import '../data/work_repository.dart';
@@ -32,6 +34,63 @@ Map<String, String> farmNames() {
 final stageLogsProvider = FutureProvider.autoDispose.family<List<WorkRow>, String>(
   (ref, batchId) => ref.read(workRepositoryProvider).children('stage_logs', {'batch_id': batchId}),
 );
+
+/// Weekly harvest kg and direct cost of one batch (GET /v1/insights/batches/:id/weeks); last copy kept offline.
+final batchWeeksProvider = FutureProvider.autoDispose.family<List<Map<String, dynamic>>, String>((ref, id) async {
+  final key = 'batch-weeks:$id';
+  Map<String, dynamic>? d;
+  try {
+    d = await ref.read(entityApiProvider).get('/v1/insights/batches/$id/weeks');
+    await LocalCache.putJson(key, d);
+  } catch (e) {
+    d = LocalCache.getJson<Map<String, dynamic>>(key);
+    if (d == null || !ApiException.from(e).isOffline) rethrow;
+  }
+  return [for (final x in (d['items'] as List? ?? const [])) (x as Map).cast<String, dynamic>()];
+});
+
+/// Two bar charts (harvest kg, cost without see_money hidden by the server) over the batch's weeks.
+class BatchWeeks extends ConsumerWidget {
+  const BatchWeeks({super.key, required this.batchId});
+  final String batchId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = AppLocalizations.of(context);
+    final weeks = ref.watch(batchWeeksProvider(batchId));
+    final rows = weeks.value;
+    if (rows == null) return const SizedBox.shrink(); // loading, offline without a copy, or no rights
+    final small = Theme.of(context).textTheme.labelLarge;
+    return Card(
+      key: const Key('batch-weeks'),
+      child: Padding(
+        padding: const EdgeInsets.all(Tokens.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(l.batchWeeks, style: Theme.of(context).textTheme.titleMedium),
+            if (rows.isEmpty)
+              Text(l.noBatchWeeks)
+            else ...[
+              const SizedBox(height: Tokens.sm),
+              Text(l.harvestKgWeek, style: small),
+              MiniChart(
+                points: [for (final w in rows) ChartPoint('${w['week']}', w['harvest_kg'] as num?)],
+                unit: 'kg',
+                height: 120,
+              ),
+              if (rows.any((w) => w.containsKey('cost'))) ...[
+                const SizedBox(height: Tokens.sm),
+                Text(l.costWeek, style: small),
+                MiniChart(points: [for (final w in rows) ChartPoint('${w['week']}', w['cost'] as num?)], height: 120),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 /// Crop batch page (TODO 17): the batch's details (editable), its growth-stage log, and "Log stage".
 class BatchPage extends ConsumerWidget {
@@ -80,6 +139,7 @@ class BatchPage extends ConsumerWidget {
           AsyncValue(value: != null) => RefreshIndicator(
             onRefresh: () async {
               ref.invalidate(stageLogsProvider(batchId));
+              ref.invalidate(batchWeeksProvider(batchId));
               ref.invalidate(workRowProvider(('crop_batches', batchId)));
               await ref.read(workRowProvider(('crop_batches', batchId)).future);
             },
@@ -101,6 +161,7 @@ class BatchPage extends ConsumerWidget {
                     ),
                   ),
                 ),
+                if (ref.watch(canProvider('reports.view'))) BatchWeeks(batchId: batchId),
                 Padding(
                   padding: const EdgeInsets.only(top: Tokens.md, bottom: Tokens.sm),
                   child: Text(l.stageLog, style: Theme.of(context).textTheme.titleMedium),
@@ -262,7 +323,7 @@ class _BatchFormState extends ConsumerState<BatchForm> {
           : await repo.patch('crop_batches', widget.row!, body);
       ref.invalidate(workListProvider('crop_batches'));
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.saved)));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(saved.queued ? l.savedOffline : l.saved)));
       if (widget.row == null) {
         context.pushReplacement('/work/batch/${saved.id}');
       } else {

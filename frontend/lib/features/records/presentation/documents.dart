@@ -166,14 +166,15 @@ class _InspectionPageState extends ConsumerState<InspectionPage> {
       fields: _specs(context, ref).inspection(),
       canDelete: ref.read(canProvider('compliance.delete')),
       keyPrefix: 'inspections',
+      offline: true,
     );
     if (!ok || !mounted) return;
     widget.onChanged();
     try {
       _row = ApiRow(await ref.read(entityApiProvider).get('/v1/inspections/${_row.id}'));
       setState(() {});
-    } catch (_) {
-      if (mounted) Navigator.of(context).pop(); // deleted
+    } catch (e) {
+      if (ApiException.from(e).status == 404 && mounted) Navigator.of(context).pop(); // deleted
     }
   }
 
@@ -189,6 +190,7 @@ class _InspectionPageState extends ConsumerState<InspectionPage> {
       fields: _specs(context, ref).finding(),
       canDelete: ref.read(canProvider('compliance.delete')),
       keyPrefix: 'finding',
+      offline: true,
     );
     if (ok) await ref.read(entityListProvider(_findings).notifier).refresh();
   }

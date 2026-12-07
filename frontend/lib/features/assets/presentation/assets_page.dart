@@ -264,11 +264,12 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
     final body = await showRecordForm(context, title: l.recordIrrigation, fields: _specs.irrigation(), keyPrefix: 'irrigation');
     if (body == null || !mounted) return;
     try {
-      await ref.read(entityApiProvider).create('/v1/irrigation', {
+      final res = await ref.read(entityApiProvider).createOffline('/v1/irrigation', {
         ...body,
         'done_at': DateTime.now().toUtc().toIso8601String(),
         'device_time': DateTime.now().toUtc().toIso8601String(),
       });
+      if (res == null && mounted) showSavedOffline(context);
     } catch (e) {
       if (mounted) _snack(context, e);
     }
@@ -312,14 +313,16 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
       body['target_type'] = target.split('|').first;
       body['target_id'] = target.split('|').last;
     }
+    var queued = false;
     try {
       if (body['_delete'] == true) {
-        await api.delete('/v1/lab-tests/${r!.id}');
+        queued = await api.send('DELETE', '/v1/lab-tests/${r!.id}') == null;
       } else if (r == null) {
-        await api.create('/v1/lab-tests', body);
+        queued = await api.createOffline('/v1/lab-tests', body) == null;
       } else if (body.isNotEmpty) {
-        await api.patch('/v1/lab-tests/${r.id}', r.version, body);
+        queued = await api.send('PATCH', '/v1/lab-tests/${r.id}', {...body, 'version': r.version}) == null;
       }
+      if (queued && mounted) showSavedOffline(context);
     } catch (e) {
       if (mounted) _snack(context, e);
     }
@@ -465,7 +468,7 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
         if (await _form(l.logHours, [_numField('asset-hours-value', c, l.hourMeter)]) != true) return;
         final v = _num(c);
         if (v == null) return;
-        await repo.logHours(a, v);
+        if (!await repo.logHours(a, v) && mounted) showSavedOffline(context);
       } else {
         final desc = TextEditingController();
         var stopped = false;
@@ -500,7 +503,7 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
           ),
         );
         if (ok != true) return;
-        await repo.reportBreakdown(a.id, desc.text.trim(), stopped);
+        if (!await repo.reportBreakdown(a.id, desc.text.trim(), stopped) && mounted) showSavedOffline(context);
       }
     } catch (e) {
       if (mounted) _snack(context, e);

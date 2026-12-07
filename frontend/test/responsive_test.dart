@@ -30,6 +30,7 @@ import 'package:app/features/farm/presentation/plot_grid_page.dart';
 import 'package:app/features/harvest/data/harvest_repository.dart';
 import 'package:app/features/harvest/presentation/harvest_page.dart';
 import 'package:app/features/harvest/presentation/lot_trace_page.dart';
+import 'package:app/features/harvest/presentation/recall_page.dart';
 import 'package:app/features/harvest/presentation/sale_form_page.dart';
 import 'package:app/features/harvest/presentation/sale_page.dart';
 import 'package:app/features/insights/data/insights_repository.dart';
@@ -464,7 +465,19 @@ class _Harvest extends HarvestRepository {
   @override
   Future<List<HarvestOption>> stores() async => const [HarvestOption('st1', 'Main store near the pump house')];
   @override
-  Future<Map<String, dynamic>> getJson(String path, [Map<String, dynamic>? params]) async => path == '/v1/sale-complaints'
+  Future<Map<String, dynamic>> getJson(String path, [Map<String, dynamic>? params]) async => path.startsWith('/v1/recall')
+      ? {
+          'in_store': 1234567.5,
+          'lots': [
+            {'id': 'l1', 'code': 'L261206-001-12', 'date': '2026-12-06', 'qty': 1234567.5, 'qty_left': 1234.5, 'unit': 'quintal', 'status': 'in_store'},
+          ],
+          'buyers': [
+            {'party_id': 'p1', 'party_name': 'Shri Ganesh Fruit Commission Agents, Vashi APMC', 'qty': 1234567.5, 'sales': [
+              {'sale_id': 's1', 'lot_code': 'L261206-001-12', 'date': '2026-12-06', 'qty': 1234567.5},
+            ]},
+          ],
+        }
+      : path == '/v1/sale-complaints'
       ? {'items': [{'id': 'k1', 'kind': 'residue', 'status': 'open', 'date': '2026-12-07', 'lot_code': 'L261206-001-12', 'details': _long, 'version': 1}]}
       : {'id': 's1', 'party_name': 'Shri Ganesh Fruit Commission Agents, Vashi APMC', 'date': '2026-12-06', 'status': 'confirmed',
           'invoice_no': 'INV-2026-12345', 'total': 1234567.5, 'discount': 1234.5, 'returned': 500, 'paid': 1000,
@@ -707,6 +720,9 @@ void main() {
     // M10c-B8
     'Ask your farm': () => const AskPage(),
     'Vendor clouds': () => const VendorConnectionsPage(),
+    // M10c-B10
+    'Recall (lot)': () => const RecallPage(lotId: 'l1', code: 'L261206-001-12'),
+    'Recall (product)': () => const RecallPage(),
     // M10c-B9: the last two pages outside the matrix
     'Settings': () => const SettingsPage(),
     'Files': () => const MediaPage(),

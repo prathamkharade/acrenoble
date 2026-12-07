@@ -72,7 +72,40 @@ class RecordSpecs {
     ),
     FieldSpec('authority', l.authority, FieldKind.text),
     FieldSpec('findings', l.findingsSummary, FieldKind.multiline),
+    FieldSpec(
+      'corrective_ids',
+      l.correctiveTasks,
+      FieldKind.refs,
+      load: () => _api.options('/v1/activities?sort=-updated_at', (x) => x['title'] as String? ?? ''),
+    ),
     FieldSpec('closed', l.closedLabel, FieldKind.toggle),
+    _notes,
+  ];
+
+  static const knowledgeKinds = ['sop', 'protocol', 'manual', 'training', 'lesson'];
+
+  String knowledgeLabel(String k) => switch (k) {
+    'sop' => l.kSop,
+    'protocol' => l.kProtocol,
+    'manual' => l.kManual,
+    'training' => l.kTraining,
+    _ => l.kLesson,
+  };
+
+  /// SOP / protocol / manual / lesson with its linked documents (`doc_ids`).
+  List<FieldSpec> knowledge() => [
+    FieldSpec('kind', l.kSop, FieldKind.choice, required: true, options: [
+      for (final k in knowledgeKinds) (k, knowledgeLabel(k)),
+    ]),
+    FieldSpec('title', l.titleLabel, FieldKind.text, required: true),
+    FieldSpec('body', l.steps, FieldKind.multiline),
+    FieldSpec('revision', l.revisionLabel, FieldKind.text),
+    FieldSpec(
+      'doc_ids',
+      l.linkedDocuments,
+      FieldKind.refs,
+      load: () => _api.options('/v1/documents', (x) => x['title'] as String? ?? ''),
+    ),
     _notes,
   ];
 

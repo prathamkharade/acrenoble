@@ -73,16 +73,16 @@ class Outbox {
     return w;
   }
 
-  /// Sends one write now; if offline, queues it. Returns the response body or null if queued.
+  /// Sends one write now; if offline, queues it. Returns the response body (empty for 204) or null if queued.
   Future<Map<String, dynamic>?> send(String method, String path, [Map<String, dynamic>? body]) async {
     final key = const Uuid().v4();
     try {
-      final res = await _dio.request<Map<String, dynamic>>(
+      final res = await _dio.request<dynamic>(
         path,
         data: body,
         options: Options(method: method, headers: {'Idempotency-Key': key}),
       );
-      return res.data;
+      return res.data is Map ? (res.data as Map).cast<String, dynamic>() : <String, dynamic>{};
     } catch (e) {
       final err = ApiException.from(e);
       if (!err.isOffline) rethrow;

@@ -116,6 +116,16 @@ class AssetSpecs {
       FieldKind.ref,
       load: () => _api.options('/v1/fields', (x) => x['name'] as String? ?? ''),
     ),
+    FieldSpec(
+      'plot_id',
+      l.plot,
+      FieldKind.ref,
+      helper: l.irrigationPlotHelp,
+      load: () => _api.options(
+        '/v1/plots',
+        (x) => [x['field_name'], x['name']].where((s) => s != null && '$s'.isNotEmpty).join(' · '),
+      ),
+    ),
     FieldSpec('qty', l.waterQty, FieldKind.number, required: true, min: 0),
     FieldSpec('unit', l.unit, FieldKind.choice, required: true, options: const [('l', 'l'), ('kl', 'kl'), ('m3', 'm³')]),
     FieldSpec('hours', l.pumpHours, FieldKind.number, min: 0),

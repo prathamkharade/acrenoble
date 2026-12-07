@@ -129,6 +129,9 @@ type itemIn struct {
 	ReorderQty   opt[float64]   `json:"reorder_qty"`
 	StoreID      opt[uuid.UUID] `json:"store_id"`
 	DefaultPrice opt[float64]   `json:"default_price"`
+	PackName     opt[string]    `json:"pack_name"`
+	PackQty      opt[float64]   `json:"pack_qty"`
+	Density      opt[float64]   `json:"density"`
 	Notes        opt[string]    `json:"notes"`
 	ID           opt[uuid.UUID] `json:"id"`
 	Version      int            `json:"version"`
@@ -209,6 +212,24 @@ func (m *Module) checkItem(c fiber.Ctx, in *itemIn, creating bool) (map[string]a
 			f["notes"] = "invalid"
 		}
 		v["notes"] = in.Notes.V
+	}
+	if in.PackName.Set { // "bag", "box": shown as "bag of 50 kg"
+		n := strings.TrimSpace(in.PackName.V)
+		if len([]rune(n)) > 40 {
+			f["pack_name"] = "invalid"
+		}
+		v["pack_name"] = n
+	}
+	for k, o := range map[string]struct {
+		x   opt[float64]
+		max float64
+	}{"pack_qty": {in.PackQty, 1e9}, "density": {in.Density, 100}} {
+		if o.x.Set {
+			if !o.x.Null && (o.x.V <= 0 || o.x.V > o.max) {
+				f[k] = "invalid"
+			}
+			v[k] = o.x.val()
+		}
 	}
 	if len(f) > 0 {
 		return nil, validation(f)

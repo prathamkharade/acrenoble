@@ -81,6 +81,14 @@ Fonts: bundle your font in `assets/fonts` (pubspec) — never fetch Google Fonts
 - **Writes**: `Outbox.send()` tries immediately; if offline, persists `{method,path,body,id}` and replays in order
   on reconnect with `Idempotency-Key = id` (server dedupes). 409 conflicts / 4xx are surfaced via
   `outbox.failures` and dropped so the queue never blocks. Optimistic items show a "waiting to sync" icon.
+  `send()` returns the body (empty map for 204) or null when queued; screens then say "saved on this phone".
+- **What is queued** (M10c-B10): records, observations, stage logs, task/batch/schedule edits and deletes
+  (`WorkRepository.patch` keeps the edited copy with version + 1, so a second offline edit replays cleanly),
+  task lines (inputs, labour, machine, energy/fuel), stock moves, purchase receive, payments, expenses, ledger,
+  attendance, lots, sales, readings, weather, irrigation, asset hours/breakdowns, maintenance plans + "done",
+  lab tests, and the records screens (`editEntity(offline: true)`: certifications, inspections + findings,
+  risks, ecology, training, cover plans, knowledge). Online only: device commands (never queued), asset and
+  device create, budgets, wages, reversals, approvals, absences (the answer says who took the tasks), uploads.
 - **Conflicts**: entities carry `version`; server rejects stale writes with 409 + `current`. Default policy:
   server wins, user is told and sees the latest copy. For collaborative editing consider CRDTs later.
 - Web: data offline via IndexedDB; app shell offline via `sw.js`.

@@ -14,6 +14,30 @@ List<String> unitFamily(String unit) => switch (unit) {
   _ => [unit],
 };
 
+/// Units a quantity of [item] (an /v1/items row) can be typed in: its unit's family, "pack" when the item
+/// has a pack ("bag of 50 kg"), and the other of weight/volume when it has a density (kg per litre).
+/// The server converts each to the item's unit (stock.Convert).
+List<String> entryUnits(Map<String, dynamic> item) {
+  final unit = item['unit'] as String? ?? '';
+  final fam = unitFamily(unit);
+  final dense = item['density'] != null;
+  return [
+    ...fam,
+    if (dense && fam.contains('kg')) ...unitFamily('l'),
+    if (dense && fam.contains('l')) ...unitFamily('kg'),
+    if (item['pack_qty'] != null) 'pack',
+  ];
+}
+
+/// "bag (50 kg)" for the pack unit, else the unit code.
+String entryUnitLabel(AppLocalizations l, Map<String, dynamic> item, String u) {
+  if (u != 'pack') return u;
+  final name = (item['pack_name'] as String? ?? '').trim();
+  final q = item['pack_qty'] as num?;
+  final qs = q == null ? '' : (q == q.roundToDouble() ? q.toInt().toString() : '$q');
+  return '${name.isEmpty ? l.packLabel : name} ($qs ${item['unit'] ?? ''})';
+}
+
 /// Every unit an item can be kept in.
 const itemUnits = ['kg', 'g', 'quintal', 't', 'l', 'ml', 'kl', 'pcs'];
 
@@ -61,7 +85,7 @@ Future<bool> showStockMoveDialog(BuildContext context, WidgetRef ref, StockRow i
   final qty = TextEditingController();
   final cost = TextEditingController();
   final notes = TextEditingController();
-  final units = unitFamily(item.unit);
+  final units = entryUnits(item.json);
   var unit = item.unit;
   var k = kind;
   String? from = item.json['store_id'] as String?;
@@ -139,7 +163,13 @@ Future<bool> showStockMoveDialog(BuildContext context, WidgetRef ref, StockRow i
                       initialValue: unit,
                       isExpanded: true,
                       decoration: InputDecoration(labelText: l.unit),
-                      items: [for (final u in units) DropdownMenuItem(value: u, child: Text(u))],
+                      items: [
+                        for (final u in units)
+                          DropdownMenuItem(
+                            value: u,
+                            child: Text(entryUnitLabel(l, item.json, u), overflow: TextOverflow.ellipsis),
+                          ),
+                      ],
                       onChanged: (v) => set(() => unit = v ?? unit),
                     ),
                   ),

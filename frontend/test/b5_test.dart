@@ -109,6 +109,10 @@ class _Money extends MoneyRepository {
     sent.add((method, path, body));
     return const {};
   }
+
+  @override
+  Future<Map<String, dynamic>?> sendOffline(String method, String path, Map<String, dynamic> body) =>
+      sendJson(method, path, body);
 }
 
 class _Harvest extends HarvestRepository {

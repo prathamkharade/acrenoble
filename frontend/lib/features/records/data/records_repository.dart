@@ -69,8 +69,9 @@ class RecordsRepository {
   Future<Map<String, dynamic>> markAway(String userId, String from, String to) =>
       _post('/v1/absences', {'user_id': userId, 'from_date': from, 'to_date': to});
 
-  Future<void> addKnowledge(String kind, String title, String body) =>
-      _post('/v1/knowledge', {'kind': kind, 'title': title, 'body': body});
+  /// Returns false when queued offline.
+  Future<bool> addKnowledge(String kind, String title, String body) =>
+      addOffline('/v1/knowledge', {'kind': kind, 'title': title, 'body': body});
 
   /// Returns false when queued offline.
   Future<bool> addOffline(String path, Map<String, dynamic> body) async {

@@ -135,7 +135,17 @@ class StockRepository {
   }
 
   Future<StockRow> createItem(Map<String, dynamic> body) => _post('/v1/items', body);
-  Future<StockRow> receive(String purchaseId) => _post('/v1/purchases/$purchaseId/receive');
+  /// Receive goods (stock in) through the Outbox: works offline, replayed once. Null when queued.
+  Future<StockRow?> receive(String purchaseId) async {
+    final outbox = _outbox;
+    if (outbox == null) return _post('/v1/purchases/$purchaseId/receive');
+    try {
+      final res = await outbox.send('POST', '/v1/purchases/$purchaseId/receive', const {});
+      return res == null ? null : StockRow(res);
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
   Future<StockRow> submit(String purchaseId) => _post('/v1/purchases/$purchaseId/submit');
   Future<StockRow> decide(String approvalId, {required bool approve, String comment = ''}) =>
       _post('/v1/approvals/$approvalId/decide', {'decision': approve ? 'approve' : 'reject', 'comment': comment});

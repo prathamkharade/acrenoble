@@ -20,6 +20,7 @@ import '../features/farm/presentation/plant_page.dart' deferred as plant_page;
 import '../features/farm/presentation/plot_grid_page.dart' deferred as plot_grid;
 import '../features/harvest/presentation/harvest_page.dart' deferred as harvest;
 import '../features/harvest/presentation/lot_trace_page.dart' deferred as lot_trace;
+import '../features/harvest/presentation/recall_page.dart' deferred as recall;
 import '../features/insights/presentation/ask_page.dart' deferred as ask;
 import '../features/insights/presentation/insights_page.dart' deferred as insights;
 import '../features/media/media_page.dart' deferred as media;
@@ -279,6 +280,13 @@ final routerProvider = Provider<GoRouter>((ref) {
                         builder: (_, s) => DeferredPage(
                           lot_trace.loadLibrary,
                           () => lot_trace.LotTracePage(lotId: s.pathParameters['id']!, code: s.uri.queryParameters['code']),
+                        ),
+                      ),
+                      GoRoute(
+                        path: 'recall',
+                        builder: (_, s) => DeferredPage(
+                          recall.loadLibrary,
+                          () => recall.RecallPage(lotId: s.uri.queryParameters['lot'], code: s.uri.queryParameters['code']),
                         ),
                       ),
                     ],

@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/access/org_access.dart';
@@ -25,6 +26,15 @@ class LotTracePage extends ConsumerWidget {
       appBar: AppBar(
         title: Text(code ?? l.trace),
         actions: [
+          if (ref.watch(canProvider('sales.view')))
+            IconButton(
+              key: const Key('trace-recall'),
+              tooltip: l.recall,
+              icon: const Icon(Icons.campaign_outlined),
+              onPressed: () => context.push(
+                '/settings/harvest/recall?lot=$lotId${code == null ? '' : '&code=${Uri.encodeComponent(code!)}'}',
+              ),
+            ),
           if (ref.watch(canProvider('harvest.edit')) && t.value?['lot'] is Map)
             LotActionsButton(
               lot: (t.value!['lot'] as Map).cast<String, dynamic>(),

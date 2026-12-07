@@ -55,13 +55,16 @@ class AssetPage extends ConsumerWidget {
                   fields: sp.asset(),
                   canDelete: ref.read(canProvider('assets.delete')),
                   keyPrefix: 'asset',
+                  offline: true,
                 );
                 if (!ok || !context.mounted) return;
                 try {
                   await ref.read(entityApiProvider).get('/v1/assets/$assetId');
                   ref.invalidate(_assetProvider(assetId));
-                } catch (_) {
-                  if (context.mounted) Navigator.of(context).maybePop(); // deleted
+                } catch (e) {
+                  if (ApiException.from(e).status == 404 && context.mounted) {
+                    Navigator.of(context).maybePop(); // deleted
+                  }
                 }
               },
             ),
@@ -79,6 +82,7 @@ class AssetPage extends ConsumerWidget {
                   fields: sp.breakdown(),
                   fixed: {'asset_id': assetId, 'create_task': true},
                   keyPrefix: 'breakdown',
+                  offline: true,
                 )) {
                   await reload();
                 }
@@ -137,6 +141,7 @@ class AssetPage extends ConsumerWidget {
                               fields: sp.plan(),
                               fixed: {'asset_id': assetId},
                               keyPrefix: 'plan',
+                              offline: true,
                             )) {
                               await reload();
                             }
@@ -164,10 +169,13 @@ class AssetPage extends ConsumerWidget {
                               key: Key('plan-done-${p['name']}'),
                               onPressed: () async {
                                 try {
-                                  await ref.read(entityApiProvider).post('/v1/maintenance-plans/${p['id']}/done', {
-                                    'date': ymd(DateTime.now()),
-                                    'hours': x['hour_meter'],
-                                  });
+                                  final res = await ref
+                                      .read(entityApiProvider)
+                                      .send('POST', '/v1/maintenance-plans/${p['id']}/done', {
+                                        'date': ymd(DateTime.now()),
+                                        'hours': x['hour_meter'],
+                                      });
+                                  if (res == null && context.mounted) showSavedOffline(context);
                                 } catch (e) {
                                   if (context.mounted) showError(context, ApiException.from(e).message);
                                 }
@@ -190,6 +198,7 @@ class AssetPage extends ConsumerWidget {
                                   fields: sp.plan(),
                                   canDelete: ref.read(canProvider('assets.delete')),
                                   keyPrefix: 'plan',
+                                  offline: true,
                                 )) {
                                   await reload();
                                 }
@@ -250,6 +259,7 @@ class BreakdownTile extends ConsumerWidget {
                   fields: sp.breakdown(),
                   canDelete: ref.read(canProvider('assets.delete')),
                   keyPrefix: 'breakdown',
+                  offline: true,
                 )) {
                   await onChanged();
                 }

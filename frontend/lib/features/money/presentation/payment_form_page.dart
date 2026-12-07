@@ -4,7 +4,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
-import '../../../shared/widgets/paged_list_view.dart' show ContentWidth;
+import '../../../shared/widgets/paged_list_view.dart' show ContentWidth, showSavedOffline;
 import '../data/money_repository.dart';
 import 'money_widgets.dart';
 
@@ -170,17 +170,17 @@ class _PaymentFormPageState extends ConsumerState<PaymentFormPage> {
         'notes': _notes.text.trim(),
         'allocations': allocs,
       };
-      if (widget.paymentId == null) {
-        await _repo.sendJson('POST', '/v1/payments', {
-          'id': const Uuid().v7(),
-          'party_id': _party,
-          'direction': _direction,
-          ...body,
-        });
-      } else {
-        await _repo.sendJson('PATCH', '/v1/payments/${widget.paymentId}', {...body, 'version': _version});
-      }
-      if (mounted) Navigator.of(context).pop(true);
+      final res = widget.paymentId == null
+          ? await _repo.sendOffline('POST', '/v1/payments', {
+              'id': const Uuid().v7(),
+              'party_id': _party,
+              'direction': _direction,
+              ...body,
+            })
+          : await _repo.sendOffline('PATCH', '/v1/payments/${widget.paymentId}', {...body, 'version': _version});
+      if (!mounted) return;
+      if (res == null) showSavedOffline(context);
+      Navigator.of(context).pop(true);
     } catch (e) {
       if (mounted) setState(() => _error = ApiException.from(e).message);
     } finally {

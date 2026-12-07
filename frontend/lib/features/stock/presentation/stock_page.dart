@@ -255,9 +255,9 @@ class _PurchaseTile extends ConsumerWidget {
     final canReceive = ref.watch(canProvider('purchases.edit')) || ref.watch(canProvider('stock.create'));
     final canSubmit = ref.watch(canProvider('purchases.create'));
     final repo = ref.read(stockRepositoryProvider);
-    Future<void> act(Future<StockRow> Function() f) async {
+    Future<void> act(Future<StockRow?> Function() f) async {
       try {
-        await f();
+        if (await f() == null && context.mounted) showSavedOffline(context);
       } catch (e) {
         if (context.mounted) _snack(context, e);
       }

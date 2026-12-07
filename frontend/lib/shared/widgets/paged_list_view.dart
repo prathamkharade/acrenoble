@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/app_theme.dart';
 import '../../core/pagination/paged.dart';
+import '../../l10n/gen/app_localizations.dart';
 import 'adaptive_fab.dart';
 
 /// Generic list with pull-to-refresh, infinite scroll, empty/error/offline
@@ -214,3 +215,6 @@ void showError(BuildContext context, Object message) {
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text('$message')));
 }
+
+/// "Saved on this phone; it will sync when online" (a write queued in the Outbox).
+void showSavedOffline(BuildContext context) => showError(context, AppLocalizations.of(context).savedOffline);

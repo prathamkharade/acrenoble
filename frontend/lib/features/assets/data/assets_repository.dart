@@ -24,8 +24,8 @@ class AssetOption {
   final String id, label;
 }
 
-/// Network-first lists with the first page cached offline. Readings and manual weather go through
-/// the [Outbox] with a client id (offline, RULES §8); asset create/edit and breakdowns are online.
+/// Network-first lists with the first page cached offline. Readings, manual weather, hour logs and
+/// breakdowns go through the [Outbox] (offline, RULES §8); asset create and device commands are online.
 class AssetsRepository {
   AssetsRepository(this._dio, this._outbox);
   final Dio _dio;
@@ -62,10 +62,20 @@ class AssetsRepository {
   Future<void> createAsset(Map<String, dynamic> body) =>
       _call('POST', '/v1/assets', {'id': const Uuid().v7(), ...body});
 
-  Future<void> logHours(AssetRow a, num hours) =>
-      _call('PATCH', '/v1/assets/${a.id}', {'hour_meter': hours, 'version': a.version});
+  Future<bool> _queued(String method, String path, Map<String, dynamic> body) async {
+    try {
+      return await _outbox.send(method, path, body) != null;
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
 
-  Future<void> reportBreakdown(String assetId, String description, bool stopped) => _call('POST', '/v1/breakdowns', {
+  /// Through the Outbox (M10c-B10). Returns false when queued offline.
+  Future<bool> logHours(AssetRow a, num hours) =>
+      _queued('PATCH', '/v1/assets/${a.id}', {'hour_meter': hours, 'version': a.version});
+
+  /// Through the Outbox with a client id (M10c-B10). Returns false when queued offline.
+  Future<bool> reportBreakdown(String assetId, String description, bool stopped) => _queued('POST', '/v1/breakdowns', {
     'id': const Uuid().v7(),
     'asset_id': assetId,
     'description': description,
