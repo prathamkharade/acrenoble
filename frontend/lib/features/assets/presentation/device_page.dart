@@ -67,7 +67,7 @@ class DevicePage extends ConsumerWidget {
       try {
         switch (a) {
           case 'edit':
-            if (await editEntity(context, ref, base: '/v1/devices', title: l.edit, row: row, fields: sp.device(), keyPrefix: 'device')) {
+            if (await editEntity(context, ref, base: '/v1/devices', title: l.edit, row: row, fields: sp.device((row.json['model'] as Map?)?['transport'] as String?), keyPrefix: 'device')) {
               reload();
             }
           case 'disable' || 'enable':

@@ -16,6 +16,7 @@ import 'package:app/features/assets/presentation/assets_page.dart';
 import 'package:app/features/assets/presentation/device_page.dart';
 import 'package:app/features/assets/presentation/ingest_keys_page.dart';
 import 'package:app/features/assets/presentation/meter_page.dart';
+import 'package:app/features/assets/presentation/vendor_connections_page.dart';
 import 'package:app/features/auth/presentation/change_password_page.dart';
 import 'package:app/features/auth/presentation/sign_in_page.dart';
 import 'package:app/features/farm/data/farm_repository.dart';
@@ -30,6 +31,7 @@ import 'package:app/features/harvest/presentation/lot_trace_page.dart';
 import 'package:app/features/harvest/presentation/sale_form_page.dart';
 import 'package:app/features/harvest/presentation/sale_page.dart';
 import 'package:app/features/insights/data/insights_repository.dart';
+import 'package:app/features/insights/presentation/ask_page.dart';
 import 'package:app/features/insights/presentation/insights_page.dart';
 import 'package:app/features/money/data/money_repository.dart';
 import 'package:app/features/money/presentation/money_page.dart';
@@ -673,6 +675,9 @@ void main() {
     'Device page (controller)': () => const DevicePage(deviceId: 'd1'),
     'Ingest keys': () => const IngestKeysPage(),
     'Record form (all field kinds)': () => const rf.RecordForm(title: _long, fields: _b7Fields, initial: _b7Initial, canDelete: true),
+    // M10c-B8
+    'Ask your farm': () => const AskPage(),
+    'Vendor clouds': () => const VendorConnectionsPage(),
   };
   for (final s in _sizes.entries) {
     for (final p in pages.entries) {
@@ -1362,6 +1367,10 @@ class _Entity extends EntityApi {
       ]),
       '/v1/commands' => _items([
         {'id': 'cmd1', 'command': 'open', 'status': 'acked', 'requested_at': '2026-12-07T05:30:00Z', 'source': 'app', 'interlock_name': _long},
+      ]),
+      '/v1/ask/settings' => {'available': true, 'enabled': true, 'used_today': 12, 'daily_limit': 50, 'model': 'claude-opus-5-5'},
+      '/v1/vendor-connections' => _items([
+        {'id': 'vc1', 'name': _long, 'devices': 12, 'active': false, 'last_status': 'failed', 'last_error': _long, 'version': 1},
       ]),
       '/v1/ingest-keys' => _items([
         {'id': 'k1', 'name': _long, 'network': 'chirpstack', 'downlink_url': 'https://ns.example/api', 'last_used_at': '2026-12-07T05:30:00Z'},

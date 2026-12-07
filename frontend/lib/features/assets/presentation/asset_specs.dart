@@ -159,9 +159,22 @@ class AssetSpecs {
     _notes,
   ];
 
-  List<FieldSpec> device() => [
+  /// [transport] of the device's model: vendor-api devices pick their vendor cloud, LoRaWAN ones may pin the
+  /// network server key their commands go through (default: the newest one with downlink settings).
+  List<FieldSpec> device([String? transport]) => [
     FieldSpec('name', l.name, FieldKind.text, required: true),
     FieldSpec('farm_id', l.farm, FieldKind.ref, load: _farms),
+    if (transport == 'vendor-api')
+      FieldSpec('connection_id', l.vendorConnection, FieldKind.ref,
+          load: () => _api.options('/v1/vendor-connections', (x) => x['name'] as String? ?? '')),
+    if (transport == 'lorawan' || transport == 'modbus-gw')
+      FieldSpec('downlink_key_id', l.downlinkKey, FieldKind.ref, helper: l.downlinkKeyHelp, load: () async {
+        final r = await _api.get('/v1/ingest-keys');
+        return [
+          for (final k in (r['items'] as List? ?? const []).cast<Map<String, dynamic>>())
+            if (k['network'] != null) (k['id'] as String, k['name'] as String? ?? ''),
+        ];
+      }),
     _notes,
   ];
 

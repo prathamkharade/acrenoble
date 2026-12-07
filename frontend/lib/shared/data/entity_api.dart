@@ -60,6 +60,7 @@ class EntityApi {
       _call('POST', path, {'id': const Uuid().v7(), ...body});
   Future<Map<String, dynamic>> patch(String path, int version, Map<String, dynamic> body) =>
       _call('PATCH', path, {...body, 'version': version});
+  Future<Map<String, dynamic>> put(String path, Map<String, dynamic> body) => _call('PUT', path, body);
   Future<void> delete(String path) => _call('DELETE', path);
 
   /// `items` of a list endpoint as options (id, label); [label] picks the text.

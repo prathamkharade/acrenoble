@@ -6,12 +6,15 @@
 package sensors
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -27,7 +30,11 @@ import (
 	"app/internal/sensors/decode"
 )
 
-type Module struct{ d *kit.Deps }
+type Module struct {
+	d          *kit.Deps
+	vendorOnce sync.Once
+	vendor     *http.Client
+}
 
 // JobAlerts is enqueued by ingest when a value is outside a meter's alert bounds; the worker runs the
 // sensor alert rules for that org (internal/insights.RunSensorAlerts).
@@ -39,7 +46,7 @@ type AlertJob struct {
 
 // Register mounts the org routes. group(prefix) must return a router that already runs Auth + perm.Load + Idempotency.
 func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
-	m := &Module{d}
+	m := &Module{d: d}
 	r := group("/sensor-models")
 	r.Get("/", perm.Require("sensors.view"), m.listModels)
 
@@ -51,6 +58,7 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 	r.Delete("/:id", perm.Require("sensors.delete"), m.deleteDevice)
 	r.Post("/:id/token", perm.Require("sensors.edit"), m.rotateToken)
 	registerAutomation(group, r, m)
+	registerVendor(group, m)
 
 	r = group("/ingest-keys")
 	r.Get("/", perm.Require("sensors.view"), m.listKeys)
@@ -93,7 +101,7 @@ type model struct {
 	Commands []decode.Command `json:"commands"`
 }
 
-func loadModel(c fiber.Ctx, q db.Querier, id uuid.UUID) (model, error) {
+func loadModel(c context.Context, q db.Querier, id uuid.UUID) (model, error) {
 	var x model
 	var raw, cmds []byte
 	err := q.QueryRow(c, `SELECT id, code, decoder, metrics, commands FROM sensor_models WHERE id=$1`, id).Scan(&x.ID, &x.Code, &x.Decoder, &raw, &cmds)
@@ -221,6 +229,58 @@ type deviceIn struct {
 	Notes      *string           `json:"notes"`
 	Alerts     map[string]bounds `json:"alerts"` // per metric key; overrides the model's default bounds
 	Version    int               `json:"version"`
+	// null or "" clears; a vendor connection (vendor-api models) and a downlink key (ingest key with downlink settings)
+	ConnectionID  optID `json:"connection_id"`
+	DownlinkKeyID optID `json:"downlink_key_id"`
+}
+
+// optID tells "absent" (set=false) from null / "" (set, clear) and an id.
+type optID struct {
+	set bool
+	v   string
+}
+
+func (o *optID) UnmarshalJSON(b []byte) error {
+	o.set = true
+	if string(b) == "null" {
+		return nil
+	}
+	return json.Unmarshal(b, &o.v)
+}
+
+// links checks connection_id / downlink_key_id against the org and puts them in set (nil = clear).
+func links(c fiber.Ctx, q db.Querier, org uuid.UUID, in *deviceIn, f map[string]string, set map[string]any) error {
+	for _, l := range []struct {
+		v     optID
+		col   string
+		check string
+	}{
+		{in.ConnectionID, "connection_id", `SELECT 1 FROM vendor_connections WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL`},
+		{in.DownlinkKeyID, "downlink_key_id", `SELECT 1 FROM ingest_keys WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL AND network IS NOT NULL`},
+	} {
+		if !l.v.set {
+			continue
+		}
+		if l.v.v == "" {
+			set[l.col] = nil
+			continue
+		}
+		id, err := uuid.Parse(l.v.v)
+		if err != nil {
+			f[l.col] = "invalid"
+			continue
+		}
+		ok, err := exists(c, q, l.check, id, org)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			f[l.col] = "invalid"
+			continue
+		}
+		set[l.col] = id
+	}
+	return nil
 }
 
 var extRe = regexp.MustCompile(`^[0-9a-z_-]{4,64}$`)
@@ -360,6 +420,10 @@ func (m *Module) createDevice(c fiber.Ctx) error {
 			f["notes"] = "too_long"
 		}
 	}
+	ln := map[string]any{}
+	if err := links(c, q, org, &in, f, ln); err != nil {
+		return err
+	}
 	if len(f) > 0 {
 		return validation(f)
 	}
@@ -386,8 +450,10 @@ func (m *Module) createDevice(c fiber.Ctx) error {
 	if in.TargetType != nil && *in.TargetType != "" {
 		tt, tid = in.TargetType, in.TargetID
 	}
-	if _, err := tx.Exec(c, `INSERT INTO devices(id, org_id, farm_id, model_id, ext_id, name, token_hash, target_type, target_id, notes, created_by, updated_by)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)`, id, org, *farm, mod.ID, ext, nm, m.hash("device", tok), tt, tid, notes, by); err != nil {
+	if _, err := tx.Exec(c, `INSERT INTO devices(id, org_id, farm_id, model_id, ext_id, name, token_hash, target_type, target_id, notes, created_by, updated_by,
+			connection_id, downlink_key_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12,$13)`, id, org, *farm, mod.ID, ext, nm, m.hash("device", tok), tt, tid, notes, by,
+		ln["connection_id"], ln["downlink_key_id"]); err != nil {
 		return err
 	}
 	for _, x := range mod.Metrics {
@@ -511,10 +577,13 @@ func (m *Module) updateDevice(c fiber.Ctx) error {
 			set["farm_id"] = *farm
 		}
 	}
+	org, by := httpx.OrgID(c), httpx.UserID(c)
+	if err := links(c, m.d.DB, org, &in, f, set); err != nil {
+		return err
+	}
 	if len(f) > 0 {
 		return validation(f)
 	}
-	org, by := httpx.OrgID(c), httpx.UserID(c)
 	tx, err := m.d.DB.Begin(c)
 	if err != nil {
 		return err

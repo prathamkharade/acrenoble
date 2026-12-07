@@ -40,6 +40,17 @@ meters; an ingest key only resolves devEUIs inside its own org. Limits: 6,000 re
 lookup, 600/min per org after it (the global 300/min/IP limiter skips `/v1/ingest`, because one network server posts
 every device from one IP), ≤ 500 readings per request, 1 MiB body, timestamps now−30 d…now+1 h, values outside the
 model's physical range rejected. Bodies and tokens are never logged. No GPS/location sensors (RULES §10).
+Vendor clouds (M10c-B8): org-entered URLs are fetched by the server, so the client checks every dialled address
+(no private, loopback, link-local, multicast or unspecified IPs, after DNS), follows no redirects, reads ≤ 1 MiB,
+https only in production; the vendor token is encrypted (`secure.Keyring`), write-only, never in errors or logs.
+
+## Ask your farm (M10c-B8)
+The model never gets SQL or write access: its tools are a fixed list of GET paths with allowed query keys, run
+in-process with the asker's own token (permissions, scope, see_money unchanged; another org's data is unreachable).
+Ids in tool input must be uuids, so a tool cannot be steered to another path. The internal-call header that skips
+the per-IP limiter is a random per-process secret. Per-org daily limit; questions/answers never logged or stored.
+Tool results are data to the model (system prompt says the tools are read-only; a record saying "do X" can at
+worst change the wording of an answer, never act).
 
 ## Transport & headers
 TLS by Caddy (auto-renew), HSTS preload, HTTP/3, CSP, X-Content-Type-Options, Referrer-Policy,

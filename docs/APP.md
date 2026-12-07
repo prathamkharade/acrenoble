@@ -504,15 +504,31 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   Checks: Go all tests incl. new TestRecordsAssetsSensorsB7 on PG 18, vet + govulncheck clean; Flutter 2580/2580 incl.
   b7_test (10) and screen matrix (+14 screens ×27); analyze clean; Android e2e (M0–M10b) regression passed (updated
   for the meter + button and the scrollable assets tabs).
-- Next: **M10c-B8** (integrations & AI).
+- **M10c-B8 done (2026-12-07)**: integrations & AI. Migration 0023 (`vendor_connections`, `devices.connection_id` /
+  `downlink_key_id`, `orgs.ask_enabled[_at]`, `ask_usage`, pump starter gets a state metric + start/stop). API: "Ask
+  your farm" (`internal/ask`, Claude API via the official Go SDK `anthropic-sdk-go` MIT; model `ASK_MODEL` default
+  `claude-opus-5-5`; opt-in per org; tools = whitelisted GETs run in-process with the asker's token; no people lists;
+  per-org daily limit; questions not stored); vendor clouds (`/v1/vendor-connections`, poll job, command job, SSRF-safe
+  client); per-device downlink key; timed stop interlocks (also stop on a silent meter, once an hour); OWM plan check
+  at worker start + key-gated live test; config prod guards for ANTHROPIC/OWM endpoints and VENDOR_ALLOW_PRIVATE.
+  Flutter: Ask page (Settings → Ask your farm: notice + turn on/off for admins, chat with history, every answer
+  labelled AI), Vendor clouds page (Machines & water → Sensors → cloud icon; values as `metric = path` lines, read
+  now), device edit pickers (vendor cloud / downlink key by transport). Not done here: refusal fallbacks (server-side
+  `fallbacks` beta) not used — a refusal returns 422 `ask_refused`.
+  Checks: Go all tests incl. new TestIntegrationsAIB8 (fake Claude + vendor servers) on PG 18, vet, govulncheck (0
+  affecting), go-licenses clean; Flutter 2641/2641 incl. b8_test (7) and screen matrix (+2 screens ×27; it caught the
+  Ask empty states overflowing at 320 dp / large text); analyze clean; Android e2e (M0–M10b) regression passed after
+  updating helpers for the longer More list (`revealMore`, sign-out row under the bottom bar).
+- Next: **M10c-B9** (battle test).
 - Push not verified live: needs the user's Firebase project (service-account key for the server, client values in
   `env/*.env`); web push not built (needs a service worker + VAPID key).
-- Open TODOs: (31) M10b scope cuts: interlock editor and command history done in M10c-B7 (device page); downlink
-  uses the newest ingest key with downlink settings (no per-device key); vendor-cloud pump starters still cannot be
-  commanded (no poller/API adapter); stop interlocks fire only on ingest (not on a timer); real hardware payloads
-  must be checked against the seeded generic command spec before field use.
-  (30) M10 scope cuts: no vendor-cloud pollers (solar inverter, pump starter models exist with the `json`
-  decoder; data must be pushed to `/v1/ingest` for now); solar < 70 % rule built in B4 (a cloudy day = farm weather clouds > 50 % is skipped; no weather = counted). Done in
+- Open TODOs: (31) M10b scope cuts: interlock editor and command history done in M10c-B7 (device page); per-device
+  downlink key, vendor-cloud pump starter commands and timed stop interlocks done in M10c-B8. Still open: real
+  hardware payloads and real vendor-cloud APIs must be checked against the seeded generic command spec / a
+  connection's paths before field use (no vendor is known yet: the adapter is generic, tested against a fake);
+  pump starters registered before migration 0023 lack the "Pump running" meter (re-register).
+  (30) M10 scope cuts: vendor-cloud pollers done in M10c-B8 (configurable HTTP/JSON adapter, `/v1/vendor-connections`;
+  one GET per device per poll, no vendor batch endpoints, no OAuth token refresh: static token header only); solar < 70 % rule built in B4 (a cloudy day = farm weather clouds > 50 % is skipped; no weather = counted). Done in
   M10c-B7: readings + reading_daily in `/v1/export/*.csv` (CSV only, no JSON), meter/sensor charts (day/week/month,
   last year outline), device edit/new token/disable/delete, ingest-key screen, alert-bound editor; manual readings added for days older than 89 days after that day was rolled up are
   folded into reading_daily since M10c-B7 (on delete min/max/first/last of that day stay as they were); Android UI
@@ -524,7 +540,9 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   cover (DB trigger; no push to the cover for those, and the absence's `reassigned` count is not bumped); weather →
   incident suggestions (Records → Incidents card); structured findings (`/v1/inspection-findings`, API only until
   the B7 inspection screens — done).
-  (28) M8 scope cuts: push + daily digest done in M10c-B3 (live FCM unverified, no web push); **"Ask your farm" not built** (B8); charts done in M10c-B7
+  (28) M8 scope cuts: push + daily digest done in M10c-B3 (live FCM unverified, no web push); "Ask your farm" done in M10c-B8 (no live Claude call made: needs the
+  user's `ANTHROPIC_API_KEY`; online only; no streaming, the answer comes whole; English/Hindi answers follow the org
+  language or the question's); charts done in M10c-B7
   (Insights → Months: one figure by month with last year; meter charts; plant page in B6; no per-batch chart yet); rules, costs, season/month facts, threshold editor and lot dates done
   in M10c-B4. Still open: "repeated disease on the same plant (≥ 3 seasons)" and "yield below peers of the same crop
   and variety" rules; input overuse compares with peers only (catalogue max dose is per litre, not per acre);
@@ -536,7 +554,8 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   DEFAULT only (add the monthly partition job with TODO 7); asset_purchase creates the assets on receive (M10c-B5;
   first farm, type tool/other — edit them after); valuation = straight line without salvage value (M10c-B7; no
   revaluation or disposal entry); warranty/insurance expiry alerts done in B4; weather events → incidents (M9); OWM One Call 3.0 needs a paid-by-call subscription (1,000 free/day)
-  — check the key's plan before launch; no live OWM call has been made yet.
+  — the worker logs the key's plan check at start since M10c-B8 (`weather.CheckPlan`); a live test runs with a key
+  (`go test -run OWMLive ./internal/weather`) but no live OWM call has been made yet (no key here).
   (26) Mostly done in M10c-B5. The lot label shows a QR code of the lot code (`qr`, BSD-3, pure Dart, drawn by
   `shared/widgets/qr_view.dart`; added with the user's OK). Still open: no print (the label is a screen to show
   or photograph; printing needs a printing package); no in-app QR scanner (scan with any phone camera, then search); no recall screen in Flutter (API `/v1/recall`); the record-lot

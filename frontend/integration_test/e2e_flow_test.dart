@@ -255,10 +255,27 @@ Future<void> _tapSignIn(WidgetTester t, {bool refreshTotp = false}) async {
   }
 }
 
+/// The More list is lazy and keeps its scroll position, and it grew in M10c-B8 (Ask your farm): from the top, scroll
+/// down until the tile is built, then bring it into view.
+Future<void> revealMore(WidgetTester t, String key) async {
+  await pumpUntil(t, find.byType(ListView));
+  await t.fling(find.byType(ListView).first, const Offset(0, 2000), 3000);
+  await settle(t);
+  for (var i = 0; i < 20 && find.byKey(Key(key)).evaluate().isEmpty; i++) {
+    await t.drag(find.byType(ListView).first, const Offset(0, -200));
+    await settle(t);
+  }
+  await t.ensureVisible(find.byKey(Key(key)));
+  await settle(t);
+}
+
 Future<void> signOutFromSettings(WidgetTester t) async {
   await pumpUntil(t, find.byType(ListView));
   await t.scrollUntilVisible(find.text('Sign out'), 200, scrollable: find.byType(Scrollable).last);
-  await t.tap(find.text('Sign out').first);
+  // The longer More list (Ask your farm, M10c-B8) can leave Sign out under the bottom bar, where a tap lands on
+  // the bar: call the row's action instead (signing out is not what this helper tests).
+  await t.pumpAndSettle();
+  t.widget<ListTile>(find.ancestor(of: find.text('Sign out').first, matching: find.byType(ListTile)).first).onTap!();
   await pumpUntil(t, find.widgetWithText(TextField, 'Username'));
 }
 
@@ -561,7 +578,7 @@ Future<void> _flow(WidgetTester t) async {
     // ===== M4: stock, purchases with approval, inputs at FIFO, PHI
     step('stock UI: add item');
     await t.tap(find.text('Settings').last);
-    await pumpUntil(t, find.byKey(const Key('more-stock')));
+    await revealMore(t, 'more-stock');
     await settle(t);
     await t.tap(find.byKey(const Key('more-stock')));
     await pumpUntil(t, find.byKey(const Key('stock-add-item')));
@@ -620,7 +637,7 @@ Future<void> _flow(WidgetTester t) async {
 
     step('approvals UI: owner approves');
     await t.tap(find.byTooltip('Back'));
-    await pumpUntil(t, find.byKey(const Key('more-approvals')));
+    await revealMore(t, 'more-approvals');
     await settle(t);
     await t.tap(find.byKey(const Key('more-approvals')));
     await pumpUntil(t, find.textContaining('Requested by Sanjay'));
@@ -631,7 +648,7 @@ Future<void> _flow(WidgetTester t) async {
 
     step('stock UI: receive purchase');
     await t.tap(find.byTooltip('Back'));
-    await pumpUntil(t, find.byKey(const Key('more-stock')));
+    await revealMore(t, 'more-stock');
     await settle(t);
     await t.tap(find.byKey(const Key('more-stock')));
     await pumpUntil(t, find.text('Purchases'));
@@ -679,7 +696,7 @@ Future<void> _flow(WidgetTester t) async {
 
     step('stock UI shows the issue');
     await t.tap(find.byTooltip('Back'));
-    await pumpUntil(t, find.byKey(const Key('more-stock')));
+    await revealMore(t, 'more-stock');
     await settle(t);
     await t.tap(find.byKey(const Key('more-stock')));
     await pumpUntil(t, find.text('90 l in stock'));
@@ -847,7 +864,7 @@ Future<void> _flow(WidgetTester t) async {
     await settle(t);
     // The Settings branch keeps its last sub-page (Stock): go back to the list.
     if (find.byTooltip('Back').evaluate().isNotEmpty) await t.tap(find.byTooltip('Back').last);
-    await pumpUntil(t, find.byKey(const Key('more-harvest')));
+    await revealMore(t, 'more-harvest');
     await settle(t);
     await t.tap(find.byKey(const Key('more-harvest')));
     await pumpUntil(t, find.byKey(const Key('harvest-record')));

@@ -10,6 +10,7 @@ import '../features/assets/presentation/assets_page.dart' deferred as assets;
 import '../features/assets/presentation/device_page.dart' deferred as device_page;
 import '../features/assets/presentation/ingest_keys_page.dart' deferred as ingest_keys;
 import '../features/assets/presentation/meter_page.dart' deferred as meter_page;
+import '../features/assets/presentation/vendor_connections_page.dart' deferred as vendors;
 import '../features/auth/application/auth_controller.dart';
 import '../features/auth/presentation/change_password_page.dart' deferred as change_password;
 import '../features/auth/presentation/sign_in_page.dart';
@@ -19,6 +20,7 @@ import '../features/farm/presentation/plant_page.dart' deferred as plant_page;
 import '../features/farm/presentation/plot_grid_page.dart' deferred as plot_grid;
 import '../features/harvest/presentation/harvest_page.dart' deferred as harvest;
 import '../features/harvest/presentation/lot_trace_page.dart' deferred as lot_trace;
+import '../features/insights/presentation/ask_page.dart' deferred as ask;
 import '../features/insights/presentation/insights_page.dart' deferred as insights;
 import '../features/media/media_page.dart' deferred as media;
 import '../features/money/presentation/money_page.dart' deferred as money;
@@ -250,6 +252,10 @@ final routerProvider = Provider<GoRouter>((ref) {
                         path: 'keys',
                         builder: (_, _) => DeferredPage(ingest_keys.loadLibrary, () => ingest_keys.IngestKeysPage()),
                       ),
+                      GoRoute(
+                        path: 'vendors',
+                        builder: (_, _) => DeferredPage(vendors.loadLibrary, () => vendors.VendorConnectionsPage()),
+                      ),
                     ],
                   ),
                   GoRoute(
@@ -259,6 +265,10 @@ final routerProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'insights',
                     builder: (_, _) => DeferredPage(insights.loadLibrary, () => insights.InsightsPage()),
+                  ),
+                  GoRoute(
+                    path: 'ask',
+                    builder: (_, _) => DeferredPage(ask.loadLibrary, () => ask.AskPage()),
                   ),
                   GoRoute(
                     path: 'harvest',

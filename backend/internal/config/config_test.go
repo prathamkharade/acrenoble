@@ -17,6 +17,9 @@ func prodConfig() *Config {
 		S3AccessKey:   "real-access",
 		S3SecretKey:   "real-secret",
 		CORSOrigins:   []string{"https://app.example.com"},
+
+		AnthropicEndpoint:   "https://api.anthropic.com",
+		OpenWeatherEndpoint: "https://api.openweathermap.org",
 	}
 }
 
@@ -80,6 +83,28 @@ func TestValidateFCMServiceAccount(t *testing.T) {
 	} {
 		c := prodConfig()
 		c.FCMServiceAccount, c.FCMEndpoint = good, "https://fcm.googleapis.com"
+		mod(c)
+		if c.validate() == nil {
+			t.Errorf("%s: expected validation error", name)
+		}
+	}
+}
+
+func TestValidateIntegrationsProd(t *testing.T) {
+	t.Setenv("DATA_ENC_KEY", "cmVhbA==")
+	t.Setenv("DATA_INDEX_KEY", "cmVhbA==")
+	c := prodConfig()
+	c.AnthropicKey = "sk-ant-real"
+	if err := c.validate(); err != nil {
+		t.Fatalf("real key rejected: %v", err)
+	}
+	for name, mod := range map[string]func(*Config){
+		"anthropic dev key":       func(c *Config) { c.AnthropicKey = "DEV-ONLY" },
+		"anthropic fake endpoint": func(c *Config) { c.AnthropicEndpoint = "http://127.0.0.1:9999" },
+		"owm fake endpoint":       func(c *Config) { c.OpenWeatherEndpoint = "http://127.0.0.1:9999" },
+		"vendor private":          func(c *Config) { c.VendorAllowPrivate = true },
+	} {
+		c := prodConfig()
 		mod(c)
 		if c.validate() == nil {
 			t.Errorf("%s: expected validation error", name)

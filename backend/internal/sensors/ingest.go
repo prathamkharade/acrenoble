@@ -1,6 +1,7 @@
 package sensors
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -60,7 +61,7 @@ var errToken = httpx.Err(401, "invalid_token", "Unknown or revoked token")
 
 // RegisterIngest mounts the token-authenticated ingest routes on r (no user auth, no idempotency).
 func RegisterIngest(r fiber.Router, d *kit.Deps) {
-	m := &Module{d}
+	m := &Module{d: d}
 	perOrg := m.orgLimit
 	// one network server posts every device from one IP, so the global per-IP limit skips /v1/ingest
 	// (server.go) and this looser one applies before any token lookup
@@ -242,7 +243,7 @@ type meterRef struct {
 
 // store decodes, validates and writes one device's readings in one transaction. Items with a zero ts and no
 // values/payload (already rejected by the caller) are skipped.
-func (m *Module) store(c fiber.Ctx, dv device, items []item, h health) (result, error) {
+func (m *Module) store(c context.Context, dv device, items []item, h health) (result, error) {
 	res := result{Rejected: []rejected{}}
 	mod, err := loadModel(c, m.d.DB, dv.Model)
 	if err != nil {

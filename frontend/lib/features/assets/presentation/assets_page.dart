@@ -112,6 +112,13 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
               icon: const Icon(Icons.key_outlined),
               onPressed: () => context.push('/settings/assets/keys'),
             ),
+          if (current == 'sensors')
+            IconButton(
+              key: const Key('vendor-connections'),
+              tooltip: l.vendorConnections,
+              icon: const Icon(Icons.cloud_sync_outlined),
+              onPressed: () => context.push('/settings/assets/vendors'),
+            ),
         ],
         bottom: TabBar(
           controller: _tc,

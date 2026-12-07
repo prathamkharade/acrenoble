@@ -4,7 +4,11 @@ package server
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
+	"io"
+	"net/http"
 	"strings"
 	"time"
 
@@ -16,6 +20,7 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/requestid"
 
 	"app/internal/approvals"
+	"app/internal/ask"
 	"app/internal/assets"
 	"app/internal/auth"
 	"app/internal/catalog"
@@ -58,6 +63,9 @@ func New(d *kit.Deps) *fiber.App {
 		fc.TrustProxyConfig = fiber.TrustProxyConfig{Proxies: cfg.Proxies, Loopback: true, Private: true}
 	}
 	app := fiber.New(fc)
+	// "Ask your farm" reads through the API itself; its in-process calls skip the per-IP limiter (they all
+	// come from one fake address) and carry this per-process secret instead.
+	internal := randHex()
 
 	app.Use(
 		recoverer.New(),
@@ -74,7 +82,9 @@ func New(d *kit.Deps) *fiber.App {
 		limiter.New(limiter.Config{ // global per-IP ceiling; per-route limits are stricter
 			Max: 300, Expiration: time.Minute,
 			// sensor ingest has its own per-IP and per-org limits (a network server posts every device from one IP)
-			Next:         func(c fiber.Ctx) bool { return strings.HasPrefix(c.Path(), "/v1/ingest") },
+			Next: func(c fiber.Ctx) bool {
+				return strings.HasPrefix(c.Path(), "/v1/ingest") || c.Get(internalHeader) == internal
+			},
 			LimitReached: func(fiber.Ctx) error { return httpx.ErrRateLimited },
 		}),
 	)
@@ -144,11 +154,36 @@ func New(d *kit.Deps) *fiber.App {
 	insights.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	records.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	sensors.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
+	ask.Register(v1.Group("/ask", requireAuth, member, idem), d, func(ctx context.Context, path, authz string) (int, []byte, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "/v1"+path, nil)
+		if err != nil {
+			return 0, nil, err
+		}
+		req.Header.Set(fiber.HeaderAuthorization, authz)
+		req.Header.Set(internalHeader, internal)
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 20 * time.Second, FailOnTimeout: true})
+		if err != nil {
+			return 0, nil, err
+		}
+		defer resp.Body.Close()
+		b, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		return resp.StatusCode, b, err
+	})
 	// ↑ register new org modules here: x.Register(v1.Group("/x", requireAuth, member, idem), d)
 	//   and gate each route with perm.Require("<module>.<action>").
 
 	app.Use(func(fiber.Ctx) error { return httpx.ErrNotFound })
 	return app
+}
+
+const internalHeader = "X-Internal-Call"
+
+func randHex() string {
+	b := make([]byte, 24)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b)
 }
 
 // NewWorker registers every background job and periodic task.
@@ -190,11 +225,25 @@ func NewWorker(d *kit.Deps, email notify.EmailSender, sms notify.SMSSender) *job
 	w.Every(time.Hour, "privacy.retention", users.Retention(d))
 	w.Every(15*time.Minute, "work.schedules", work.GenerateAll(d.DB))
 	w.Every(15*time.Minute, "assets.maintenance", assets.GenerateAll(d.DB))
-	w.Every(time.Hour, "weather.fetch", weather.Job(d.DB, weather.NewOWM(d.Cfg.OpenWeatherKey)))
+	owm := weather.NewOWM(d.Cfg.OpenWeatherKey, d.Cfg.OpenWeatherEndpoint)
+	if o, ok := owm.(*weather.OWM); ok { // TODO 27: say once at start what the key's plan allows
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if p := o.CheckPlan(ctx); p == weather.PlanOK {
+				d.Log.Info("openweathermap: key works with One Call 3.0")
+			} else {
+				d.Log.Warn("openweathermap: plan check failed; API weather will not update", "result", p)
+			}
+		}()
+	}
+	w.Every(time.Hour, "weather.fetch", weather.Job(d.DB, owm))
 	w.Every(time.Hour, "insights.nightly", insights.Job(d.DB))
 	w.Handle(sensors.JobDownlink, sensors.DownlinkJob(d))
+	w.Handle(sensors.JobVendorCommand, sensors.VendorCommandJob(d))
 	w.Every(time.Hour, "sensors.rollup", sensors.Job(d.DB))
 	w.Every(time.Minute, "sensors.commands", sensors.Sweep(d.DB))
+	w.Every(time.Minute, "sensors.vendor_poll", sensors.VendorPoll(d))
 	fcm, err := push.NewFCM(d.Cfg.FCMServiceAccount, d.Cfg.FCMEndpoint)
 	if err != nil { // config.validate already checked the key; a PEM that does not parse lands here
 		d.Log.Error("push disabled", "err", err)

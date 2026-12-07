@@ -16,7 +16,8 @@ package sensors
 // the device, or by an uplink whose state metric reports the command's expected value. Commands not acked
 // within 30 min of the confirm fail (Sweep). On-commands carry a duration: the device switches itself off.
 // Stop interlocks queue the model's safe command without a confirm when their meter crosses the value while the
-// actuator reports on (unknown state: no automatic stop).
+// actuator reports on (unknown state: no automatic stop): on ingest, and every minute (TimedStops), which also
+// stops on no reading for max_age_minutes.
 
 import (
 	"bytes"
@@ -516,15 +517,23 @@ func (m *Module) cancelCommand(c fiber.Ctx) error {
 
 // dispatch queues a downlink job when the device is on LoRaWAN and the org has a network server with downlink
 // settings; otherwise the command waits for the device to pull it.
+// Vendor-cloud devices (vendor-api models on a connection with a command path) get a vendor command job.
 func dispatch(ctx context.Context, q db.Querier, org, device, id uuid.UUID) error {
-	var ok bool
+	var lora, vendor bool
 	err := q.QueryRow(ctx, `SELECT sm.transport IN ('lorawan','modbus-gw') AND EXISTS(SELECT 1 FROM ingest_keys k
-			WHERE k.org_id=$1 AND k.deleted_at IS NULL AND k.network IS NOT NULL)
-		FROM devices d JOIN sensor_models sm ON sm.id=d.model_id WHERE d.id=$2 AND d.org_id=$1`, org, device).Scan(&ok)
-	if err != nil || !ok {
+			WHERE k.org_id=$1 AND k.deleted_at IS NULL AND k.network IS NOT NULL),
+			sm.transport='vendor-api' AND EXISTS(SELECT 1 FROM vendor_connections vc WHERE vc.id=d.connection_id AND vc.org_id=$1
+				AND vc.deleted_at IS NULL AND vc.active AND vc.command_path IS NOT NULL)
+		FROM devices d JOIN sensor_models sm ON sm.id=d.model_id WHERE d.id=$2 AND d.org_id=$1`, org, device).Scan(&lora, &vendor)
+	switch {
+	case err != nil:
 		return err
+	case lora:
+		return jobs.Enqueue(ctx, q, JobDownlink, DownlinkJobIn{OrgID: org, CommandID: id}, jobs.MaxAttempts(4))
+	case vendor:
+		return jobs.Enqueue(ctx, q, JobVendorCommand, DownlinkJobIn{OrgID: org, CommandID: id}, jobs.MaxAttempts(4))
 	}
-	return jobs.Enqueue(ctx, q, JobDownlink, DownlinkJobIn{OrgID: org, CommandID: id}, jobs.MaxAttempts(4))
+	return nil
 }
 
 // ---------------------------------------------------------------- ingest side (device token)
@@ -587,25 +596,40 @@ func afterIngest(ctx context.Context, tx pgx.Tx, org, device uuid.UUID, latest m
 	if len(meters) == 0 {
 		return nil
 	}
-	rows, err := tx.Query(ctx, `SELECT i.id, i.device_id, i.name, mt.last_value::float8, sm.commands
+	return stops(ctx, tx, org, meters)
+}
+
+// stops queues the safe command for actuators that are on whose stop interlock trips. meters != nil: only
+// interlocks on those meters (just written; reading past the value). meters == nil: the timed check (every
+// minute, TimedStops): a reading past the value, or no reading for max_age_minutes (a silent sensor must not
+// leave a pump running blind); an interlock that already stopped its device in the last hour is skipped.
+func stops(ctx context.Context, tx pgx.Tx, org uuid.UUID, meters []uuid.UUID) error {
+	timed := meters == nil
+	rows, err := tx.Query(ctx, `SELECT i.id, i.device_id, i.name, mt.last_value::float8, sm.commands,
+			mt.last_value IS NULL OR mt.last_ts IS NULL OR mt.last_ts < now() - make_interval(mins => i.max_age_minutes)
 		FROM interlocks i JOIN meters mt ON mt.id=i.meter_id JOIN devices d ON d.id=i.device_id AND d.deleted_at IS NULL AND d.status='active'
 		JOIN sensor_models sm ON sm.id=d.model_id
-		WHERE i.org_id=$1 AND i.meter_id = ANY($2) AND i.kind='stop' AND i.active AND i.deleted_at IS NULL
-		  AND ((i.op='below' AND mt.last_value < i.value) OR (i.op='above' AND mt.last_value > i.value))`, org, meters)
+		WHERE i.org_id=$1 AND i.kind='stop' AND i.active AND i.deleted_at IS NULL
+		  AND ($2::uuid[] IS NULL OR i.meter_id = ANY($2))
+		  AND ((i.op='below' AND mt.last_value < i.value) OR (i.op='above' AND mt.last_value > i.value)
+		    OR ($3 AND (mt.last_value IS NULL OR mt.last_ts IS NULL OR mt.last_ts < now() - make_interval(mins => i.max_age_minutes))))
+		  AND NOT ($3 AND EXISTS(SELECT 1 FROM device_commands c WHERE c.interlock_id=i.id AND c.source='interlock'
+		    AND c.requested_at > now() - interval '1 hour'))`, org, meters, timed)
 	if err != nil {
 		return err
 	}
 	type hit struct {
 		id, device uuid.UUID
 		name       string
-		value      float64
+		value      *float64
+		stale      bool
 		cmds       []decode.Command
 	}
 	var hits []hit
 	for rows.Next() {
 		var h hit
 		var raw []byte
-		if err := rows.Scan(&h.id, &h.device, &h.name, &h.value, &raw); err != nil {
+		if err := rows.Scan(&h.id, &h.device, &h.name, &h.value, &raw, &h.stale); err != nil {
 			rows.Close()
 			return err
 		}
@@ -646,13 +670,17 @@ func afterIngest(ctx context.Context, tx pgx.Tx, org, device uuid.UUID, latest m
 			return err
 		}
 		id := uuid.Must(uuid.NewV7())
-		reason := fmt.Sprintf("Interlock: %s (reading %g)", h.name, h.value)
+		what := "no recent reading"
+		if h.value != nil && !(timed && h.stale) {
+			what = fmt.Sprintf("reading %g", *h.value)
+		}
+		reason := fmt.Sprintf("Interlock: %s (%s)", h.name, what)
 		iid := h.id
 		if err := insertCommand(ctx, tx, id, org, h.device, *safe, 0, "queued", "interlock", &iid, reason, nil); err != nil {
 			return err
 		}
 		if err := history.Record(ctx, tx, history.Entry{OrgID: org, Entity: "device_commands", EntityID: id, Op: "create", Source: "sensor",
-			Diff: map[string]any{"command": safe.Key, "interlock": h.name}}); err != nil {
+			Diff: map[string]any{"command": safe.Key, "interlock": h.name, "timed": timed}}); err != nil {
 			return err
 		}
 		if err := dispatch(ctx, tx, org, h.device, id); err != nil {
@@ -666,8 +694,9 @@ func afterIngest(ctx context.Context, tx pgx.Tx, org, device uuid.UUID, latest m
 		dev := h.device
 		if err := push.EventAlert(ctx, tx, org, push.Event{Rule: "interlock_stop", Key: id.String(), Severity: "high",
 			Entity: "devices", EntityID: &dev, Module: "automation",
-			Title:  fmt.Sprintf("%s stopped: %s (reading %g)", devName, h.name, h.value),
-			Params: map[string]any{"command_id": id, "command": safe.Key, "interlock_id": h.id, "interlock": h.name, "value": h.value}}); err != nil {
+			Title: fmt.Sprintf("%s stopped: %s (%s)", devName, h.name, what),
+			Params: map[string]any{"command_id": id, "command": safe.Key, "interlock_id": h.id, "interlock": h.name, "value": h.value,
+				"stale": timed && h.stale}}); err != nil {
 			return err
 		}
 	}
@@ -695,7 +724,7 @@ func DownlinkJob(d *kit.Deps) jobs.Handler {
 		err := d.DB.QueryRow(ctx, `SELECT d.ext_id, t.fport, t.payload, k.network, k.downlink_url, k.downlink_app, k.downlink_token
 			FROM device_commands t JOIN devices d ON d.id=t.device_id
 			JOIN LATERAL (SELECT * FROM ingest_keys k WHERE k.org_id=t.org_id AND k.deleted_at IS NULL AND k.network IS NOT NULL
-				ORDER BY k.created_at DESC LIMIT 1) k ON true
+				ORDER BY k.id IS NOT DISTINCT FROM d.downlink_key_id DESC, k.created_at DESC LIMIT 1) k ON true
 			WHERE t.id=$1 AND t.org_id=$2 AND t.status='queued'`, j.CommandID, j.OrgID).Scan(&ext, &fport, &payload, &network, &base, &app, &tok)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil // cancelled, already sent, or no network server any more (the device may still pull it)
@@ -777,9 +806,38 @@ func Sweep(pool *pgxpool.Pool) func(context.Context) error {
 			WHERE status IN ('queued','sent') AND coalesce(confirmed_at, requested_at) < now() - make_interval(mins => $1)`, int(ackWindow.Minutes())); err != nil {
 			return err
 		}
-		_, err := pool.Exec(ctx, `DELETE FROM ingest_counters WHERE minute < now() - interval '1 hour'`)
+		if _, err := pool.Exec(ctx, `DELETE FROM ingest_counters WHERE minute < now() - interval '1 hour'`); err != nil {
+			return err
+		}
+		return TimedStops(ctx, pool)
+	}
+}
+
+// TimedStops evaluates every org's stop interlocks on a timer (TODO 31), so a reading that never arrives, or a
+// value written without an uplink of the interlock's own meter, still stops the actuator. One transaction per org.
+func TimedStops(ctx context.Context, pool *pgxpool.Pool) error {
+	rows, err := pool.Query(ctx, `SELECT DISTINCT org_id FROM interlocks WHERE kind='stop' AND active AND deleted_at IS NULL`)
+	if err != nil {
 		return err
 	}
+	orgs, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return err
+	}
+	for _, org := range orgs {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		if err := stops(ctx, tx, org, nil); err != nil {
+			_ = tx.Rollback(ctx)
+			return err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------- interlocks

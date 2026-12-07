@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -44,11 +46,63 @@ type OWM struct {
 
 // NewOWM returns nil when no key is configured (weather from the API is then off; manual
 // entries and district points still work).
-func NewOWM(key string) Client {
+func NewOWM(key, base string) Client {
 	if key == "" {
 		return nil
 	}
-	return &OWM{key: key, base: "https://api.openweathermap.org", http: &http.Client{Timeout: 15 * time.Second}}
+	return &OWM{key: key, base: strings.TrimRight(base, "/"), http: &http.Client{Timeout: 15 * time.Second}}
+}
+
+// Plan check results (CheckPlan).
+const (
+	PlanOK          = "ok"           // geocoding and One Call 3.0 both answer
+	PlanNoOneCall   = "no_onecall"   // key works, but One Call 3.0 is not subscribed ("One Call by Call")
+	PlanInvalidKey  = "invalid_key"  // the key is refused everywhere (wrong, or not active yet: new keys take ~1 h)
+	PlanRateLimited = "rate_limited" // over the plan's calls per minute/day
+	PlanUnreachable = "unreachable"  // network or OWM down
+	PlanUnexpected  = "unexpected"   // any other answer
+)
+
+// CheckPlan makes one geocoding call (free on every plan) and one One Call 3.0 call (needs the paid-by-call
+// subscription, 1,000 free calls a day) and says which the key can use. Two calls: run it at start, not per job.
+func (o *OWM) CheckPlan(ctx context.Context) string {
+	status := func(path string, q url.Values) int {
+		q.Set("appid", o.key)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, o.base+path+"?"+q.Encode(), nil)
+		if err != nil {
+			return 0
+		}
+		resp, err := o.http.Do(req)
+		if err != nil {
+			return 0
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	geo := status("/geo/1.0/direct", url.Values{"q": {"London"}, "limit": {"1"}})
+	switch geo {
+	case 0:
+		return PlanUnreachable
+	case http.StatusUnauthorized:
+		return PlanInvalidKey
+	case http.StatusTooManyRequests:
+		return PlanRateLimited
+	case http.StatusOK:
+	default:
+		return PlanUnexpected
+	}
+	switch status("/data/3.0/onecall", url.Values{"lat": {"51.5"}, "lon": {"-0.1"}, "exclude": {"current,minutely,hourly,alerts"}, "units": {"metric"}}) {
+	case http.StatusOK:
+		return PlanOK
+	case http.StatusUnauthorized:
+		return PlanNoOneCall
+	case http.StatusTooManyRequests:
+		return PlanRateLimited
+	case 0:
+		return PlanUnreachable
+	}
+	return PlanUnexpected
 }
 
 func (o *OWM) get(ctx context.Context, path string, q url.Values, out any) error {

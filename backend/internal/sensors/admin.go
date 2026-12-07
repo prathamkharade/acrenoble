@@ -18,7 +18,7 @@ import (
 // RegisterAdmin mounts the sensor-model catalogue editor (platform admins: super_admin, catalog_editor).
 // Models are never deleted (devices point at them): set active=false to hide one from new devices.
 func RegisterAdmin(r fiber.Router, d *kit.Deps) {
-	m := &Module{d}
+	m := &Module{d: d}
 	g := r.Group("/sensor-models", httpx.RequireRole("super_admin", "catalog_editor"))
 	g.Get("/", m.adminList)
 	g.Post("/", m.adminCreate)

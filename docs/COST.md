@@ -29,6 +29,10 @@ provider-agnostic (any VPS with Docker), so pick whatever EU VPS gives ≥2 GB R
 - **Retention jobs** delete what you don't need (compliance *and* storage).
 - **Background jobs in Postgres** (no queue service).
 
+- **Ask your farm** (optional): Claude API is pay per token; each question is a few requests (tools). Cap it with
+  `ASK_DAILY_LIMIT` (per org per day, default 50) and watch `ask_usage` (input/output tokens per org per day).
+  Off entirely when `ANTHROPIC_API_KEY` is empty.
+
 ## Cost traps to avoid
 SMS OTP at scale (use email codes / WhatsApp / passkeys; enable SMS fraud protection), egress from
 S3/GCS (use R2), managed databases early (€15–50+/month), serving video originals, logging everything forever,

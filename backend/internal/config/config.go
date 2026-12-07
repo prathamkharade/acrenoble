@@ -54,6 +54,12 @@ type Config struct {
 	OpenWeatherKey      string // empty = API weather off (manual + district points still work)
 	FCMServiceAccount   string // Google service-account JSON (or base64 of it); empty = push off
 	FCMEndpoint         string // FCM API origin (tests use a fake server)
+	OpenWeatherEndpoint string // OWM API origin (tests use a fake server)
+	AnthropicKey        string // empty = "Ask your farm" off
+	AnthropicEndpoint   string // Claude API origin (tests use a fake server)
+	AskModel            string
+	AskDailyLimit       int  // questions per org per day
+	VendorAllowPrivate  bool // vendor connections may reach private/loopback addresses (dev/tests only)
 	SMSHTTPURL          string
 	SMSHTTPAuthHeader   string
 	SMSHTTPBodyTemplate string
@@ -123,6 +129,12 @@ func Load() (*Config, error) {
 		OpenWeatherKey:      str("OPENWEATHER_API_KEY", ""),
 		FCMServiceAccount:   str("FCM_SERVICE_ACCOUNT", ""),
 		FCMEndpoint:         str("FCM_ENDPOINT", "https://fcm.googleapis.com"),
+		OpenWeatherEndpoint: str("OPENWEATHER_ENDPOINT", "https://api.openweathermap.org"),
+		AnthropicKey:        str("ANTHROPIC_API_KEY", ""),
+		AnthropicEndpoint:   str("ANTHROPIC_ENDPOINT", "https://api.anthropic.com"),
+		AskModel:            str("ASK_MODEL", "claude-opus-5-5"),
+		AskDailyLimit:       integer("ASK_DAILY_LIMIT", 50),
+		VendorAllowPrivate:  boolean("VENDOR_ALLOW_PRIVATE", false),
 		TwilioSID:           str("TWILIO_ACCOUNT_SID", ""),
 		TwilioToken:         str("TWILIO_AUTH_TOKEN", ""),
 		TwilioFrom:          str("TWILIO_FROM", ""),
@@ -187,6 +199,15 @@ func (c *Config) validate() error {
 	if c.IsProd() {
 		if strings.Contains(c.FCMServiceAccount, devMarker) || (c.FCMServiceAccount != "" && c.FCMEndpoint != "https://fcm.googleapis.com") {
 			errs = append(errs, errors.New("FCM_SERVICE_ACCOUNT must be a real key and FCM_ENDPOINT the Google API in production"))
+		}
+		if strings.Contains(c.AnthropicKey, devMarker) || c.AnthropicEndpoint != "https://api.anthropic.com" {
+			errs = append(errs, errors.New("ANTHROPIC_API_KEY must be a real key and ANTHROPIC_ENDPOINT the Anthropic API in production"))
+		}
+		if c.OpenWeatherEndpoint != "https://api.openweathermap.org" {
+			errs = append(errs, errors.New("OPENWEATHER_ENDPOINT must be the OpenWeatherMap API in production"))
+		}
+		if c.VendorAllowPrivate {
+			errs = append(errs, errors.New("VENDOR_ALLOW_PRIVATE is not allowed in production"))
 		}
 		// The repository is public: every sample value in .env.example is known to everyone.
 		if strings.Contains(string(c.JWTSecret), devMarker) ||

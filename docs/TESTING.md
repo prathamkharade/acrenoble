@@ -24,7 +24,7 @@ Every run has a hard time limit. If a run is not finished inside its limit, stop
 | Go unit | every change | `go test ./internal/<pkg>/...` | seconds | 2 min |
 | Screen sizes | any UI change | `flutter test test/responsive_test.dart` (every farmer screen and its dialogs, incl. farm map edit mode and Records, × 9 sizes 320×568 → 1920×1080 incl. 568×320 and 1280×800 landscape × text 1.0/1.5/Hindi 1.3; fails on overflow or a hidden key control) + `test/admin_responsive_test.dart` (admin panel: tabs, farm detail, enrol, merge, lookups with 25 lists × 9 sizes × text 1.0/1.5) | 90 s | 3 min |
 | Flutter unit/widget | every Flutter change | `flutter test test/<file>` · all: `flutter test` | < 1 min | 3 min |
-| API end-to-end (all milestones) | backend changes, end of milestone | `TEST_DATABASE_URL=… go test -count=1 -p 1 ./...` (DB: Postgres 18; M10 sensors: `-run TestSensorsFlow ./internal/server/`, ~6 s; M10b automation: `-run TestAutomationFlow`, ~5 s) | ~65 s | 5 min |
+| API end-to-end (all milestones) | backend changes, end of milestone | `TEST_DATABASE_URL=… go test -count=1 -p 1 ./...` (DB: Postgres 18; M10 sensors: `-run TestSensorsFlow ./internal/server/`, ~6 s; M10b automation: `-run TestAutomationFlow`, ~5 s; M10c-B8 Ask your farm / vendor clouds / timed stops: `-run TestIntegrationsAIB8`, ~4 s, fake Claude + vendor servers; live OWM: `OPENWEATHER_API_KEY=… go test -run OWMLive ./internal/weather`) | ~65 s | 5 min |
 | Device end-to-end (M0–M10) | end of milestone, UI flows changed | `bash frontend/tool/e2e_android.sh` | ~5.5 min | 10 min (built into the script) |
 | Browser end-to-end | CI | (CI) | 6+ min, slow | don't run locally by default |
 

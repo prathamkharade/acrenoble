@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -38,5 +39,54 @@ func TestOWMParse(t *testing.T) {
 	require.Equal(t, 2.5, *days[0].RainMM)
 	require.Equal(t, "10d", days[0].Icon)
 	require.Equal(t, 0.0, *days[1].RainMM, "no rain key = 0 mm")
-	require.Nil(t, NewOWM(""), "no key → API off")
+	require.Nil(t, NewOWM("", srv.URL), "no key → API off")
+}
+
+func TestOWMCheckPlan(t *testing.T) {
+	for name, tc := range map[string]struct {
+		geo, one int
+		want     string
+	}{
+		"ok":          {200, 200, PlanOK},
+		"no one call": {200, 401, PlanNoOneCall},
+		"bad key":     {401, 401, PlanInvalidKey},
+		"limited":     {429, 200, PlanRateLimited},
+		"other":       {500, 200, PlanUnexpected},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			require.Equal(t, "k", r.URL.Query().Get("appid"))
+			if r.URL.Path == "/geo/1.0/direct" {
+				w.WriteHeader(tc.geo)
+			} else {
+				w.WriteHeader(tc.one)
+			}
+			_, _ = w.Write([]byte(`[]`))
+		}))
+		got := NewOWM("k", srv.URL).(*OWM).CheckPlan(context.Background())
+		srv.Close()
+		require.Equal(t, tc.want, got, name)
+	}
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close()
+	require.Equal(t, PlanUnreachable, NewOWM("k", srv.URL).(*OWM).CheckPlan(context.Background()))
+}
+
+// TestOWMLive calls the real API only when a key is given (OPENWEATHER_API_KEY=… go test -run Live ./internal/weather).
+func TestOWMLive(t *testing.T) {
+	key := os.Getenv("OPENWEATHER_API_KEY")
+	if key == "" {
+		t.Skip("no OPENWEATHER_API_KEY: live OpenWeatherMap call skipped")
+	}
+	c := NewOWM(key, "https://api.openweathermap.org").(*OWM)
+	plan := c.CheckPlan(context.Background())
+	t.Logf("plan check: %s", plan)
+	require.Contains(t, []string{PlanOK, PlanNoOneCall}, plan)
+	lat, lon, ok, err := c.Geocode(context.Background(), "Pune, IN")
+	require.NoError(t, err)
+	require.True(t, ok)
+	if plan == PlanOK {
+		days, err := c.Daily(context.Background(), lat, lon)
+		require.NoError(t, err)
+		require.NotEmpty(t, days)
+	}
 }

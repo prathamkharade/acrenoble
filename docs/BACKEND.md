@@ -36,6 +36,12 @@ Use the `/add-entity` skill, or by hand: add a spec to `internal/work/spec.go` (
   REST, `sensors.HTTPClient`, token decrypted from `ingest_keys.downlink_token`, never logged); periodic
   `sensors.commands` (every minute: pending → expired after 5 min, not acked 30 min after confirm → failed).
   Simulator `-act`: pull queued commands, ack, report the new state.
+  M10c-B8: `stops()` is shared by ingest and the timed check (`TimedStops`, run by `sensors.commands`; a silent
+  meter past `max_age_minutes` also stops, once an hour per interlock). A device may pin `downlink_key_id`.
+  Vendor clouds (`sensors/vendor.go`): `vendor_connections` + job `sensors.vendor_poll` (every minute, claims due
+  rows by moving `last_polled_at`) → `store()` like any ingest; `sensors.vendor_command` sends pump-starter commands.
+  Outbound client refuses private/loopback/link-local addresses after DNS (`VENDOR_ALLOW_PRIVATE` for local
+  simulators only; refused in production), no redirects, 1 MiB answers.
 - **Admin roles**: each admin sub-group sets its roles (`/orgs`, `/plans`: super_admin+support; `/catalog`,
   `/lookups`, `/lookup-values`, `/countries`, `/regions`, `/units`: super_admin+catalog_editor).
 - **History**: every write of an org table calls `history.Record(ctx, tx, history.Entry{…})` in the same transaction.
@@ -76,6 +82,21 @@ per-IP limits. For SMS also restrict destination countries in your provider cons
 - Payloads carry titles + ids only (no phone/email); alert titles may name a party or task (see COMPLIANCE.md).
 - Flutter: `lib/core/push/push.dart` registers after sign-in (not platform admins / before the forced password
   change), deletes on sign-out; needs `FIREBASE_*` in `env/*.env` (public client values) — Android/iOS only.
+
+## Ask your farm (M10c-B8, `internal/ask`)
+- Claude API through the official Go SDK (`anthropic-sdk-go`, MIT), manual tool loop (≤ 8 rounds, 3 min), model
+  `ASK_MODEL` (default `claude-opus-5-5`), system prompt cached. Off when `ANTHROPIC_API_KEY` is empty; each org turns
+  it on (`orgs.ask_enabled`, Settings → Ask your farm, after a notice of what is sent where).
+- Tools = the `tools` table in `ask.go`: whitelisted GET paths + allowed query keys (`BuildPath`; ids must be uuids).
+  They run through `app.Test` with the asker's own `Authorization` and a per-process `X-Internal-Call` secret that
+  skips the per-IP limiter, so every permission, farm scope and see_money rule applies unchanged. Add a tool = add a
+  row; never add endpoints that list people (members, people, attendance, worker money, parties, sales, /me).
+- Limits: `ASK_DAILY_LIMIT` questions per org per local day (`ask_usage`, also input/output tokens). Errors are logged
+  with the status only, never the question, answer or body. Tests use a fake Claude server (`ANTHROPIC_ENDPOINT`,
+  production refuses anything but the Anthropic API).
+- Weather: `weather.OWM.CheckPlan` runs once when the worker starts (geocoding + One Call 3.0) and logs `ok`,
+  `no_onecall` (key works, One Call by Call not subscribed), `invalid_key`, `rate_limited` or `unreachable`. Live test:
+  `OPENWEATHER_API_KEY=… go test -run OWMLive ./internal/weather` (skipped without a key).
 
 ## Commands
 `go run ./cmd/app secrets` (fresh keys) · `migrate` · `worker` · `purge-user <uuid>` (immediate erasure for support).

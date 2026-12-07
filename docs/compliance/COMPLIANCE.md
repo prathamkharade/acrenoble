@@ -16,7 +16,7 @@ California CCPA/CPRA and similar laws, with the deltas noted below.
 | **Cyber Resilience Act** | you place software ("product with digital elements", incl. apps) on the EU market | **reporting since 11 Sep 2026** (24 h/72 h); full security requirements from 11 Dec 2027: secure by default, vuln handling, SBOM, updates for support period | 🟡 secure defaults, Dependabot, incident runbook; you add SBOM (`syft`) + disclosure policy |
 | **NIS2** | medium/large orgs in listed sectors (digital infra, health, finance…) | risk management, 24 h incident early warning | runbook in SECURITY.md |
 | **Digital Services Act** | you host user content / run a platform or marketplace | notice-and-action, statement of reasons, trader traceability (marketplaces), transparency on recommender systems, no dark patterns | ❌ add a report-content flow when you host UGC |
-| **AI Act** (Digital Omnibus on AI adjusted timelines in 2026) | you put AI features in the product | transparency: tell users they're talking to AI, label generated content; high-risk uses (hiring, credit, education scoring, biometrics) carry heavy duties | ❌ add disclosures; avoid high-risk uses without counsel |
+| **AI Act** (Digital Omnibus on AI adjusted timelines in 2026) | you put AI features in the product | transparency: tell users they're talking to AI, label generated content; high-risk uses (hiring, credit, education scoring, biometrics) carry heavy duties | ✅ "Ask your farm" (M10c-B8): off by default, an org admin turns it on after a notice naming Anthropic/Claude and what is sent; every answer is labelled "AI answer · check important figures"; read-only Q&A on the farm's own records (not a high-risk use) |
 | **Data Act** (applies since Sep 2025) | connected products/IoT data, cloud switching | user access to device data, switching/export | export endpoint is a start |
 | **PSD2/SCA + PCI DSS** | payments | never touch card data; use hosted checkout (Stripe/Adyen/Mollie) → PCI SAQ-A | ❌ integrate provider when needed |
 | **Consumer law** (EU CRD/UCPD, Omnibus) | selling to consumers | clear prices incl. VAT, 14-day withdrawal (digital: waiver checkbox), easy subscription cancellation ("cancel button"), genuine reviews | product decisions |
@@ -53,7 +53,12 @@ California CCPA/CPRA and similar laws, with the deltas noted below.
    farm's optional place + district/state text for geocoding, and rounded grid coordinates; no org/user ids),
    Google Firebase Cloud Messaging (when `FCM_SERVICE_ACCOUNT` is set: receives the device token and the notification
    title/body + ids — alert titles may contain an item, party or task name; cover pushes carry no names; no phone,
-   email or user name), error tracking — sign each DPA.
+   email or user name), Anthropic (Claude API, USA; only when `ANTHROPIC_API_KEY` is set and the org turned "Ask your
+   farm" on: receives the question, the last ≤ 6 turns typed on that screen, the farm name, and the API answers the
+   model asked for with the asker's rights — farm records such as fields, crops, stock, costs, tasks; never the people,
+   members, attendance, worker-money, party or sales lists; no user ids, phone or email. Use the API's zero/short
+   retention terms and SCCs/DPF for the transfer; record it in the privacy policy), vendor clouds the org configures
+   (receive only the device's vendor id and commands), error tracking — sign each DPA.
 6. **Accessibility statement** (EAA). **security.txt** + vulnerability disclosure policy (CRA).
 7. **Incident register** (even for breaches you didn't notify).
 
