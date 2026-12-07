@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -20,7 +21,33 @@ var (
 	ErrSuspended      = httpx.Err(403, "org_suspended", "This farm account is suspended. Contact support.")
 	ErrInactive       = httpx.Err(403, "membership_inactive", "Your access to this farm has been turned off")
 	ErrDenied         = httpx.Err(403, "permission_denied", "Your role does not allow this")
+	ErrPlanExpired    = httpx.Err(402, "plan_expired", "Your plan has expired. You can still view and export your data. Contact us to renew.")
 )
+
+// PlanGrace: after plan_expires_at the org keeps full use this long (with a banner), then becomes read-only.
+const PlanGrace = 14 * 24 * time.Hour
+
+// PlanState is "ok", "grace" (expired, still writable) or "expired" (read-only).
+func PlanState(expires *time.Time, now time.Time) string {
+	switch {
+	case expires == nil || now.Before(*expires):
+		return "ok"
+	case now.Before(expires.Add(PlanGrace)):
+		return "grace"
+	default:
+		return "expired"
+	}
+}
+
+// writeAllowedWhenExpired: an expired org may still read and export (GET). Account deletion and consents live
+// under /v1/me, outside the org routes, so they keep working.
+func writeAllowedWhenExpired(c fiber.Ctx) bool {
+	switch c.Method() {
+	case fiber.MethodGet, fiber.MethodHead, fiber.MethodOptions:
+		return true
+	}
+	return false
+}
 
 // Scope limits a member to some farms/blocks/fields. nil Scope = everything.
 type Scope struct {
@@ -31,14 +58,16 @@ type Scope struct {
 
 // Access is the caller's effective rights inside their org, loaded once per request.
 type Access struct {
-	UserID     uuid.UUID
-	OrgID      uuid.UUID
-	RoleID     uuid.UUID
-	IsOwner    bool
-	SeeMoney   bool
-	Visibility string // all | assigned
-	Scope      *Scope
-	perms      map[string]bool
+	UserID        uuid.UUID
+	OrgID         uuid.UUID
+	RoleID        uuid.UUID
+	IsOwner       bool
+	SeeMoney      bool
+	Visibility    string // all | assigned
+	Scope         *Scope
+	PlanState     string // ok | grace | expired
+	PlanExpiresAt *time.Time
+	perms         map[string]bool
 }
 
 // Can reports whether the caller holds code. Owners hold every code.
@@ -99,14 +128,14 @@ func Load(pool *pgxpool.Pool) fiber.Handler {
 			version    int
 		)
 		err := pool.QueryRow(c, `SELECT m.org_id, m.role_id, m.active, m.scope, o.status, u.must_change_password,
-				r.is_owner, r.permissions, r.see_money, r.visibility, r.version
+				r.is_owner, r.permissions, r.see_money, r.visibility, r.version, o.plan_expires_at
 			FROM users u
 			JOIN memberships m ON m.user_id = u.id AND m.deleted_at IS NULL
 			JOIN orgs o ON o.id = m.org_id AND o.deleted_at IS NULL
 			JOIN roles r ON r.id = m.role_id
 			WHERE u.id = $1 AND u.status = 'active'`, a.UserID).
 			Scan(&a.OrgID, &a.RoleID, &active, &a.Scope, &orgStatus, &mustChange,
-				&a.IsOwner, &codes, &a.SeeMoney, &a.Visibility, &version)
+				&a.IsOwner, &codes, &a.SeeMoney, &a.Visibility, &version, &a.PlanExpiresAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoOrg
 		}
@@ -120,6 +149,10 @@ func Load(pool *pgxpool.Pool) fiber.Handler {
 			return ErrSuspended
 		case !active:
 			return ErrInactive
+		}
+		a.PlanState = PlanState(a.PlanExpiresAt, time.Now())
+		if a.PlanState == "expired" && !writeAllowedWhenExpired(c) {
+			return ErrPlanExpired
 		}
 		a.perms = permSet(a.RoleID, version, codes)
 		c.Locals(ctxKey{}, a)

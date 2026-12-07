@@ -760,8 +760,11 @@ func Sweep(pool *pgxpool.Pool) func(context.Context) error {
 			WHERE status='pending' AND expires_at < now()`); err != nil {
 			return err
 		}
-		_, err := pool.Exec(ctx, `UPDATE device_commands SET status='failed', finished_at=now(), reason='no acknowledgement from the device'
-			WHERE status IN ('queued','sent') AND coalesce(confirmed_at, requested_at) < now() - make_interval(mins => $1)`, int(ackWindow.Minutes()))
+		if _, err := pool.Exec(ctx, `UPDATE device_commands SET status='failed', finished_at=now(), reason='no acknowledgement from the device'
+			WHERE status IN ('queued','sent') AND coalesce(confirmed_at, requested_at) < now() - make_interval(mins => $1)`, int(ackWindow.Minutes())); err != nil {
+			return err
+		}
+		_, err := pool.Exec(ctx, `DELETE FROM ingest_counters WHERE minute < now() - interval '1 hour'`)
 		return err
 	}
 }

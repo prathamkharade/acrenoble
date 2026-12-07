@@ -19,12 +19,10 @@ Mobile clients send `X-Client: mobile` to receive `refresh_token` in bodies; web
 |---|---|---|---|
 | GET | /healthz, /readyz | – | liveness / DB readiness |
 | GET | /v1/app/config | – | min_version, latest_version, maintenance, sms_login, policy versions, features |
-| POST | /v1/auth/register | – | {email,password≥10,name?,locale?,accept_terms:true,marketing_consent?} → 202, emails code |
-| POST | /v1/auth/verify-email | – | {email,code} → tokens |
 | POST | /v1/auth/login | – | {username\|email,password,totp_code?} → tokens · 401 invalid_credentials · 401 totp_required (platform admins) · 403 totp_not_enrolled · 403 email_not_verified · 429 account_locked |
 | POST | /v1/auth/password/change | ✓ | {current_password,new_password≥10} → 204; clears must_change_password, signs out other devices · 422 password_unchanged |
 | POST | /v1/auth/otp/request | – | {channel:email\|sms, destination} → 202 (always; no enumeration) |
-| POST | /v1/auth/otp/verify | – | {channel,destination,code} → tokens (creates account if SIGNUP_VIA_OTP) |
+| POST | /v1/auth/otp/verify | – | {channel,destination,code} → tokens (existing accounts only; no self-signup: accounts come from admin enrolment or member invites. Unknown addresses get the same 202 and no code) |
 | POST | /v1/auth/password/forgot | – | {email} → 202 |
 | POST | /v1/auth/password/reset | – | {email,code,new_password} → 204, revokes all sessions |
 | POST | /v1/auth/refresh | cookie/body | rotates refresh token · 409 refresh_race (retry once) · 401 session_expired |

@@ -58,7 +58,8 @@ func Register(r fiber.Router, d *kit.Deps) {
 func (m *orgModule) access(c fiber.Ctx) error {
 	a := perm.FromCtx(c)
 	return c.JSON(fiber.Map{"org_id": a.OrgID, "role_id": a.RoleID, "is_owner": a.IsOwner, "see_money": a.SeeMoney,
-		"visibility": a.Visibility, "scope": a.Scope, "permissions": a.Codes()})
+		"visibility": a.Visibility, "scope": a.Scope, "permissions": a.Codes(),
+		"plan_state": a.PlanState, "plan_expires_at": a.PlanExpiresAt})
 }
 
 func (m *orgModule) permissions(c fiber.Ctx) error {

@@ -2,12 +2,13 @@ package sensors
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"app/internal/platform/partition"
 )
 
 // RawDays is how long raw sensor readings are kept (RULES §13); reading_daily keeps the days forever.
@@ -80,60 +81,7 @@ func RollupOrg(ctx context.Context, pool *pgxpool.Pool, org uuid.UUID) error {
 	return tx.Commit(ctx)
 }
 
-// EnsurePartitions makes monthly partitions of readings (UTC months) from the oldest row still in the DEFAULT
-// partition (at most 36 months back) to two months ahead, moving rows out of DEFAULT as it goes.
+// EnsurePartitions makes monthly partitions of readings (internal/platform/partition).
 func EnsurePartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time) error {
-	now = now.UTC()
-	start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	var oldest *time.Time
-	if err := pool.QueryRow(ctx, `SELECT min(ts) FROM readings_default`).Scan(&oldest); err != nil {
-		return err
-	}
-	if oldest != nil {
-		o := oldest.UTC()
-		if s := time.Date(o.Year(), o.Month(), 1, 0, 0, 0, 0, time.UTC); s.Before(start) {
-			start = s
-		}
-		if floor := time.Date(now.Year(), now.Month()-36, 1, 0, 0, 0, 0, time.UTC); start.Before(floor) {
-			start = floor
-		}
-	}
-	end := time.Date(now.Year(), now.Month()+3, 1, 0, 0, 0, 0, time.UTC)
-	for m := start; m.Before(end); m = m.AddDate(0, 1, 0) {
-		if err := partition(ctx, pool, m); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func partition(ctx context.Context, pool *pgxpool.Pool, from time.Time) error {
-	name := fmt.Sprintf("readings_y%04dm%02d", from.Year(), int(from.Month()))
-	var ok bool
-	if err := pool.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, name).Scan(&ok); err != nil || ok {
-		return err
-	}
-	to := from.AddDate(0, 1, 0)
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	{
-		// name and bounds are generated above, never user input
-		lo, hi := from.Format("2006-01-02 15:04:05+00"), to.Format("2006-01-02 15:04:05+00")
-		stmts := []string{
-			`LOCK TABLE readings IN SHARE ROW EXCLUSIVE MODE`,
-			`CREATE TABLE ` + name + ` (LIKE readings INCLUDING DEFAULTS INCLUDING CONSTRAINTS)`,
-			`INSERT INTO ` + name + ` SELECT * FROM readings_default WHERE ts >= '` + lo + `' AND ts < '` + hi + `'`,
-			`DELETE FROM readings_default WHERE ts >= '` + lo + `' AND ts < '` + hi + `'`,
-			`ALTER TABLE readings ATTACH PARTITION ` + name + ` FOR VALUES FROM ('` + lo + `') TO ('` + hi + `')`,
-		}
-		for _, s := range stmts {
-			if _, err := tx.Exec(ctx, s); err != nil {
-				return err
-			}
-		}
-	}
-	return tx.Commit(ctx)
+	return partition.Ensure(ctx, pool, partition.Readings, now)
 }

@@ -85,20 +85,48 @@ func lastCode(t *testing.T, d *kit.Deps) string {
 func TestAuthNotesPrivacyFlow(t *testing.T) {
 	app, d := setup(t)
 
+	// self-signup is gone (TODO 4): accounts only come from admin enrolment and member invites
 	st, _ := call(t, app, "POST", "/v1/auth/register", "", map[string]any{
 		"email": "ada@example.com", "password": "correct-horse-battery", "accept_terms": true})
-	require.Equal(t, http.StatusAccepted, st)
+	require.Equal(t, http.StatusNotFound, st)
+	st, _ = call(t, app, "POST", "/v1/auth/verify-email", "", map[string]any{"email": "ada@example.com", "code": "123456"})
+	require.Equal(t, http.StatusNotFound, st)
+	var jobsBefore int
+	require.NoError(t, d.DB.QueryRow(context.Background(), `SELECT count(*) FROM jobs WHERE kind='email.send'`).Scan(&jobsBefore))
+	st, _ = call(t, app, "POST", "/v1/auth/otp/request", "", map[string]any{"channel": "email", "destination": "ada@example.com"})
+	require.Equal(t, http.StatusAccepted, st, "same answer for unknown addresses")
+	var jobsAfter int
+	require.NoError(t, d.DB.QueryRow(context.Background(), `SELECT count(*) FROM jobs WHERE kind='email.send'`).Scan(&jobsAfter))
+	require.Equal(t, jobsBefore, jobsAfter, "no code is sent to an unknown address")
+	st, _ = call(t, app, "POST", "/v1/auth/otp/verify", "", map[string]any{"channel": "email", "destination": "ada@example.com", "code": "123456"})
+	require.NotEqual(t, http.StatusOK, st)
+	var users int
+	require.NoError(t, d.DB.QueryRow(context.Background(), `SELECT count(*) FROM users WHERE email='ada@example.com'`).Scan(&users))
+	require.Zero(t, users, "OTP no longer creates accounts")
 
-	st, _ = call(t, app, "POST", "/v1/auth/login", "", map[string]any{"email": "ada@example.com", "password": "correct-horse-battery"})
-	require.Equal(t, http.StatusForbidden, st, "unverified email must not log in")
+	// an enrolled owner invites a member; the member signs in, refreshes, sets consents, exports and deletes itself
+	admin := adminLogin(t, app, "rootadmin", "admin-password-123", createTestAdmin(t, d, "rootadmin", "admin-password-123"))
+	var region string
+	require.NoError(t, d.DB.QueryRow(context.Background(), `SELECT id::text FROM regions WHERE code='IN-MH'`).Scan(&region))
+	st, out := call(t, app, "POST", "/v1/admin/orgs", admin, map[string]any{"code": "authfarm", "name": "Auth farm", "country_code": "IN",
+		"region_id": region, "owner": map[string]any{"name": "Owner", "login": "own"}, "age_confirmed": true})
+	require.Equal(t, http.StatusCreated, st, out)
+	o := out["owner"].(map[string]any)
+	owner := signInFirstTime(t, app, o["username"].(string), o["temporary_password"].(string))
+	var roleID string
+	require.NoError(t, d.DB.QueryRow(context.Background(), `SELECT r.id::text FROM roles r JOIN orgs g ON g.id=r.org_id
+		WHERE g.code='authfarm' AND r.name='Viewer'`).Scan(&roleID))
+	st, out = call(t, app, "POST", "/v1/org/members", owner, map[string]any{"name": "Ada", "login": "ada", "role_id": roleID, "age_confirmed": true})
+	require.Equal(t, http.StatusCreated, st, out)
+	username := out["member"].(map[string]any)["username"].(string)
+	signInFirstTime(t, app, username, out["temporary_password"].(string))
 
-	st, tok := call(t, app, "POST", "/v1/auth/verify-email", "", map[string]any{"email": "ada@example.com", "code": lastCode(t, d)})
+	st, _ = call(t, app, "POST", "/v1/auth/login", "", map[string]any{"username": username, "password": "wrong-password!!"})
+	require.Equal(t, http.StatusUnauthorized, st)
+	st, tok := call(t, app, "POST", "/v1/auth/login", "", map[string]any{"username": username, "password": "a-new-strong-password"})
 	require.Equal(t, http.StatusOK, st)
 	access := tok["access_token"].(string)
 	refresh := tok["refresh_token"].(string)
-
-	st, _ = call(t, app, "POST", "/v1/auth/login", "", map[string]any{"email": "ada@example.com", "password": "wrong-password!!"})
-	require.Equal(t, http.StatusUnauthorized, st)
 
 	// refresh rotation + reuse detection
 	st, rot := call(t, app, "POST", "/v1/auth/refresh", "", map[string]any{"refresh_token": refresh})

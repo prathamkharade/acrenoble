@@ -27,6 +27,7 @@ import (
 	"app/internal/platform/jobs"
 	"app/internal/platform/kit"
 	"app/internal/platform/notify"
+	"app/internal/platform/partition"
 	"app/internal/platform/perm"
 	"app/internal/platform/refs"
 	"app/internal/records"
@@ -193,5 +194,8 @@ func NewWorker(d *kit.Deps, email notify.EmailSender, sms notify.SMSSender) *job
 	w.Every(time.Hour, "sensors.rollup", sensors.Job(d.DB))
 	w.Every(time.Minute, "sensors.commands", sensors.Sweep(d.DB))
 	w.Every(10*time.Minute, "jobs.maintenance", jobs.Maintenance(d.DB))
+	w.Every(time.Hour, "history.partitions", func(ctx context.Context) error {
+		return partition.Ensure(ctx, d.DB, partition.History, time.Now())
+	})
 	return w
 }

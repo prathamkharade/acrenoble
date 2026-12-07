@@ -135,8 +135,52 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
 | M9 | Documents vault + attachments, knowledge/SOPs/training/lessons, cover plans + absences (auto-reassign), waste, ecology, certifications/inspections, risks/incidents | e2e: absence reassigns tasks to cover person |
 | M10 | Sensors (all kinds, RULES §10): sensor-model catalogue with payload decoders, devices, device tokens, `POST /v1/ingest`, ChirpStack/TTN webhook adapter, rollups + raw retention, threshold alerts, device health, simulator CLI for every sensor kind | e2e: simulator posts soil moisture → reading + alert |
 | M10b | Automation (later, after sensors run in the field): valve/pump commands via downlink with manual confirm, interlocks (tank empty, dry-run) and an audit trail | e2e with simulator |
+| M10c | Backlog: every open TODO (2–31) closed, in batches B1–B9 below (one batch per session) | each batch: its tests + `task test` + `task lint` + Android e2e + screen matrix; B9 = full regression ×3 |
 | M11 | Demo org + deterministic 3-season seed (regenerated nightly), reviewer account, store readiness, Hindi pass, perf/cost audit, deploy | `task test`, demo login smoke test, Lighthouse/size budget |
 | M12 | Later: livestock, herd, dairy, poultry, grazing/fodder (framework 13–14) | — |
+
+### M10c backlog plan (decided 2026-12-07; "Start M10c-B<n>")
+Decisions (user, 2026-12-07): **FCM push** built fully, tested against a fake FCM server, off until a service
+account is configured (`FCM_SERVICE_ACCOUNT` env + prod guard). **Ask your farm** = Claude API, server-side, opt-in per
+org, model only calls read-only org-scoped query tools (no raw SQL), consent notice + COMPLIANCE.md row, off when
+`ANTHROPIC_API_KEY` empty. **Plan expiry** = 14-day grace with banner, then writes → 402 `plan_expired` (reads, export,
+data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP signup) removed.
+- **B1 platform & security**: remove self-signup (4); plan expiry (10) + plan limits area/plants/storage (10);
+  record_history monthly partitions (7); per-org ingest limit shared across API instances (30); write-scope checks on
+  place tables, assets/meters/lab tests scope, attachment target visibility (27, 29); existing orgs' roles get new
+  codes (11, 29 compliance); maintenance "today" in org zone (27); `skills` re-pointed by merges (25); licence check
+  run (8); IN districts bulk seed from an openly licensed source (2).
+- **B2 people & access UI**: members/roles screens, tabs/More hidden by `.view`, amounts hidden without see_money
+  (5, 16, 20); Settings unit picker, area in the org unit (14); worker edit form, skills/job picker, "Pay wages" (25);
+  absences without `members.view` (29).
+- **B3 notifications**: device tokens + FCM push job + daily digest (28); pushes for sensor alerts, interlock stops,
+  cover person (29, 30, 31); interlock stop opens an alert (31).
+- **B4 activity lines, costs & rules**: multi-place records (17); activity inputs picker in "+ Record", labour/machine/
+  energy/fuel lines + `activity_labour` → wage_earned (17, 21, 25, 27, 28); cost of production with labour/machine/
+  energy + overheads share; metric_facts season/month; remaining alert rules (yield anomaly, input overuse, PHI/REI,
+  attendance by 6 pm, worker balance, expiries, solar < 70 % median) + threshold editor (28, 30); lot → batch by date (28).
+- **B5 stock, money, harvest**: stock moves offline via Outbox, transfer between stores, inputs returned when a done
+  activity is deleted, unit conversion (21); purchase/party/approval-rule/manual move/payments/budgets/payables screens
+  (21, 25); payments mix purchase + sale allocations, editable (25, 26); sales: multi-line form, discount/invoice,
+  cancel, receivables, recall, split/move, lot merge, harvest stock moves, transport, returns, complaints, QR labels,
+  plant source picker, offline sales (26); asset_purchase creates the asset (27).
+- **B6 farm & work**: crop-batch, stage-log, schedule screens; task board/calendar, task edit; observation photos
+  (17); offline-created tasks in Today (18); map add/remove vertex + free polygon drawing (14); bulk select by variety,
+  colour by yield / last activity (15); plant page with timeline, yield by season, YoY (14, 28); tasks created after an
+  absence starts go to the cover (29); weather events → incident suggestions; structured inspection findings (29).
+- **B7 records, assets, sensors screens**: documents upload, certifications, inspections, risks, ecology, training,
+  cover plans (29); asset detail/edit, maintenance plan editor, breakdown list, meter create, irrigation form, lab tests,
+  water sources, depreciation/valuation (27); device edit/rotate/disable/delete, ingest keys, alert-bound editor,
+  interlock editor, command history, sensor + insights charts, YoY (28, 30, 31); admin screens for countries/units/
+  regions/plans + catalogue item edit (12); readings + reading_daily in `/v1/export` (Data Act) and late manual
+  readings rolled up (30).
+- **B8 integrations & AI**: Ask your farm (decision above); vendor-cloud pollers (configurable HTTP/JSON adapter for
+  solar inverters + pump starters, with commands for starters) (30, 31); per-device downlink key; timed stop-interlock
+  evaluation (31); OWM: plan check + live call when a key is supplied (27).
+- **B9 battle test**: Android e2e extended to every new screen, screen matrix for every new screen/dialog, API e2e for
+  every new endpoint, browser e2e in CI, `flutter run --profile` frame timing on the emulator (13), full regression
+  ×3. Not possible here (stays open, said plainly): iOS (no macOS), real LoRaWAN/valve/pump hardware, a mid-range
+  physical phone, live FCM/OWM/Claude calls without the user's keys.
 
 ## Progress
 - Phase 1–2 done; spec approved 2026-12-05 with edits (AcreNoble, OpenWeatherMap with village→district,

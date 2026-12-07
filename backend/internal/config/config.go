@@ -74,7 +74,6 @@ type Config struct {
 
 	TermsVersion   string
 	PrivacyVersion string
-	SignupViaOTP   bool
 	DeletionGrace  time.Duration
 	AuditRetention time.Duration
 
@@ -145,7 +144,6 @@ func Load() (*Config, error) {
 
 		TermsVersion:   str("TERMS_VERSION", "2026-01-01"),
 		PrivacyVersion: str("PRIVACY_VERSION", "2026-01-01"),
-		SignupViaOTP:   boolean("SIGNUP_VIA_OTP", true),
 		DeletionGrace:  dur("ACCOUNT_DELETION_GRACE", 30*24*time.Hour),
 		AuditRetention: dur("AUDIT_RETENTION", 365*24*time.Hour),
 

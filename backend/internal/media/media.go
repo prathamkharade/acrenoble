@@ -6,6 +6,7 @@
 package media
 
 import (
+	"context"
 	"errors"
 	"path"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"app/internal/platform/db"
 	"app/internal/platform/httpx"
 	"app/internal/platform/jobs"
 	"app/internal/platform/kit"
@@ -90,6 +92,11 @@ func (m *Module) createUpload(c fiber.Ctx) error {
 		req.Visibility = "private"
 	}
 	uid := httpx.UserID(c)
+	if over, err := OrgStorageExceeded(c, m.d.DB, uid, req.Size); err != nil {
+		return err
+	} else if over {
+		return errStorageLimit
+	}
 	id := uuid.Must(uuid.NewV7())
 	key := "u/" + uid.String() + "/" + id.String() + "/original" + safeExt(req.Filename)
 	if _, err := m.d.DB.Exec(c, `INSERT INTO media(id, owner_id, kind, visibility, original_name, content_type, size_bytes, storage_key)
@@ -105,6 +112,26 @@ func (m *Module) createUpload(c fiber.Ctx) error {
 		"id": id, "upload_url": url, "method": "PUT",
 		"headers": fiber.Map{"Content-Type": req.ContentType}, "expires_in": 900,
 	})
+}
+
+var errStorageLimit = &httpx.APIError{Status: 422, Code: "plan_limit_reached",
+	Message: "Your plan's storage is full. Delete old files or ask us to upgrade the plan.", Fields: map[string]string{"plan": "storage_mb"}}
+
+// OrgStorageExceeded reports whether adding `add` bytes would take the caller's org past plans.storage_mb.
+// Usage = every member's media (the larger of uploaded and stored size; failed uploads do not count).
+// Users without an org (platform admins) and plans without a limit are never over.
+func OrgStorageExceeded(ctx context.Context, q db.Querier, user uuid.UUID, add int64) (bool, error) {
+	var over bool
+	err := q.QueryRow(ctx, `SELECT coalesce(p.storage_mb::bigint * 1048576 < $2 + (
+			SELECT coalesce(sum(greatest(x.size_bytes, x.stored_bytes)), 0) FROM media x
+			JOIN memberships mm ON mm.user_id = x.owner_id AND mm.org_id = m.org_id AND mm.deleted_at IS NULL
+			WHERE x.status <> 'failed'), false)
+		FROM memberships m JOIN orgs o ON o.id = m.org_id LEFT JOIN plans p ON p.id = o.plan_id
+		WHERE m.user_id = $1 AND m.deleted_at IS NULL`, user, add).Scan(&over)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return over, err
 }
 
 func (m *Module) complete(c fiber.Ctx) error {

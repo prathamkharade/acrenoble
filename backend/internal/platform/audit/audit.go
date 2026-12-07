@@ -16,7 +16,6 @@ import (
 
 // Action names: <area>.<event>. Keep this list in sync with docs/SECURITY.md.
 const (
-	UserRegistered      = "user.registered"
 	LoginSucceeded      = "auth.login_succeeded"
 	LoginFailed         = "auth.login_failed"
 	AccountLocked       = "auth.account_locked"

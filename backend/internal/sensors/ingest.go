@@ -17,6 +17,7 @@ import (
 	"app/internal/platform/httpx"
 	"app/internal/platform/jobs"
 	"app/internal/platform/kit"
+	"app/internal/platform/perm"
 	"app/internal/sensors/decode"
 )
 
@@ -60,11 +61,7 @@ var errToken = httpx.Err(401, "invalid_token", "Unknown or revoked token")
 // RegisterIngest mounts the token-authenticated ingest routes on r (no user auth, no idempotency).
 func RegisterIngest(r fiber.Router, d *kit.Deps) {
 	m := &Module{d}
-	perOrg := limiter.New(limiter.Config{
-		Max: IngestPerMinute, Expiration: time.Minute,
-		KeyGenerator: func(c fiber.Ctx) string { v, _ := c.Locals(keyOrg).(uuid.UUID); return v.String() },
-		LimitReached: func(fiber.Ctx) error { return httpx.ErrRateLimited },
-	})
+	perOrg := m.orgLimit
 	// one network server posts every device from one IP, so the global per-IP limit skips /v1/ingest
 	// (server.go) and this looser one applies before any token lookup
 	r.Use(limiter.New(limiter.Config{Max: 10 * IngestPerMinute, Expiration: time.Minute,
@@ -77,6 +74,20 @@ func RegisterIngest(r fiber.Router, d *kit.Deps) {
 	r.Post("/ttn", m.keyAuth, perOrg, m.ttn)
 }
 
+// orgLimit allows IngestPerMinute requests per org and minute across every API instance (ingest_counters).
+func (m *Module) orgLimit(c fiber.Ctx) error {
+	org, _ := c.Locals(keyOrg).(uuid.UUID)
+	var n int
+	if err := m.d.DB.QueryRow(c, `INSERT INTO ingest_counters(org_id, minute, n) VALUES ($1, date_trunc('minute', now()), 1)
+		ON CONFLICT (org_id, minute) DO UPDATE SET n = ingest_counters.n + 1 RETURNING n`, org).Scan(&n); err != nil {
+		return err
+	}
+	if n > IngestPerMinute {
+		return httpx.ErrRateLimited
+	}
+	return c.Next()
+}
+
 func (m *Module) deviceAuth(c fiber.Ctx) error {
 	tok, ok := bearer(c, "dv_")
 	if !ok {
@@ -84,9 +95,10 @@ func (m *Module) deviceAuth(c fiber.Ctx) error {
 	}
 	var dv device
 	var status string
-	err := m.d.DB.QueryRow(c, `SELECT d.id, d.org_id, d.model_id, d.name, d.ext_id, d.last_seen, d.status FROM devices d
+	var expires *time.Time
+	err := m.d.DB.QueryRow(c, `SELECT d.id, d.org_id, d.model_id, d.name, d.ext_id, d.last_seen, d.status, o.plan_expires_at FROM devices d
 		JOIN orgs o ON o.id=d.org_id AND o.status='active' WHERE d.token_hash=$1 AND d.deleted_at IS NULL`,
-		m.hash("device", tok)).Scan(&dv.ID, &dv.Org, &dv.Model, &dv.Name, &dv.Ext, &dv.LastSeen, &status)
+		m.hash("device", tok)).Scan(&dv.ID, &dv.Org, &dv.Model, &dv.Name, &dv.Ext, &dv.LastSeen, &status, &expires)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errToken
 	}
@@ -95,6 +107,9 @@ func (m *Module) deviceAuth(c fiber.Ctx) error {
 	}
 	if status != "active" {
 		return httpx.Err(403, "device_disabled", "This device is disabled")
+	}
+	if perm.PlanState(expires, time.Now()) == "expired" && c.Method() != fiber.MethodGet {
+		return perm.ErrPlanExpired
 	}
 	c.Locals(keyDevice, dv)
 	c.Locals(keyOrg, dv.Org)
@@ -107,15 +122,18 @@ func (m *Module) keyAuth(c fiber.Ctx) error {
 		return errToken
 	}
 	var id, org uuid.UUID
-	var used *time.Time
+	var used, expires *time.Time
 	h := m.hash("ingest", tok)
-	err := m.d.DB.QueryRow(c, `SELECT k.id, k.org_id, k.last_used_at FROM ingest_keys k JOIN orgs o ON o.id=k.org_id AND o.status='active'
-		WHERE k.token_hash=$1 AND k.deleted_at IS NULL`, h).Scan(&id, &org, &used)
+	err := m.d.DB.QueryRow(c, `SELECT k.id, k.org_id, k.last_used_at, o.plan_expires_at FROM ingest_keys k JOIN orgs o ON o.id=k.org_id AND o.status='active'
+		WHERE k.token_hash=$1 AND k.deleted_at IS NULL`, h).Scan(&id, &org, &used, &expires)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errToken
 	}
 	if err != nil {
 		return err
+	}
+	if perm.PlanState(expires, time.Now()) == "expired" {
+		return perm.ErrPlanExpired
 	}
 	if used == nil || time.Since(*used) > time.Minute { // at most one write a minute per key
 		if _, err := m.d.DB.Exec(c, `UPDATE ingest_keys SET last_used_at=now() WHERE id=$1`, id); err != nil {

@@ -45,8 +45,6 @@ func Register(r fiber.Router, d *kit.Deps, requireAuth fiber.Handler) {
 		LimitReached: func(fiber.Ctx) error { return httpx.ErrRateLimited },
 	})
 	g := r.Group("/auth")
-	g.Post("/register", strict, m.register)
-	g.Post("/verify-email", strict, m.verifyEmail)
 	g.Post("/login", strict, m.login)
 	g.Post("/otp/request", strict, m.otpRequest)
 	g.Post("/otp/verify", strict, m.otpVerify)
@@ -88,89 +86,6 @@ type tokenResponse struct {
 	ExpiresAt    time.Time `json:"expires_at"`
 	RefreshToken string    `json:"refresh_token,omitempty"` // only for X-Client: mobile
 	User         userBrief `json:"user"`
-}
-
-// ---- register / verify -------------------------------------------------------
-
-func (m *Module) register(c fiber.Ctx) error {
-	var req struct {
-		Email            string `json:"email" validate:"required,email,max=254"`
-		Password         string `json:"password" validate:"required,min=10,max=128"`
-		Name             string `json:"name" validate:"max=100"`
-		Locale           string `json:"locale" validate:"omitempty,max=10"`
-		AcceptTerms      bool   `json:"accept_terms"`
-		MarketingConsent bool   `json:"marketing_consent"`
-	}
-	if err := httpx.Bind(c, &req); err != nil {
-		return err
-	}
-	if !req.AcceptTerms {
-		return &httpx.APIError{Status: 422, Code: "terms_required", Message: "Please accept the terms to continue",
-			Fields: map[string]string{"accept_terms": "required"}}
-	}
-	if req.Locale == "" {
-		req.Locale = "en"
-	}
-	email := kit.NormalizeEmail(req.Email)
-	hash, err := secure.HashPassword(req.Password)
-	if err != nil {
-		return err
-	}
-	tx, err := m.d.DB.Begin(c)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(c) //nolint:errcheck
-
-	var id uuid.UUID
-	err = tx.QueryRow(c, `INSERT INTO users(email, password_hash, name, locale, terms_version, terms_accepted_at)
-		VALUES ($1,$2,$3,$4,$5,now()) ON CONFLICT (email) DO NOTHING RETURNING id`,
-		email, hash, req.Name, req.Locale, m.d.Cfg.TermsVersion).Scan(&id)
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		// Account exists. Respond identically (no account enumeration); resend code if still unverified.
-		var verified *time.Time
-		if tx.QueryRow(c, `SELECT email_verified_at FROM users WHERE email=$1`, email).Scan(&verified) == nil && verified == nil {
-			if err := m.sendOTP(c, tx, "verify_email", "email", email); err != nil {
-				return err
-			}
-		}
-	case err != nil:
-		return err
-	default:
-		if err := m.recordSignupConsents(c, tx, id, req.MarketingConsent, "signup"); err != nil {
-			return err
-		}
-		audit.Log(c, tx, m.d.Log, id, audit.UserRegistered, m.d.IPHash(c), map[string]any{"method": "password"})
-		if err := m.sendOTP(c, tx, "verify_email", "email", email); err != nil {
-			return err
-		}
-	}
-	if err := tx.Commit(c); err != nil {
-		return err
-	}
-	return c.Status(202).JSON(fiber.Map{"status": "verification_sent"})
-}
-
-func (m *Module) verifyEmail(c fiber.Ctx) error {
-	var req struct {
-		Email string `json:"email" validate:"required,email"`
-		Code  string `json:"code" validate:"required,len=6,numeric"`
-	}
-	if err := httpx.Bind(c, &req); err != nil {
-		return err
-	}
-	email := kit.NormalizeEmail(req.Email)
-	if err := m.checkOTP(c, "verify_email", "email", email, req.Code); err != nil {
-		return err
-	}
-	var u userBrief
-	err := m.d.DB.QueryRow(c, `UPDATE users SET email_verified_at=coalesce(email_verified_at, now())
-		WHERE email=$1 AND status <> 'suspended' RETURNING id, email, name, role, username, platform_role, must_change_password, org_id`, email).Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.Username, &u.PlatformRole, &u.MustChangePassword, &u.OrgID)
-	if err != nil {
-		return errInvalidCode
-	}
-	return m.startSession(c, u, uuid.New())
 }
 
 // ---- password login ---------------------------------------------------------
@@ -343,10 +258,9 @@ func (m *Module) otpRequest(c fiber.Ctx) error {
 	if req.Channel == "sms" && m.d.Cfg.SMSProvider == "none" {
 		return httpx.Err(422, "sms_disabled", "SMS sign-in is not available")
 	}
-	if !m.d.Cfg.SignupViaOTP {
-		if _, err := m.findByDest(c, req.Channel, dest); err != nil {
-			return c.Status(202).JSON(fiber.Map{"status": "code_sent"}) // same response: no enumeration
-		}
+	// accounts come only from admin enrolment / member invites: unknown addresses get no code, same answer
+	if _, err := m.findByDest(c, req.Channel, dest); err != nil {
+		return c.Status(202).JSON(fiber.Map{"status": "code_sent"}) // no enumeration
 	}
 	if err := m.sendOTP(c, m.d.DB, "login", req.Channel, dest); err != nil {
 		return err
@@ -372,10 +286,7 @@ func (m *Module) otpVerify(c fiber.Ctx) error {
 	}
 	u, err := m.findByDest(c, req.Channel, dest)
 	if errors.Is(err, pgx.ErrNoRows) {
-		if !m.d.Cfg.SignupViaOTP {
-			return errInvalidCode
-		}
-		u, err = m.createPasswordless(c, req.Channel, dest)
+		return errInvalidCode
 	}
 	if err != nil {
 		return err
@@ -408,37 +319,6 @@ func (m *Module) findByDest(ctx context.Context, channel, dest string) (userBrie
 	}
 	err := m.d.DB.QueryRow(ctx, q, arg).Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.Username, &u.PlatformRole, &u.MustChangePassword, &u.OrgID)
 	return u, err
-}
-
-func (m *Module) createPasswordless(ctx context.Context, channel, dest string) (userBrief, error) {
-	tx, err := m.d.DB.Begin(ctx)
-	if err != nil {
-		return userBrief{}, err
-	}
-	defer tx.Rollback(ctx) //nolint:errcheck
-	var u userBrief
-	if channel == "email" {
-		err = tx.QueryRow(ctx, `INSERT INTO users(email, terms_version, terms_accepted_at) VALUES ($1,$2,now())
-			ON CONFLICT DO NOTHING RETURNING id, email, name, role, username, platform_role, must_change_password, org_id`, dest, m.d.Cfg.TermsVersion).Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.Username, &u.PlatformRole, &u.MustChangePassword, &u.OrgID)
-	} else {
-		enc, encErr := m.d.Keys.Encrypt([]byte(dest))
-		if encErr != nil {
-			return u, encErr
-		}
-		err = tx.QueryRow(ctx, `INSERT INTO users(phone_enc, phone_hash, terms_version, terms_accepted_at) VALUES ($1,$2,$3,now())
-			ON CONFLICT DO NOTHING RETURNING id, email, name, role, username, platform_role, must_change_password, org_id`, enc, m.d.Keys.Index("phone", dest), m.d.Cfg.TermsVersion).Scan(&u.ID, &u.Email, &u.Name, &u.Role, &u.Username, &u.PlatformRole, &u.MustChangePassword, &u.OrgID)
-	}
-	if errors.Is(err, pgx.ErrNoRows) { // concurrent signup won the race
-		return m.findByDest(ctx, channel, dest)
-	}
-	if err != nil {
-		return u, err
-	}
-	if err := m.recordSignupConsents(ctx, tx, u.ID, false, "otp_signup"); err != nil {
-		return u, err
-	}
-	audit.Log(ctx, tx, m.d.Log, u.ID, audit.UserRegistered, nil, map[string]any{"method": "otp_" + channel})
-	return u, tx.Commit(ctx)
 }
 
 // ---- password reset ---------------------------------------------------------
@@ -658,13 +538,6 @@ func (m *Module) checkOTP(ctx context.Context, purpose, channel, dest, code stri
 		return errInvalidCode
 	}
 	return nil
-}
-
-func (m *Module) recordSignupConsents(ctx context.Context, q db.Querier, uid uuid.UUID, marketing bool, source string) error {
-	_, err := q.Exec(ctx, `INSERT INTO consents(user_id, purpose, granted, policy_version, source) VALUES
-		($1,'terms',true,$2,$5), ($1,'privacy_notice',true,$3,$5), ($1,'marketing',$4,$3,$5)`,
-		uid, m.d.Cfg.TermsVersion, m.d.Cfg.PrivacyVersion, marketing, source)
-	return err
 }
 
 // Signing in during the deletion grace period cancels the deletion (users are told this by email).
