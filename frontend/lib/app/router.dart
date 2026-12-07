@@ -17,12 +17,16 @@ import '../features/harvest/presentation/lot_trace_page.dart' deferred as lot_tr
 import '../features/insights/presentation/insights_page.dart' deferred as insights;
 import '../features/media/media_page.dart' deferred as media;
 import '../features/money/presentation/money_page.dart' deferred as money;
+import '../features/money/presentation/payment_form_page.dart' deferred as payment_form;
 import '../features/money/presentation/worker_page.dart' deferred as worker;
 import '../features/records/presentation/records_page.dart' deferred as records;
 import '../features/settings/alert_settings_page.dart' deferred as alert_settings;
 import '../features/settings/notifications_page.dart' deferred as notifications;
 import '../features/settings/settings_page.dart' deferred as settings;
+import '../features/stock/presentation/approval_rules_page.dart' deferred as approval_rules;
 import '../features/stock/presentation/approvals_page.dart' deferred as approvals;
+import '../features/stock/presentation/item_page.dart' deferred as item;
+import '../features/stock/presentation/purchase_form_page.dart' deferred as purchase_form;
 import '../features/stock/presentation/stock_page.dart' deferred as stock;
 import '../features/team/presentation/role_page.dart' deferred as role;
 import '../features/team/presentation/team_page.dart' deferred as team;
@@ -125,6 +129,13 @@ final routerProvider = Provider<GoRouter>((ref) {
                 builder: (_, _) => DeferredPage(money.loadLibrary, () => money.MoneyPage()),
                 routes: [
                   GoRoute(
+                    path: 'payment',
+                    builder: (_, s) => DeferredPage(
+                      payment_form.loadLibrary,
+                      () => payment_form.PaymentFormPage(paymentId: s.uri.queryParameters['id']),
+                    ),
+                  ),
+                  GoRoute(
                     path: 'worker/:id',
                     builder: (_, s) => DeferredPage(
                       worker.loadLibrary,
@@ -150,7 +161,31 @@ final routerProvider = Provider<GoRouter>((ref) {
                     path: 'alerts',
                     builder: (_, _) => DeferredPage(alert_settings.loadLibrary, () => alert_settings.AlertSettingsPage()),
                   ),
-                  GoRoute(path: 'stock', builder: (_, _) => DeferredPage(stock.loadLibrary, () => stock.StockPage())),
+                  GoRoute(
+                    path: 'stock',
+                    builder: (_, _) => DeferredPage(stock.loadLibrary, () => stock.StockPage()),
+                    routes: [
+                      GoRoute(
+                        path: 'item/:id',
+                        builder: (_, s) => DeferredPage(
+                          item.loadLibrary,
+                          () => item.ItemPage(itemId: s.pathParameters['id']!, name: s.uri.queryParameters['name']),
+                        ),
+                      ),
+                      GoRoute(
+                        path: 'purchase',
+                        builder: (_, s) => DeferredPage(
+                          purchase_form.loadLibrary,
+                          () => purchase_form.PurchaseFormPage(purchaseId: s.uri.queryParameters['id']),
+                        ),
+                      ),
+                      GoRoute(
+                        path: 'rules',
+                        builder: (_, _) =>
+                            DeferredPage(approval_rules.loadLibrary, () => approval_rules.ApprovalRulesPage()),
+                      ),
+                    ],
+                  ),
                   GoRoute(path: 'assets', builder: (_, _) => DeferredPage(assets.loadLibrary, () => assets.AssetsPage())),
                   GoRoute(
                     path: 'records',

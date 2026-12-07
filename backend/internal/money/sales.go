@@ -38,13 +38,21 @@ type saleIn struct {
 	Notes      opt[string]    `json:"notes"`
 	DeviceTime opt[string]    `json:"device_time"`
 	Lines      []saleLineIn   `json:"lines"`
+	// Transport (M10c-B5)
+	TransporterID opt[uuid.UUID] `json:"transporter_id"`
+	VehicleNo     opt[string]    `json:"vehicle_no"`
+	Freight       opt[float64]   `json:"freight"`
+	FreightBy     opt[string]    `json:"freight_by"`
 }
 
 const saleSel = `to_jsonb(t) - 'org_id' || jsonb_build_object('party_name', (SELECT name FROM parties WHERE id=t.party_id),
 	'approval_id', (SELECT ap.id FROM approvals ap WHERE ap.entity_type='sales' AND ap.entity_id=t.id AND ap.status='pending'),
 	'lines', coalesce((SELECT jsonb_agg(to_jsonb(sl) - 'org_id' || jsonb_build_object('lot_code', l.code, 'unit', l.unit,
 		'grade_code', (SELECT code FROM lookup_values WHERE id=l.grade), 'crop_name', (SELECT name FROM catalog_items WHERE id=l.crop_id)) ORDER BY sl.id)
-		FROM sale_lines sl JOIN lots l ON l.id=sl.lot_id WHERE sl.sale_id=t.id), '[]'))`
+		FROM sale_lines sl JOIN lots l ON l.id=sl.lot_id WHERE sl.sale_id=t.id), '[]'),
+	'transporter_name', (SELECT name FROM parties WHERE id=t.transporter_id),
+	'returns', coalesce((SELECT jsonb_agg(to_jsonb(r) - 'org_id' ORDER BY r.created_at) FROM sale_returns r WHERE r.sale_id=t.id), '[]'),
+	'open_complaints', (SELECT count(*) FROM sale_complaints k WHERE k.sale_id=t.id AND k.status='open' AND k.deleted_at IS NULL))`
 const saleFrom = ` FROM sales t`
 
 var saleSpec = listquery.Spec{
@@ -64,8 +72,15 @@ func salePost(c fiber.Ctx) func(json.RawMessage) (json.RawMessage, error) {
 		if err := json.Unmarshal(j, &row); err != nil {
 			return nil, err
 		}
-		for _, k := range []string{"subtotal", "discount", "total", "paid"} {
+		for _, k := range []string{"subtotal", "discount", "total", "paid", "returned", "freight"} {
 			delete(row, k)
+		}
+		if rs, ok := row["returns"].([]any); ok {
+			for _, r := range rs {
+				if rm, ok := r.(map[string]any); ok {
+					delete(rm, "credit")
+				}
+			}
 		}
 		if lines, ok := row["lines"].([]any); ok {
 			for _, l := range lines {
@@ -132,6 +147,22 @@ func (m *Module) createSale(c fiber.Ctx) error {
 	text(in.InvoiceNo, "invoice_no", 60, f, v)
 	text(in.Notes, "notes", 2000, f, v)
 	deviceTime(in.DeviceTime, v)
+	if in.TransporterID.Set && !in.TransporterID.Null {
+		if ok, err := inOrg(c, m.d.DB, "parties", in.TransporterID.V); err != nil {
+			return err
+		} else if !ok {
+			f["transporter_id"] = "invalid"
+		}
+		v["transporter_id"] = in.TransporterID.V
+	}
+	text(in.VehicleNo, "vehicle_no", 20, f, v)
+	posNum(in.Freight, "freight", f, v)
+	if in.FreightBy.Set && !in.FreightBy.Null {
+		if in.FreightBy.V != "farm" && in.FreightBy.V != "buyer" {
+			f["freight_by"] = "invalid"
+		}
+		v["freight_by"] = in.FreightBy.V
+	}
 	if len(in.Lines) == 0 {
 		f["lines"] = "required"
 	}
@@ -178,6 +209,9 @@ func (m *Module) createSale(c fiber.Ctx) error {
 				org, l.LotID, l.Qty, v["date"], lineID, a.UserID); err != nil {
 				return nil, err
 			}
+			if err := lotStock(c, tx, org, a.UserID, l.LotID, l.Qty, "sale_out", "sales", id, v["date"]); err != nil {
+				return nil, err
+			}
 		}
 		if discount > 0 {
 			pending, err := approvals.Request(c, tx, a, approvals.Req{Kind: "sale_discount", EntityType: "sales", EntityID: id, Amount: discount, Summary: "Sale discount"})
@@ -219,6 +253,10 @@ func returnSale(ctx context.Context, tx pgx.Tx, org, id, by uuid.UUID) error {
 			VALUES ($1,$2,'sale_return',$3,org_today($1),$4,$5)`, org, l.Lot, l.Qty, l.ID, by); err != nil {
 			return err
 		}
+		if err := lotStock(ctx, tx, org, by, l.Lot, l.Qty, "return", "sales", id, ""); err != nil {
+			return err
+		}
+
 	}
 	return nil
 }

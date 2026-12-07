@@ -49,6 +49,7 @@ type lotIn struct {
 	Rejected    opt[float64]   `json:"rejected"`
 	Damaged     opt[float64]   `json:"damaged"`
 	StoreID     opt[uuid.UUID] `json:"store_id"`
+	ItemID      opt[uuid.UUID] `json:"item_id"` // optional stock item the harvest goes into (harvest_in)
 	Notes       opt[string]    `json:"notes"`
 	DeviceTime  opt[string]    `json:"device_time"`
 	Sources     []sourceIn     `json:"sources"`
@@ -262,6 +263,14 @@ func (m *Module) createLot(c fiber.Ctx) error {
 			delete(v, "code")
 		}
 	}
+	if in.ItemID.Set && !in.ItemID.Null {
+		if bad, err := itemForLot(c, q, org, in.ItemID.V, unit); err != nil {
+			return err
+		} else if bad != "" {
+			f["item_id"] = bad
+		}
+		v["item_id"] = in.ItemID.V
+	}
 	text(in.Notes, "notes", 2000, f, v)
 	deviceTime(in.DeviceTime, v)
 	if len(in.Sources) > 200 {
@@ -368,6 +377,9 @@ func (m *Module) createLot(c fiber.Ctx) error {
 			}
 		}
 		if err := phiOnLot(c, tx, org, id); err != nil {
+			return nil, err
+		}
+		if err := lotStock(c, tx, org, httpx.UserID(c), id, v["qty"].(float64), "harvest_in", "lots", id, v["date"]); err != nil {
 			return nil, err
 		}
 		return m.fetchLot(c, tx, id)
@@ -571,7 +583,13 @@ func (m *Module) moveLot(c fiber.Ctx) error {
 			if err := takeFromLot(c, tx, id, qty, in.Kind, by); err != nil {
 				return nil, err
 			}
+			if in.Kind == "spoil" || in.Kind == "process" { // leaves the item's stock too
+				if err := lotStock(c, tx, org, by, id, qty, "damage", "lots", id, v["date"]); err != nil {
+					return nil, err
+				}
+			}
 		}
+
 		var store any
 		if in.Kind == "store" {
 			store = in.StoreID.V
@@ -604,7 +622,7 @@ func (m *Module) moveLot(c fiber.Ctx) error {
 
 // takeFromLot lowers qty_left (negative qty puts back) and recomputes the status.
 func takeFromLot(ctx context.Context, tx pgx.Tx, id uuid.UUID, qty float64, kind string, by uuid.UUID) error {
-	empty := map[string]string{"split": "split", "process": "processed", "spoil": "wasted", "sale": "sold"}[kind]
+	empty := map[string]string{"split": "split", "process": "processed", "spoil": "wasted", "sale": "sold", "merge": "merged"}[kind]
 	if empty == "" {
 		empty = "sold"
 	}

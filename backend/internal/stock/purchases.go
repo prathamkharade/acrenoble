@@ -31,6 +31,7 @@ type lineIn struct {
 	TaxPct   float64   `json:"tax_pct"`
 	BatchNo  string    `json:"batch_no"`
 	ExpiryOn *string   `json:"expiry_on"`
+	Unit     string    `json:"unit"` // optional: qty (and price per unit) entered in this unit, stored in the item's unit
 }
 
 type purchaseIn struct {
@@ -123,9 +124,25 @@ func (m *Module) checkPurchase(c fiber.Ctx, in *purchaseIn, creating bool) (map[
 			}
 			if !ok {
 				f[k+"item_id"] = "invalid"
+				continue
+			}
+			if l.Unit != "" && f[k+"qty"] == "" {
+				q, err := Convert(c, m.d.DB, org, l.ItemID, l.Qty, l.Unit)
+				if errors.Is(err, ErrUnitMismatch) || q == 0 {
+					f[k+"unit"] = "unit_mismatch"
+					continue
+				} else if err != nil {
+					return nil, err
+				}
+				if l.Price != nil { // same money for the line: price per item unit
+					p := *l.Price * l.Qty / q
+					(*in.Lines)[i].Price = &p
+				}
+				(*in.Lines)[i].Qty, (*in.Lines)[i].Unit = q, ""
 			}
 		}
 	}
+
 	if len(f) > 0 {
 		return nil, validation(f)
 	}
@@ -498,6 +515,19 @@ func (m *Module) receivePurchase(c fiber.Ctx) error {
 		if err != nil {
 			return nil, err
 		}
+		var isAsset bool
+		if err := tx.QueryRow(c, `SELECT is_asset FROM purchases WHERE id=$1`, id).Scan(&isAsset); err != nil {
+			return nil, err
+		}
+		if isAsset { // machines and tools become assets, not stock
+			n, err := receiveAssets(c, tx, org, a.UserID, id, date, lines)
+			if err != nil {
+				return nil, err
+			}
+			_, err = tx.Exec(c, `UPDATE purchases SET status=CASE WHEN paid >= total AND total > 0 THEN 'paid' ELSE 'received' END,
+				received_at=now(), version=version+1, updated_by=$2 WHERE id=$1`, id, a.UserID)
+			return map[string]any{"date": date, "assets": n}, err
+		}
 		for _, l := range lines {
 			var cost *float64
 			if l.Price != nil {
@@ -515,7 +545,47 @@ func (m *Module) receivePurchase(c fiber.Ctx) error {
 	})
 }
 
+// receiveAssets creates one asset per line of a received asset purchase (TODO 27): named after
+// the item, typed from its category (tool → tool, else other), on the org's first farm, cost =
+// the line total incl. tax; a line of several units is one pooled asset. Returns how many.
+func receiveAssets(ctx context.Context, tx pgx.Tx, org, by, purchase uuid.UUID, date string, lines []lineIn) (int, error) {
+	var farm uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT id FROM farms WHERE org_id=$1 AND deleted_at IS NULL ORDER BY created_at, id LIMIT 1`, org).Scan(&farm)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, httpx.Err(409, "no_farm", "Add a farm before receiving machines or tools")
+	}
+	if err != nil {
+		return 0, err
+	}
+	for _, l := range lines {
+		var pooled *int
+		if l.Qty > 1 {
+			n := int(math.Round(l.Qty))
+			pooled = &n
+		}
+		var cost *float64
+		if l.Price != nil {
+			x := math.Round(lineTotal(l.Qty, l.Price, l.TaxPct)*100) / 100
+			cost = &x
+		}
+		var aid uuid.UUID
+		if err := tx.QueryRow(ctx, `INSERT INTO assets(org_id, farm_id, type, name, purchase_on, purchase_id, cost, pooled_qty, created_by, updated_by)
+			SELECT $1, $2, (SELECT id FROM lookup_values WHERE list_key='asset_type'
+				AND code = CASE WHEN (SELECT code FROM lookup_values WHERE id=i.category)='tool' THEN 'tool' ELSE 'other' END),
+				left(i.name, 120), $4::date, $5, $6, $7, $8, $8
+			FROM items i WHERE i.id=$3 RETURNING id`, org, farm, l.ItemID, date, purchase, cost, pooled, by).Scan(&aid); err != nil {
+			return 0, err
+		}
+		if err := history.Record(ctx, tx, history.Entry{OrgID: org, Entity: "assets", EntityID: aid, Op: "create", By: by,
+			Diff: map[string]any{"purchase_id": purchase}}); err != nil {
+			return 0, err
+		}
+	}
+	return len(lines), nil
+}
+
 func (m *Module) payPurchase(c fiber.Ctx) error {
+
 	var in struct {
 		Amount float64 `json:"amount"`
 	}

@@ -26,6 +26,7 @@ import (
 	"app/internal/platform/kit"
 	"app/internal/platform/listquery"
 	"app/internal/platform/perm"
+	"app/internal/stock"
 )
 
 type Module struct{ d *kit.Deps }
@@ -645,6 +646,9 @@ func (m *Module) delete(e *entity) fiber.Handler {
 				return err
 			}
 			if err := syncLines(c, tx, org, by, id, true); err != nil { // wages of a deleted record are reversed
+				return err
+			}
+			if err := stock.ReturnInputs(c, tx, org, id, by); err != nil { // issued inputs go back to stock
 				return err
 			}
 		}

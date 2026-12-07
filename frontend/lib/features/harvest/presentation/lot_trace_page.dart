@@ -1,11 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/access/org_access.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../../../shared/widgets/paged_list_view.dart' show ContentWidth;
 import '../application/harvest_controllers.dart';
 import 'harvest_page.dart' show fmtQty, lotStatusLabel, saleStatusLabel;
+import 'lot_actions.dart';
 
 /// One lot traced back (places, crop batch, harvest, every chemical application on those places
 /// with its PHI, people) and forward (split lots, sales). Inside-PHI applications carry a
@@ -20,7 +22,19 @@ class LotTracePage extends ConsumerWidget {
     final l = AppLocalizations.of(context);
     final t = ref.watch(traceProvider(lotId));
     return Scaffold(
-      appBar: AppBar(title: Text(code ?? l.trace)),
+      appBar: AppBar(
+        title: Text(code ?? l.trace),
+        actions: [
+          if (ref.watch(canProvider('harvest.edit')) && t.value?['lot'] is Map)
+            LotActionsButton(
+              lot: (t.value!['lot'] as Map).cast<String, dynamic>(),
+              onDone: () {
+                ref.invalidate(traceProvider(lotId));
+                ref.invalidate(harvestListProvider('/v1/lots'));
+              },
+            ),
+        ],
+      ),
       body: t.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(

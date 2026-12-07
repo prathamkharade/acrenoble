@@ -73,6 +73,7 @@ func (m *Module) addInput(c fiber.Ctx) error {
 	var in struct {
 		ItemID uuid.UUID `json:"item_id"`
 		Qty    float64   `json:"qty"`
+		Unit   string    `json:"unit"`
 	}
 	if err := c.Bind().Body(&in); err != nil {
 		return bad()
@@ -86,7 +87,7 @@ func (m *Module) addInput(c fiber.Ctx) error {
 	if err := activityVisible(c, tx, id); err != nil {
 		return err
 	}
-	if f, err := InsertInput(c, tx, org, by, id, in.ItemID, in.Qty); err != nil {
+	if f, err := InsertInput(c, tx, org, by, id, in.ItemID, in.Qty, in.Unit); err != nil {
 		return err
 	} else if f != "" {
 		return validation(map[string]string{f: "invalid"})
@@ -154,8 +155,9 @@ func (m *Module) deleteInput(c fiber.Ctx) error {
 }
 
 // InsertInput adds one input line to an activity (the caller checked the activity and runs SyncActivity).
-// Returns the invalid field ("qty", "item_id") instead of an error when the input is not acceptable.
-func InsertInput(ctx context.Context, tx db.Querier, org, by, activity, item uuid.UUID, qty float64) (string, error) {
+// Returns the invalid field ("qty", "item_id", "unit") instead of an error when the input is not acceptable.
+// unit (optional) is converted to the item's unit.
+func InsertInput(ctx context.Context, tx db.Querier, org, by, activity, item uuid.UUID, qty float64, unit string) (string, error) {
 	if qty <= 0 || qty > 1e12 {
 		return "qty", nil
 	}
@@ -164,7 +166,16 @@ func InsertInput(ctx context.Context, tx db.Querier, org, by, activity, item uui
 	} else if !ok {
 		return "item_id", nil
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO activity_inputs(org_id, activity_id, item_id, qty, created_by) VALUES ($1,$2,$3,$4,$5)`,
+	qty, err := Convert(ctx, tx, org, item, qty, unit)
+	if errors.Is(err, ErrUnitMismatch) {
+		return "unit", nil
+	} else if err != nil {
+		return "", err
+	}
+	if qty <= 0 {
+		return "qty", nil
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO activity_inputs(org_id, activity_id, item_id, qty, created_by) VALUES ($1,$2,$3,$4,$5)`,
 		org, activity, item, qty, by)
 	return "", err
 }
@@ -239,4 +250,33 @@ func SyncActivity(ctx context.Context, tx db.Querier, org, activity, by uuid.UUI
 		}
 	}
 	return nil
+}
+
+// ReturnInputs runs when an activity is deleted: its issued inputs go back to stock (a
+// `return` move at the cost they were issued at) and every input line is removed with it.
+func ReturnInputs(ctx context.Context, tx db.Querier, org, activity, by uuid.UUID) error {
+	rows, err := tx.Query(ctx, `SELECT item_id, qty, cost FROM activity_inputs
+		WHERE activity_id=$1 AND org_id=$2 AND deleted_at IS NULL AND issued FOR UPDATE`, activity, org)
+	if err != nil {
+		return err
+	}
+	type in struct {
+		item uuid.UUID
+		qty  float64
+		cost *float64
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (in, error) {
+		var x in
+		return x, r.Scan(&x.item, &x.qty, &x.cost)
+	})
+	if err != nil {
+		return err
+	}
+	for _, x := range list {
+		if err := returnInput(ctx, tx, org, by, activity, x.item, x.qty, x.cost); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(ctx, `UPDATE activity_inputs SET issued=false, deleted_at=now() WHERE activity_id=$1 AND org_id=$2 AND deleted_at IS NULL`, activity, org)
+	return err
 }

@@ -132,6 +132,25 @@ class MoneyRepository {
     return out;
   }
 
+  /// Online JSON read (forms that need current open amounts).
+  Future<Map<String, dynamic>> getJson(String path, [Map<String, dynamic>? params]) async {
+    try {
+      return (await _dio.get<Map<String, dynamic>>(path, queryParameters: params)).data ?? const {};
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
+
+  /// Online JSON write (payments, budgets: they move money already posted, so not queued).
+  Future<Map<String, dynamic>> sendJson(String method, String path, [Map<String, dynamic>? body]) async {
+    try {
+      final r = await _dio.request<Map<String, dynamic>>(path, data: body, options: Options(method: method));
+      return r.data ?? const {};
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
+
   Future<List<MoneyLookup>> lookups(String list, String lang) async {
     final key = 'lookups:$list';
     Map<String, dynamic>? data;

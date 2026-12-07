@@ -451,7 +451,27 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   Checks: Go all tests incl. new TestActivityLinesFlow on PG 18, vet + govulncheck clean; Flutter 1582/1582 incl.
   record_lines_test (2) and screen matrix (Alerts & costs ×27, Record: add worker dialog ×27), analyze clean;
   Android e2e (M0–M10b) regression passed.
-- Next: **M10c-B5** (stock, money, harvest).
+- **M10c-B5 done (2026-12-07)**: stock, money, harvest. Migration 0021: `stock_moves.transfer_id/entered_qty/
+  entered_unit` + view `item_store_stock`, `lots.item_id`, lot status `merged` + move `merge`, sales transport
+  (`transporter_id`, `vehicle_no` pii, `freight`, `freight_by`) and `returned`, `sale_returns`, `sale_complaints`.
+  Stock: unit conversion (`stock.Convert`: same kind only — stock moves, activity inputs, purchase lines), transfer
+  between stores (two legs, same FIFO cost, refused over the source store's balance), item detail with balance per
+  store; manual moves go through the Outbox (offline); deleting an activity returns its issued inputs; receiving an
+  asset purchase creates the assets (no stock). Payments mix purchase and sale allocations (net 0…amount) and can be
+  edited (PATCH re-posts / re-approves). Harvest: lot ↔ stock item (harvest_in / sale_out / return / damage), lot
+  merge (`POST /v1/lots/merge`), sale returns (restock or write off, credit ≤ owed), complaints. Flutter: Stock tabs
+  Items / Purchases / Parties (party form), item page + Move stock dialog (issue/return/transfer/adjust/damage/receive,
+  unit picker), purchase form (lines, units, tax, machines-or-tools, draft/submit), Approval rules page; Money tabs
+  Payments (form with settle-against list), Budgets (dialog), Dues (payables + receivables); Harvest: multi-line sale
+  form (discount, invoice, transport; offline via Outbox), sale page (cancel, return, complaints), lot ⋮ menu (split,
+  move to store, spoiled, processed, merge, label), plant picker by row when recording a lot on a plot. Export +
+  DATA_CATALOG (`sales_transport_recorded`, `sale_returns_recorded`, `sale_complaints_recorded`). Fixed: the
+  add-item dialog offered unit `nos`, which does not exist (`pcs`). Closed TODO 21 and 26 except the parts below, 25's
+  payments/budgets/payables screens and mixed/editable payments, 27's asset_purchase.
+  Checks: Go all tests incl. new TestStockMoneyHarvestB5 on PG 18, vet clean; Flutter 1887/1887 incl. b5_test (8)
+  and screen matrix (+11 screens ×27; it caught a purchase-total row and a payment row that broke at 320 dp ×1.5),
+  analyze clean; Android e2e (M0–M10b) regression passed (sale now goes through the new form).
+- Next: **M10c-B6** (farm & work).
 - Push not verified live: needs the user's Firebase project (service-account key for the server, client values in
   `env/*.env`); web push not built (needs a service worker + VAPID key).
 - Open TODOs: (31) M10b scope cuts: no interlock
@@ -479,28 +499,29 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   (27) M7 scope cuts: no asset edit/detail page, plan editor, breakdown list, meter create, irrigation form,
   lab-test or water-source screens in Flutter (API only); asset/breakdown writes are online-only; machine and
   energy/fuel lines done in M10c-B4 (Flutter "+ Record" has machine lines; energy/fuel via API only); readings partitions are
-  DEFAULT only (add the monthly partition job with TODO 7); asset_purchase approval does not create the asset (link by
-  `purchase_id` by hand); asset depreciation/valuation and warranty/insurance expiry alerts wait for M8; weather events → incidents (M9); OWM One Call 3.0 needs a paid-by-call subscription (1,000 free/day)
+  DEFAULT only (add the monthly partition job with TODO 7); asset_purchase creates the assets on receive (M10c-B5;
+  first farm, type tool/other — edit them after); asset depreciation/valuation and warranty/insurance expiry alerts wait for M8; weather events → incidents (M9); OWM One Call 3.0 needs a paid-by-call subscription (1,000 free/day)
   — check the key's plan before launch; no live OWM call has been made yet.
-  (26) M6 scope cuts: no lot merge, no harvest → `stock_moves harvest_in/sale_out` (lots are their own inventory);
-  one grade per lot (regrade = split); Flutter sale form has one line, no discount/invoice fields, no cancel/receivables/recall
-  screens or split/move actions (API only), no QR label printing, no per-row source picker (plot/field only; plant sources via
-  API); sales are online-only; plant yield (Σ lot_sources) shows in M8 insights;
-  sales `transport`, returns and complaints not built; payments cannot mix purchase and sale allocations.
+  (26) Mostly done in M10c-B5. Still open: **no QR code on the lot label** (the label shows the code large; a QR
+  needs a permissively licensed package such as `qr` (BSD-3) — adding a dependency needs the user's OK); no print
+  (the label is a screen to show or photograph); no recall screen in Flutter (API `/v1/recall`); the record-lot
+  dialog has no stock-item picker (`item_id` via API); a return credit cannot exceed what the buyer still owes
+  (refund of a paid sale = an outgoing payment, not linked to the return); complaints are not scope-filtered by
+  farm; one grade per lot (regrade = split); plant yield (Σ lot_sources) shows in M8 insights.
   (1) Done in M5: a role without money modules gets 404 on /v1/expenses, payments, budgets, worker-ledger,
   payables (TestMoneyFlow).
-  (25) M5 scope cuts: no payments/budgets/payables screens in Flutter (API only); wages: only daily wage is computed
+  (25) M5 scope cuts (payments/budgets/dues screens and mixed, editable payments done in M10c-B5; payments stay
+  online-only); wages: only daily wage is computed
   from attendance (monthly/piece by hand as `wage_earned`); `activity_labour` → wage_earned
-  done in M10c-B4 (piece rate / agreed pay; daily and monthly workers stay on attendance); attendance and people are not scope-filtered by farm (org-wide); payments allocate to purchases
-  only (sales in M6) and cannot be edited (delete + re-enter); `finance_records` table not built (do with M9 documents
+  done in M10c-B4 (piece rate / agreed pay; daily and monthly workers stay on attendance); attendance and people are not scope-filtered by farm (org-wide); `finance_records` table not built (do with M9 documents
   or M8 reminders); worker-balance alert ("owed > N days' wage") and "no attendance by 6 pm" nudge wait for M8 alerts; TestMoneyFlow mints member
   tokens directly (auth limit 10/min/IP); the sign-in flow itself stays covered by TestTenancyFlow.
   (3) Done in M4 (approval engine). M5 done: payment/expense/worker_advance call `approvals.Request` and register appliers.
-  (21) M4 scope cuts: no purchase create/edit form, party screens, approval-rule editor or manual stock-move form in
-  Flutter (API only); stock issue/receive are online-only (not through the Outbox yet, RULES §8 wants them offline);
-  activity inputs picker in "+ Record" done in M10c-B4; quantities are in the item's
-  unit (no unit conversion); `transfer` between stores not built; deleting a done activity does not return its issued
-  inputs; item `expiring`/low-stock alerts arrive with M8 alerts; asset_purchase only marks the purchase (assets in M7).
+  (21) Done in M10c-B5 (forms, offline moves, transfer, unit conversion, inputs returned on delete). Still open:
+  receiving a purchase is online-only (the receive button; manual "Received" moves work offline); conversion only
+  within one unit kind (no kg↔l density, no "bag of 50 kg" pack units); the "+ Record" inputs picker sends the
+  item's own unit (no unit picker there yet); the item page lists stores that have stock, any farm feature can be a
+  store (no `store` flag on features).
   (22) Done 2026-12-06: Android UI e2e covers M4 and passes (M0–M4, ~2.3 min): add item (UI), storekeeper purchase over the
   threshold [API] → owner approves in the Approvals inbox (UI) → receive in Stock (UI) → balance 100 → spray with input at FIFO
   + harvest inside PHI refused [API] → Stock shows 90. It found and we fixed: platform admins saw Stock/Approvals menu items

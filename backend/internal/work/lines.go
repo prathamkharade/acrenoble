@@ -72,6 +72,7 @@ type resourceIn struct {
 type inputIn struct {
 	ItemID uuid.UUID `json:"item_id"`
 	Qty    float64   `json:"qty"`
+	Unit   string    `json:"unit"` // optional; converted to the item's unit
 }
 
 func decodeList[T any](raw json.RawMessage, key string) ([]T, error) {
@@ -108,7 +109,7 @@ func (m *Module) applyLines(c fiber.Ctx, tx pgx.Tx, org, by, id uuid.UUID, farm 
 			return err
 		}
 		for i, x := range ins {
-			if f, err := stock.InsertInput(c, tx, org, by, id, x.ItemID, x.Qty); err != nil {
+			if f, err := stock.InsertInput(c, tx, org, by, id, x.ItemID, x.Qty, x.Unit); err != nil {
 				return err
 			} else if f != "" {
 				return validation(map[string]string{"inputs." + strconv.Itoa(i) + "." + f: "invalid"})

@@ -88,7 +88,7 @@ machine_hours_per_year}; `orgs.alerts_evening_on`.
 | Table | Fields | Index / filters / offline |
 |---|---|---|
 | items | name*, category lk:* (seed, fertilizer, pesticide…, fuel, spare, packaging, tool, ppe), catalog_id cat:, unit*, min_stock, reorder_qty, store feature, default_price | filters: category, low stock, expiring · q name/brand |
-| stock_moves | item_id*, kind*(purchase_in/issue/return/adjust/damage/transfer/harvest_in/sale_out), qty*, unit_cost, batch_no, expiry_on, store, ref(entity,id), date* | balance view item_stock; FIFO/FEFO · offline issue/receive |
+| stock_moves | item_id*, kind*(purchase_in/issue/return/adjust/damage/transfer/harvest_in/sale_out), qty* (item unit), unit_cost, batch_no, expiry_on, store, ref(entity,id), date*, transfer_id (pairs the two legs of a transfer), entered_qty/entered_unit (what was typed before conversion) | balance views item_stock, item_store_stock (per store); FIFO · offline: manual moves through the Outbox |
 | parties | kind*(supplier/buyer/service/labour_contractor/lab/vet/transporter), name*, contact_name, phone, gstin, terms, credit_days, rating 1–5, products[] | contact_name T1, phone T2 · filters: kind, rating · q |
 | purchases | party_id, date*, status*(draft/pending/approved/ordered/received/paid/cancelled/rejected), lines(item*, qty*, price, tax), total, paid, invoice doc, is_asset | filters: status, party, date, unpaid |
 
@@ -99,17 +99,19 @@ machine_hours_per_year}; `orgs.alerts_evening_on`.
 | attendance | person_id*, date*, status*(present/half/absent/leave/off), hours, overtime_h, field_id, shift | unique(person,date) · offline yes |
 | worker_ledger | person_id*, date*, kind*(advance/loan/wage_earned/bonus/deduction/repayment/wage_paid/adjustment), amount*, method(cash/bank/upi — no account details), ref, settles[] (entry ids crossed off), approval; built: signed `effect` (what the worker owes the farm), status posted/pending/rejected, settled_by, reverses/reversed_by, period_from/to (wages from attendance) | amounts pii=financial T1 · never deleted: corrections are reversing entries · balance = sum(effect) of posted (view worker_balance) · offline yes |
 | expenses | date*, category lk:*, amount*, party_id, paid_by, method, cost_target (farm/field/batch/asset), receipt doc, approval | filters: category, target, date, approval · offline yes |
-| payments | party_id*, direction(in/out)*, amount*, date*, method, allocations(purchase/sale ids) | receivables/payables views |
+| payments | party_id*, direction(in/out)*, amount*, date*, method, allocations(purchase/sale ids, mixed allowed: net off a party that is both) | receivables/payables views · editable (allocations re-posted) |
 | budgets | period* (period_from/to), category lk:, target (farm/field/crop_batch; dept later), amount* | `actual` = posted expenses (wages/purchases join in M8) |
 | finance_records | kind*(loan/insurance/subsidy/scheme/tax), provider, amount, start/end, due dates, status, docs | reminders on due/expiry |
 
 ## Harvest & sales
 | Table | Fields | Index / filters / offline |
 |---|---|---|
-| lots | code* (auto `L<yymmdd>-NNN`, printable/QR), farm_id, activity_id (harvest), crop_batch_id, crop_id, date*, qty*, unit*, count, grade lk: (one grade per lot; split to regrade), rejected, damaged, store, qty_left, status*(in_store/part_sold/sold/processed/wasted/split), phi_ok, parent_ids (split; merge not built) | filters: batch, crop, status, grade, date · q code · offline create |
+| lots | code* (auto `L<yymmdd>-NNN`, printable/QR), farm_id, activity_id (harvest), crop_batch_id, crop_id, date*, qty*, unit*, count, grade lk: (one grade per lot; split to regrade), rejected, damaged, store, qty_left, status*(in_store/part_sold/sold/processed/wasted/split/merged), phi_ok, parent_ids (split, merge), item_id (optional stock item: harvest_in/sale_out/return/damage moves) | filters: batch, crop, status, grade, date · q code · offline create |
 | lot_sources | lot_id*, farm/block/field/plot/plant ids (most specific given, ancestors derived; a row = its plants), qty, count | plant-level yield where recorded |
-| lot_moves | lot_id*, kind(split/store/process/spoil/sale/sale_return)*, qty, date, to_lot, store_id, ref_id (sale line) | append-only traceability graph |
-| sales | party_id (or walk-in), date*, status*(pending/confirmed/paid/cancelled/rejected), sale_lines(lot_id*, qty*, price*, amount), subtotal, discount (`sale_discount` approval), total, paid, invoice_no; transport/returns/complaints not built | filters: buyer, status, date, unpaid |
+| lot_moves | lot_id*, kind(split/store/process/spoil/sale/sale_return/merge)*, qty, date, to_lot, store_id, ref_id (sale line) | append-only traceability graph |
+| sales | party_id (or walk-in), date*, status*(pending/confirmed/paid/cancelled/rejected), sale_lines(lot_id*, qty*, price*, amount), subtotal, discount (`sale_discount` approval), total (less return credits), paid, returned (credits), invoice_no, transporter_id (party), vehicle_no (pii identifier), freight, freight_by (farm/buyer) | filters: buyer, status, date, unpaid · offline create (Outbox) |
+| sale_returns | sale_id*, sale_line_id*, date*, qty*, credit, restock (back on the lot vs written off), reason (free text) | append-only |
+| sale_complaints | sale_id*, lot_id, date*, kind*(quality/quantity/damage/residue/late/other), details, status(open/resolved), resolution | filters: sale, status, kind, lot |
 
 ## Assets, resources, environment
 | Table | Fields | Index / filters / offline |

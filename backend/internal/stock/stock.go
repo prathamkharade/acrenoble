@@ -306,6 +306,7 @@ func sendJSON(c fiber.Ctx, status int, j json.RawMessage) error {
 	return c.Send(j)
 }
 
+// getItem adds the balance per store (`stores`: [{store_id, store_name, balance}], non-zero only).
 func (m *Module) getItem(c fiber.Ctx) error {
 	id, err := idParam(c, "id")
 	if err != nil {
@@ -315,7 +316,45 @@ func (m *Module) getItem(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	return sendJSON(c, 200, j)
+	var stores json.RawMessage
+	if err := m.d.DB.QueryRow(c, `SELECT coalesce(jsonb_agg(jsonb_build_object('store_id', s.store_id, 'store_name', f.name, 'balance', s.balance)
+		ORDER BY f.name NULLS FIRST), '[]') FROM item_store_stock s LEFT JOIN features f ON f.id=s.store_id
+		WHERE s.item_id=$1 AND s.org_id=$2 AND s.balance <> 0`, id, httpx.OrgID(c)).Scan(&stores); err != nil {
+		return err
+	}
+	var row map[string]json.RawMessage
+	if err := json.Unmarshal(j, &row); err != nil {
+		return err
+	}
+	row["stores"] = stores
+	return c.JSON(row)
+}
+
+// transfer moves qty of an item from mv.StoreID (nil = not in a named store) to another store:
+// the out leg takes the FIFO cost, the in leg carries the same cost. The source store must hold it.
+func transfer(ctx context.Context, tx pgx.Tx, org, by uuid.UUID, mv Move, to uuid.UUID) error {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM items WHERE id=$1 AND org_id=$2 FOR UPDATE`, mv.ItemID, org); err != nil {
+		return err
+	}
+	var have float64
+	if err := tx.QueryRow(ctx, `SELECT coalesce(sum(qty),0) FROM stock_moves WHERE org_id=$1 AND item_id=$2 AND store_id IS NOT DISTINCT FROM $3`,
+		org, mv.ItemID, mv.StoreID).Scan(&have); err != nil {
+		return err
+	}
+	if mv.Qty > have+1e-9 {
+		return validation(map[string]string{"qty": "over_balance"})
+	}
+	tid := uuid.Must(uuid.NewV7())
+	out := mv
+	out.Qty, out.TransferID, out.UnitCost = -mv.Qty, &tid, nil
+	cost, err := Post(ctx, tx, org, by, out)
+	if err != nil {
+		return err
+	}
+	in := mv
+	in.Qty, in.TransferID, in.UnitCost, in.StoreID = mv.Qty, &tid, cost, &to
+	_, err = Post(ctx, tx, org, by, in)
+	return err
 }
 
 func (m *Module) createItem(c fiber.Ctx) error {
@@ -500,7 +539,8 @@ func (m *Module) deleteItem(c fiber.Ctx) error {
 var sign = map[string]float64{"purchase_in": 1, "return": 1, "harvest_in": 1, "issue": -1, "damage": -1, "sale_out": -1, "transfer": 0, "adjust": 0}
 
 // manualKinds can be posted directly; the rest come from purchases, activities, harvest and sales.
-var manualKinds = map[string]bool{"purchase_in": true, "issue": true, "return": true, "adjust": true, "damage": true}
+// A transfer is posted as two moves (out of store_id, into to_store_id) sharing transfer_id.
+var manualKinds = map[string]bool{"purchase_in": true, "issue": true, "return": true, "adjust": true, "damage": true, "transfer": true}
 
 // Move is one stock ledger entry. Qty is positive for in-kinds and out-kinds (the
 // ledger stores the signed value); adjust takes a signed qty.
@@ -516,6 +556,11 @@ type Move struct {
 	RefID     *uuid.UUID
 	Date      string
 	Notes     string
+	// TransferID pairs the two legs of a transfer; EnteredQty/EnteredUnit keep what was typed
+	// when it was converted to the item's unit.
+	TransferID  *uuid.UUID
+	EnteredQty  *float64
+	EnteredUnit string
 }
 
 // Post appends a move. Outgoing moves get the FIFO unit cost when none is given. The
@@ -539,9 +584,11 @@ func Post(ctx context.Context, tx db.Querier, org, by uuid.UUID, mv Move) (*floa
 	if mv.RefEntity != "" {
 		refEntity = &mv.RefEntity
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO stock_moves(org_id, item_id, kind, qty, unit_cost, batch_no, expiry_on, store_id, ref_entity, ref_id, date, notes, created_by)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::date, org_today($1)),$12,$13)`,
-		org, mv.ItemID, mv.Kind, qty, cost, mv.BatchNo, mv.ExpiryOn, mv.StoreID, refEntity, mv.RefID, nilIfEmpty(mv.Date), mv.Notes, by)
+	_, err := tx.Exec(ctx, `INSERT INTO stock_moves(org_id, item_id, kind, qty, unit_cost, batch_no, expiry_on, store_id, ref_entity, ref_id, date, notes, created_by,
+			transfer_id, entered_qty, entered_unit)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::date, org_today($1)),$12,$13,$14,$15,$16)`,
+		org, mv.ItemID, mv.Kind, qty, cost, mv.BatchNo, mv.ExpiryOn, mv.StoreID, refEntity, mv.RefID, nilIfEmpty(mv.Date), mv.Notes, by,
+		mv.TransferID, mv.EnteredQty, nilIfEmpty(mv.EnteredUnit))
 	return cost, err
 }
 
@@ -620,6 +667,8 @@ type moveIn struct {
 	BatchNo  string     `json:"batch_no"`
 	ExpiryOn *string    `json:"expiry_on"`
 	StoreID  *uuid.UUID `json:"store_id"`
+	ToStore  *uuid.UUID `json:"to_store_id"` // transfer only
+	Unit     string     `json:"unit"`        // optional; converted to the item's unit
 	Date     string     `json:"date"`
 	Notes    string     `json:"notes"`
 }
@@ -660,12 +709,34 @@ func (m *Module) createMove(c fiber.Ctx) error {
 	if !ok {
 		f["item_id"] = "invalid"
 	}
-	if in.StoreID != nil {
-		if ok, err := exists(c, m.d.DB, `SELECT 1 FROM features WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL`, *in.StoreID, org); err != nil {
+	for k, st := range map[string]*uuid.UUID{"store_id": in.StoreID, "to_store_id": in.ToStore} {
+		if st == nil {
+			continue
+		}
+		if ok, err := exists(c, m.d.DB, `SELECT 1 FROM features WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL`, *st, org); err != nil {
 			return err
 		} else if !ok {
-			f["store_id"] = "invalid"
+			f[k] = "invalid"
 		}
+	}
+	if in.Kind == "transfer" {
+		if in.ToStore == nil {
+			f["to_store_id"] = "required"
+		} else if in.StoreID != nil && *in.StoreID == *in.ToStore {
+			f["to_store_id"] = "same_store"
+		}
+	}
+	entered := in.Qty
+	if len(f) == 0 && in.Unit != "" {
+		q, err := Convert(c, m.d.DB, org, in.ItemID, in.Qty, in.Unit)
+		if errors.Is(err, ErrUnitMismatch) {
+			f["unit"] = "unit_mismatch"
+		} else if err != nil {
+			return err
+		} else if q == 0 {
+			f["qty"] = "invalid"
+		}
+		in.Qty = q
 	}
 	if len(f) > 0 {
 		return validation(f)
@@ -683,8 +754,16 @@ func (m *Module) createMove(c fiber.Ctx) error {
 			return err
 		}
 	}
-	if _, err := Post(c, tx, org, by, Move{ItemID: in.ItemID, Kind: in.Kind, Qty: in.Qty, UnitCost: in.UnitCost, BatchNo: in.BatchNo,
-		ExpiryOn: in.ExpiryOn, StoreID: in.StoreID, Date: in.Date, Notes: in.Notes}); err != nil {
+	mv := Move{ItemID: in.ItemID, Kind: in.Kind, Qty: in.Qty, UnitCost: in.UnitCost, BatchNo: in.BatchNo,
+		ExpiryOn: in.ExpiryOn, StoreID: in.StoreID, Date: in.Date, Notes: in.Notes}
+	if in.Unit != "" {
+		mv.EnteredQty, mv.EnteredUnit = &entered, in.Unit
+	}
+	if in.Kind == "transfer" {
+		if err := transfer(c, tx, org, by, mv, *in.ToStore); err != nil {
+			return err
+		}
+	} else if _, err := Post(c, tx, org, by, mv); err != nil {
 		return err
 	}
 	if err := history.Record(c, tx, history.Entry{OrgID: org, Entity: "items", EntityID: in.ItemID, Op: "update", By: by,
@@ -703,13 +782,15 @@ func (m *Module) createMove(c fiber.Ctx) error {
 
 var moveSpec = listquery.Spec{
 	Filters: map[string]listquery.Field{"item_id": {Column: "t.item_id", Type: listquery.UUID}, "kind": {Column: "t.kind", Type: listquery.Text},
-		"date": {Column: "t.date", Type: listquery.Time}, "ref_id": {Column: "t.ref_id", Type: listquery.UUID}},
+		"store_id": {Column: "t.store_id", Type: listquery.UUID},
+		"date":     {Column: "t.date", Type: listquery.Time}, "ref_id": {Column: "t.ref_id", Type: listquery.UUID}},
 	Sorts:       map[string]listquery.Field{"date": {Column: "t.date", Type: listquery.Time}},
 	DefaultSort: "-date", IDColumn: "t.id",
 }
 
 func (m *Module) listMoves(c fiber.Ctx) error {
-	return m.page(c, moveSpec, "SELECT (to_jsonb(t) - 'org_id'"+moneyless(perm.FromCtx(c), "unit_cost")+")", " FROM stock_moves t", "t.org_id = $1", nil)
+	return m.page(c, moveSpec, "SELECT (to_jsonb(t) - 'org_id'"+moneyless(perm.FromCtx(c), "unit_cost")+
+		" || jsonb_build_object('store_name', (SELECT name FROM features WHERE id=t.store_id)))", " FROM stock_moves t", "t.org_id = $1", nil)
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }

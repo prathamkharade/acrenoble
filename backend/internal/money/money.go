@@ -77,6 +77,7 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 	r.Get("/", perm.Require("payments.view"), m.listPayments)
 	r.Post("/", perm.Require("payments.create"), m.createPayment)
 	r.Get("/:id", perm.Require("payments.view"), m.getPayment)
+	r.Patch("/:id", perm.Require("payments.edit"), m.updatePayment)
 	r.Delete("/:id", perm.Require("payments.delete"), m.deletePayment)
 
 	r = group("/payables")
@@ -97,6 +98,8 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 	r.Delete("/:id", perm.Require("harvest.delete"), m.deleteLot)
 	r.Get("/:id/moves", perm.Require("harvest.view"), m.lotMoves)
 	r.Post("/:id/moves", perm.Require("harvest.edit"), m.moveLot)
+	r.Post("/merge", perm.Require("harvest.edit"), m.mergeLots)
+
 	r.Get("/:id/trace", perm.Require("harvest.view"), m.traceLotHandler)
 
 	r = group("/sales")
@@ -104,6 +107,13 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 	r.Post("/", perm.Require("sales.create"), m.createSale)
 	r.Get("/:id", perm.Require("sales.view"), m.getSale)
 	r.Post("/:id/cancel", perm.Require("sales.edit"), m.cancelSale)
+	r.Post("/:id/returns", perm.Require("sales.edit"), m.createReturn)
+
+	r = group("/sale-complaints")
+	r.Get("/", perm.Require("sales.view"), m.listComplaints)
+	r.Post("/", perm.Require("sales.create"), m.createComplaint)
+	r.Patch("/:id", perm.Require("sales.edit"), m.updateComplaint)
+	r.Delete("/:id", perm.Require("sales.delete"), m.deleteComplaint)
 
 	r = group("/sale-lines")
 	r.Get("/:id/trace", perm.Require("sales.view"), perm.Require("harvest.view"), m.traceSaleLine)

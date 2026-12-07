@@ -29,8 +29,10 @@ class HarvestOption {
   final String id, label;
 }
 
-/// Network-first lists (first page cached offline). Recording a lot goes through the [Outbox]
-/// with a client id, so it works offline (RULES §8); sales and trace are online.
+/// Network-first lists (first page cached offline). Recording a lot and a new sale go through
+/// the [Outbox] with a client id, so they work offline (RULES §8); the server checks what is left
+/// on each lot when the sale arrives and refuses it if sold meanwhile (shown as a failed write).
+/// Returns, complaints, lot moves/merges and trace are online.
 class HarvestRepository {
   HarvestRepository(this._dio, this._outbox);
   final Dio _dio;
@@ -61,13 +63,67 @@ class HarvestRepository {
     return res == null ? null : HarvestRow(res);
   }
 
-  Future<HarvestRow> createSale(Map<String, dynamic> body) async {
+  /// Returns the server row, or null when queued offline.
+  Future<HarvestRow?> createSale(Map<String, dynamic> body) async {
+    final res = await _outbox.send('POST', '/v1/sales', {
+      'id': const Uuid().v7(),
+      'device_time': DateTime.now().toUtc().toIso8601String(),
+      ...body,
+    });
+    return res == null ? null : HarvestRow(res);
+  }
+
+  /// Online read of one row / object.
+  Future<Map<String, dynamic>> getJson(String path, [Map<String, dynamic>? params]) async {
     try {
-      final r = await _dio.post<Map<String, dynamic>>('/v1/sales', data: {'id': const Uuid().v7(), ...body});
-      return HarvestRow(r.data!);
+      final r = await _dio.get<Map<String, dynamic>>(path, queryParameters: params);
+      await LocalCache.putJson('row:$path', r.data);
+      return r.data ?? const {};
+    } catch (e) {
+      final cached = LocalCache.getJson<Map<String, dynamic>>('row:$path');
+      if (ApiException.from(e).isOffline && cached != null) return cached;
+      throw ApiException.from(e);
+    }
+  }
+
+  /// Online write (returns, complaints, cancel, lot moves and merges).
+  Future<Map<String, dynamic>> sendJson(String method, String path, [Map<String, dynamic>? body]) async {
+    try {
+      final r = await _dio.request<Map<String, dynamic>>(path, data: body ?? const {}, options: Options(method: method));
+      return r.data ?? const {};
     } catch (e) {
       throw ApiException.from(e);
     }
+  }
+
+  Future<List<HarvestOption>> parties(String kind) async {
+    try {
+      final r = await _dio.get<Map<String, dynamic>>(
+        '/v1/parties',
+        queryParameters: {'filter[kind]': kind, 'sort': 'name', 'limit': 100},
+      );
+      return [
+        for (final p in (r.data!['items'] as List).cast<Map<String, dynamic>>())
+          HarvestOption(p['id'] as String, p['name'] as String? ?? ''),
+      ];
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
+
+  /// Plants of one row of a plot (a row is at most a few hundred plants).
+  Future<List<HarvestOption>> plantsInRow(String plotId, int row) async {
+    final j = await getJson('/v1/plants', {'filter[plot_id]': plotId, 'filter[row_no]': row, 'limit': 100});
+    return [
+      for (final p in ((j['items'] as List?) ?? const []).cast<Map<String, dynamic>>())
+        HarvestOption(p['id'] as String, p['code'] as String? ?? ''),
+    ];
+  }
+
+  /// Places that can hold produce (farm features).
+  Future<List<HarvestOption>> stores() async {
+    final p = await list('/v1/features', const ListQuery(sort: 'name', limit: 100), null);
+    return [for (final r in p.items) HarvestOption(r.id, r.json['name'] as String? ?? '')];
   }
 
   Future<Map<String, dynamic>> trace(String lotId) async {

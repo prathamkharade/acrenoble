@@ -22,6 +22,10 @@ import (
 // paid in full becomes `paid`); deleting a posted payment takes the allocations back.
 // An incoming payment may be allocated to that buyer's confirmed sales (raises sales.paid; paid
 // in full → `paid`). Outgoing payments over a `payment` rule wait for approval.
+// M10c-B5: one payment may mix purchase and sale allocations to net off a party that is both
+// supplier and buyer: for `out`, purchases count up and sales count down (they owe us that much
+// less), the reverse for `in`; the net must be ≥ 0 and ≤ the amount. Payments can be edited
+// (PATCH): the old allocations are taken back, the new ones checked and posted (or re-approved).
 
 var payMethods = []string{"cash", "bank", "upi", "cheque"}
 
@@ -41,6 +45,7 @@ type paymentIn struct {
 	Ref         opt[string]    `json:"ref"`
 	Notes       opt[string]    `json:"notes"`
 	Allocations []allocation   `json:"allocations"`
+	Version     int            `json:"version"`
 }
 
 const paymentSel = `to_jsonb(t) - 'org_id' || jsonb_build_object('party_name', pa.name,
@@ -140,8 +145,9 @@ func (m *Module) createPayment(c fiber.Ctx) error {
 	})
 }
 
-// checkAllocations: out → the party's payable purchases, in → the party's confirmed sales; each
-// not over its open amount; the sum ≤ amount.
+// checkAllocations: each allocation is one of the party's payable purchases or confirmed sales,
+// not over its open amount; the net (allocations in the payment's direction minus the others)
+// is between 0 and the amount.
 func checkAllocations(c fiber.Ctx, tx pgx.Tx, party uuid.UUID, direction string, amount float64, in []allocation) ([]allocation, error) {
 	out := []allocation{}
 	sum := 0.0
@@ -149,11 +155,15 @@ func checkAllocations(c fiber.Ctx, tx pgx.Tx, party uuid.UUID, direction string,
 	for i, al := range in {
 		key := "allocations." + itoa(i)
 		target, table, ok := al.PurchaseID, "purchases", []string{"approved", "ordered", "received"}
-		if direction == "in" {
+		if al.SaleID != nil {
 			target, table, ok = al.SaleID, "sales", []string{"confirmed"}
 		}
 		if target == nil || (al.PurchaseID != nil && al.SaleID != nil) || seen[*target] || al.Amount <= 0 || math.IsInf(al.Amount, 0) {
 			return nil, validation(map[string]string{key: "invalid"})
+		}
+		sign := 1.0
+		if (direction == "out") != (al.PurchaseID != nil) {
+			sign = -1 // nets off the other way
 		}
 		seen[*target] = true
 		var open float64
@@ -170,13 +180,122 @@ func checkAllocations(c fiber.Ctx, tx pgx.Tx, party uuid.UUID, direction string,
 		if al.Amount > open+0.005 {
 			return nil, validation(map[string]string{key: "over_open_amount"})
 		}
-		sum += al.Amount
+		sum += sign * al.Amount
 		out = append(out, al)
 	}
 	if sum > amount+0.005 {
 		return nil, validation(map[string]string{"allocations": "over_amount"})
 	}
+	if sum < -0.005 {
+		return nil, validation(map[string]string{"allocations": "net_negative"})
+	}
 	return out, nil
+}
+
+// updatePayment edits a posted, pending or rejected payment (party and direction stay).
+// Allocations, when sent, replace the old ones; an outgoing payment is re-checked against the
+// approval rules.
+func (m *Module) updatePayment(c fiber.Ctx) error {
+	id, err := idParam(c, "id")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		paymentIn
+		Allocations *[]allocation `json:"allocations"`
+	}
+	if err := c.Bind().Body(&in); err != nil {
+		return bad()
+	}
+	if in.Version == 0 {
+		return validation(map[string]string{"version": "required"})
+	}
+	a := perm.FromCtx(c)
+	if !a.SeeMoney {
+		return httpx.Err(403, "forbidden", "You cannot record money")
+	}
+	f, v := map[string]string{}, map[string]any{}
+	amountField(in.Amount, false, f, v)
+	if err := dateField(c, m.d.DB, in.Date, false, "date", f, v); err != nil {
+		return err
+	}
+	if in.Method.Set {
+		if !in.Method.Null && !slices.Contains(payMethods, in.Method.V) {
+			f["method"] = "invalid"
+		}
+		v["method"] = in.Method.val()
+	}
+	text(in.Ref, "ref", 120, f, v)
+	text(in.Notes, "notes", 2000, f, v)
+	if in.Allocations != nil && len(*in.Allocations) > 50 {
+		f["allocations"] = "too_long"
+	}
+	if len(f) > 0 {
+		return validation(f)
+	}
+	return send409(c, m.tx(c, 200, func(tx pgx.Tx) (json.RawMessage, error) {
+		var status, direction string
+		var party uuid.UUID
+		var amount float64
+		var raw []byte
+		cur, err := lock(c, tx, "payments", id, &status)
+		if err != nil {
+			return nil, err
+		}
+		if err := tx.QueryRow(c, `SELECT direction, party_id, amount::float8, allocations FROM payments WHERE id=$1`, id).
+			Scan(&direction, &party, &amount, &raw); err != nil {
+			return nil, err
+		}
+		if cur != in.Version {
+			j, err := m.fetchPayment(c, tx, id)
+			if err != nil {
+				return nil, err
+			}
+			return nil, &conflict{j}
+		}
+		if status == "posted" {
+			if err := applyAllocations(c, tx, a.OrgID, id, -1); err != nil {
+				return nil, err
+			}
+		}
+		if err := approvals.Cancel(c, tx, "payments", id); err != nil {
+			return nil, err
+		}
+		if x, ok := v["amount"].(float64); ok {
+			amount = x
+		}
+		allocs := []allocation{}
+		if in.Allocations != nil {
+			allocs = *in.Allocations
+		} else if err := json.Unmarshal(raw, &allocs); err != nil {
+			return nil, err
+		}
+		checked, err := checkAllocations(c, tx, party, direction, amount, allocs)
+		if err != nil {
+			return nil, err
+		}
+		v["allocations"], v["status"] = checked, "posted"
+		fetchFn := func(q db.Querier, id uuid.UUID) (json.RawMessage, error) { return m.fetchPayment(c, q, id) }
+		if err := updateRow(c, tx, "payments", id, in.Version, cur, v, fetchFn); err != nil {
+			return nil, err
+		}
+		pending := false
+		if direction == "out" {
+			if pending, err = approvals.Request(c, tx, a, approvals.Req{Kind: "payment", EntityType: "payments", EntityID: id,
+				Amount: amount, Summary: "Payment out (edited)"}); err != nil {
+				return nil, err
+			}
+		}
+		if pending {
+			_, err = tx.Exec(c, `UPDATE payments SET status='pending' WHERE id=$1`, id)
+		} else {
+			err = applyAllocations(c, tx, a.OrgID, id, 1)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return m.fetchPayment(c, tx, id)
+	}))
 }
 
 // applyAllocations posts (sign 1) or takes back (sign −1) a payment's purchase allocations.

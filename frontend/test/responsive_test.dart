@@ -22,17 +22,23 @@ import 'package:app/features/farm/presentation/plot_grid_page.dart';
 import 'package:app/features/harvest/data/harvest_repository.dart';
 import 'package:app/features/harvest/presentation/harvest_page.dart';
 import 'package:app/features/harvest/presentation/lot_trace_page.dart';
+import 'package:app/features/harvest/presentation/sale_form_page.dart';
+import 'package:app/features/harvest/presentation/sale_page.dart';
 import 'package:app/features/insights/data/insights_repository.dart';
 import 'package:app/features/insights/presentation/insights_page.dart';
 import 'package:app/features/money/data/money_repository.dart';
 import 'package:app/features/money/presentation/money_page.dart';
+import 'package:app/features/money/presentation/payment_form_page.dart';
 import 'package:app/features/money/presentation/worker_page.dart';
 import 'package:app/features/records/data/records_repository.dart';
 import 'package:app/features/records/presentation/records_page.dart';
 import 'package:app/features/settings/alert_settings_page.dart';
 import 'package:app/features/settings/notifications_page.dart';
 import 'package:app/features/stock/data/stock_repository.dart';
+import 'package:app/features/stock/presentation/approval_rules_page.dart';
 import 'package:app/features/stock/presentation/approvals_page.dart';
+import 'package:app/features/stock/presentation/item_page.dart';
+import 'package:app/features/stock/presentation/purchase_form_page.dart';
 import 'package:app/features/stock/presentation/stock_page.dart';
 import 'package:app/features/team/data/team_repository.dart';
 import 'package:app/features/team/presentation/org_settings_dialog.dart';
@@ -155,11 +161,34 @@ class _Stock extends StockRepository {
   Future<PageData<StockRow>> list(String path, ListQuery q, String? cursor, {Map<String, String> extra = const {}}) async =>
       PageData(switch (path) {
         '/v1/items' => [StockRow({'id': 'i1', 'name': '$_long item', 'unit': 'kg', 'balance': 123456.75, 'low': true})],
+        '/v1/stock-moves' => [
+          StockRow({'id': 'm1', 'kind': 'transfer', 'qty': -1234.5, 'date': '2026-12-06', 'store_name': 'Main store near the pump house',
+            'entered_qty': 12.345, 'entered_unit': 'quintal', 'notes': _long}),
+          StockRow({'id': 'm2', 'kind': 'purchase_in', 'qty': 123456.75, 'date': '2026-12-05'}),
+        ],
+        '/v1/parties' => [
+          StockRow({'id': 'pa1', 'name': 'Shri Ganesh Agro Kendra and Fertiliser Depot', 'kind': 'labour_contractor',
+            'contact_name': 'Rameshwar Prasad Vishwakarma', 'version': 1}),
+        ],
+        '/v1/features' => [StockRow({'id': 'st1', 'name': 'Main store near the pump house'}), StockRow({'id': 'st2', 'name': 'Cold store'})],
+        '/v1/approval-rules' => [
+          StockRow({'id': 'r1', 'kind': 'chemical_application', 'min_amount': 1234567.5, 'approver_role_id': 'ro1', 'enabled': false, 'version': 1}),
+        ],
+        '/v1/org/roles' => [StockRow({'id': 'ro1', 'name': _longRole})],
         '/v1/purchases' => [
           StockRow({'id': 'p1', 'party_name': 'Shri Ganesh Agro Kendra and Fertiliser Depot', 'date': '2026-12-06', 'status': 'approved', 'total': 1234567.5, 'lines': [{}, {}]}),
         ],
         _ => [StockRow({'id': 'ap1', 'summary': 'Purchase of 12 line(s) $_long', 'requester_name': 'Sanjay Kumar Patil', 'amount': 1234567.5})],
       });
+  @override
+  Future<StockRow> get(String path) async => path.startsWith('/v1/purchases/')
+      ? StockRow({'id': 'p1', 'party_id': 'pa1', 'invoice_no': 'INV-2026-12345', 'is_asset': true, 'version': 2, 'lines': [
+          {'item_id': 'i1', 'qty': 1234.5, 'price': 1234567.5, 'tax_pct': 18},
+        ]})
+      : StockRow({'id': 'i1', 'name': '$_long item', 'unit': 'kg', 'balance': 123456.75, 'low': true, 'stores': [
+          {'store_id': 'st1', 'store_name': 'Main store near the pump house', 'balance': 123456.75},
+          {'store_id': null, 'store_name': null, 'balance': -12.5},
+        ]});
 }
 
 class _Money extends MoneyRepository {
@@ -177,10 +206,28 @@ class _Money extends MoneyRepository {
             'reversed_by': 'e4', 'settled_by': 'e5'}),
         ],
         '/v1/attendance' => [MoneyRow({'id': 'a1', 'person_id': 'w1', 'status': 'half'})],
+        '/v1/payments' => [
+          MoneyRow({'id': 'pay1', 'party_name': 'Shri Ganesh Agro Kendra and Fertiliser Depot', 'direction': 'out', 'method': 'cheque',
+            'amount': 1234567.5, 'date': '2026-12-06', 'status': 'pending', 'allocations': [{}, {}]}),
+        ],
+        '/v1/budgets' => [
+          MoneyRow({'id': 'bu1', 'name': 'Kharif fertiliser and spray budget north', 'period_from': '2026-06-01', 'period_to': '2026-10-31',
+            'amount': 1234567.5, 'actual': 2345678.25, 'version': 1}),
+        ],
         _ => [MoneyRow({'id': 'x1', 'date': '2026-12-06', 'category': 'c1', 'amount': 1234567.5, 'status': 'pending', 'notes': _long})],
       });
   @override
   Future<MoneyRow> get(String path) async => _person;
+  @override
+  Future<Map<String, dynamic>> getJson(String path, [Map<String, dynamic>? params]) async => switch (path) {
+    '/v1/parties' => {'items': [{'id': 'pa1', 'name': 'Shri Ganesh Agro Kendra and Fertiliser Depot, Nashik'}]},
+    '/v1/payments/pay1' => {'id': 'pay1', 'party_id': 'pa1', 'direction': 'out', 'amount': 1234567.5, 'method': 'upi', 'version': 1,
+      'allocations': [{'purchase_id': 'p1', 'amount': 1000000}]},
+    '/v1/purchases' => {'items': [{'id': 'p1', 'date': '2026-12-06', 'invoice_no': 'INV-2026-12345', 'status': 'received', 'total': 1234567.5, 'paid': 0}]},
+    '/v1/sales' => {'items': [{'id': 's1', 'date': '2026-12-05', 'status': 'confirmed', 'total': 234567.5, 'paid': 0}]},
+    '/v1/payables' => {'items': [{'party_name': 'Shri Ganesh Agro Kendra and Fertiliser Depot', 'owed': 1234567.5, 'purchases': 12, 'oldest_date': '2026-01-05'}]},
+    _ => {'items': [{'party_name': '', 'owed': 1234.5, 'sales': 1, 'oldest_date': '2026-11-05'}]},
+  };
   @override
   Future<List<MoneyLookup>> lookups(String list, String lang) async => const [MoneyLookup('c1', 'Machine hire and transport')];
 }
@@ -314,7 +361,7 @@ class _Harvest extends HarvestRepository {
   @override
   Future<PageData<HarvestRow>> list(String path, ListQuery q, String? cursor) async => PageData(switch (path) {
     '/v1/lots' => [
-      HarvestRow({'id': 'l1', 'code': 'L261206-001-12', 'crop_name': 'Mango Alphonso (Hapus)', 'date': '2026-12-06',
+      HarvestRow({'id': 'l1', 'farm_id': 'f1', 'code': 'L261206-001-12', 'crop_name': 'Mango Alphonso (Hapus)', 'date': '2026-12-06',
         'qty': 1234567.5, 'qty_left': 123456.25, 'unit': 'quintal', 'status': 'part_sold'}),
     ],
     _ => [
@@ -326,13 +373,29 @@ class _Harvest extends HarvestRepository {
   @override
   Future<List<HarvestOption>> grades(String lang) async => const [HarvestOption('g1', 'Export grade A (premium, 250 g and above)')];
   @override
+  Future<List<HarvestOption>> parties(String kind) async => const [HarvestOption('t1', 'Speed Roadways Goods Transport Co.')];
+  @override
+  Future<List<HarvestOption>> stores() async => const [HarvestOption('st1', 'Main store near the pump house')];
+  @override
+  Future<Map<String, dynamic>> getJson(String path, [Map<String, dynamic>? params]) async => path == '/v1/sale-complaints'
+      ? {'items': [{'id': 'k1', 'kind': 'residue', 'status': 'open', 'date': '2026-12-07', 'lot_code': 'L261206-001-12', 'details': _long, 'version': 1}]}
+      : {'id': 's1', 'party_name': 'Shri Ganesh Fruit Commission Agents, Vashi APMC', 'date': '2026-12-06', 'status': 'confirmed',
+          'invoice_no': 'INV-2026-12345', 'total': 1234567.5, 'discount': 1234.5, 'returned': 500, 'paid': 1000,
+          'transporter_name': 'Speed Roadways Goods Transport Co.', 'vehicle_no': 'MH15AB1234', 'freight': 12345, 'freight_by': 'buyer',
+          'lines': [
+            {'id': 'sl1', 'lot_id': 'l1', 'lot_code': 'L261206-001-12', 'qty': 1234.5, 'unit': 'quintal', 'price': 12345.5, 'amount': 15240019.75,
+              'crop_name': 'Mango Alphonso (Hapus)'},
+          ],
+          'returns': [{'date': '2026-12-07', 'qty': 12.5, 'credit': 500, 'restock': false, 'reason': _long}]};
+  @override
   Future<List<HarvestOption>> buyers() async =>
       const [HarvestOption('b1', 'Shri Ganesh Fruit Commission Agents, Vashi APMC, Navi Mumbai')];
   @override
   Future<List<HarvestRow>> sellableLots() async => (await list('/v1/lots', const ListQuery(), null)).items;
   @override
   Future<Map<String, dynamic>> trace(String lotId) async => {
-    'lot': {'code': 'L261206-001-12', 'date': '2026-12-06', 'qty': 1234567.5, 'qty_left': 123456.25, 'unit': 'quintal', 'status': 'part_sold'},
+    'lot': {'id': 'l0', 'farm_id': 'f1', 'code': 'L261206-001-12', 'date': '2026-12-06', 'qty': 1234567.5, 'qty_left': 123456.25, 'unit': 'quintal',
+      'status': 'part_sold'},
     'crop_batch': {'name': 'Mango 2026 north orchard', 'crop_name': 'Mango'},
     'sources': [
       {'label': 'North orchard / B1 / F1 / P1 / B1-F1-P1-R02-004', 'plant_id': 'x', 'qty': 40},
@@ -488,6 +551,18 @@ void main() {
     'Notifications': () => const NotificationsPage(),
     'Alerts & costs': () => const AlertSettingsPage(),
     'Record: add worker dialog': () => const RecordForm(table: 'activities'),
+    // M10c-B5
+    'Stock: parties + party form': () => const StockPage(),
+    'Item + move stock dialog': () => const ItemPage(itemId: 'i1'),
+    'Purchase form': () => const PurchaseFormPage(purchaseId: 'p1'),
+    'Approval rules + rule dialog': () => const ApprovalRulesPage(),
+    'Money: payments': () => const MoneyPage(),
+    'Money: budgets + budget dialog': () => const MoneyPage(),
+    'Money: dues': () => const MoneyPage(),
+    'Payment form': () => const PaymentFormPage(paymentId: 'pay1'),
+    'Sale form': () => const SaleFormPage(),
+    'Sale + return dialog': () => const SalePage(saleId: 's1'),
+    'Lot actions: merge dialog': () => const LotTracePage(lotId: 'l1', code: 'L261206-001-12'),
   };
   for (final s in _sizes.entries) {
     for (final p in pages.entries) {
@@ -622,6 +697,8 @@ void main() {
             expect(find.byKey(const Key('settings-save')).hitTestable(), findsOneWidget);
           }
           if (p.key == 'Attendance' || p.key == 'Expenses') {
+            await t.ensureVisible(find.byType(Tab).at(p.key == 'Attendance' ? 1 : 2)); // the tab bar scrolls on small phones
+            await t.pumpAndSettle();
             await t.tap(find.byType(Tab).at(p.key == 'Attendance' ? 1 : 2));
             await t.pumpAndSettle();
           }
@@ -830,7 +907,108 @@ void main() {
             await t.pumpAndSettle();
             expect(find.text(lang == 'hi' ? 'हल हुआ' : 'Resolve').hitTestable(), findsOneWidget);
           }
+          Future<void> build(String k) async {
+            final f = find.byKey(Key(k));
+            if (f.evaluate().isEmpty) {
+              // lazily built list item: scroll the page's list until it exists
+              const lists = {
+                'Purchase form': 'purchase-form',
+                'Payment form': 'payment-form',
+                'Sale form': 'sale-form',
+                'Sale + return dialog': 'sale-detail',
+              };
+              final list = find.descendant(of: find.byKey(Key(lists[p.key] ?? '')), matching: find.byType(Scrollable)).first;
+              try {
+                await t.scrollUntilVisible(f, 120, scrollable: list, maxScrolls: 30);
+              } on StateError {
+                await t.scrollUntilVisible(f, -120, scrollable: list, maxScrolls: 60);
+              }
+
+
+              await t.pumpAndSettle();
+            }
+          }
+          Future<void> tapKey(String k) async {
+            await build(k);
+            await t.ensureVisible(find.byKey(Key(k)));
+            await t.pumpAndSettle();
+            await t.tap(find.byKey(Key(k)));
+            await t.pumpAndSettle();
+          }
+          Future<void> reach(String k) async {
+            await build(k);
+            await t.ensureVisible(find.byKey(Key(k)));
+
+            await t.pumpAndSettle();
+            expect(find.byKey(Key(k)).hitTestable(), findsOneWidget, reason: k);
+          }
+          Future<void> tab(int i) async {
+            await t.ensureVisible(find.byType(Tab).at(i));
+            await t.pumpAndSettle();
+            await t.tap(find.byType(Tab).at(i));
+            await t.pumpAndSettle();
+          }
+          switch (p.key) {
+            case 'Stock: parties + party form':
+              await tab(2);
+              await tapKey('stock-add-party');
+              await reach('party-name');
+              await reach('party-save');
+            case 'Item + move stock dialog':
+              await tapKey('item-move');
+              await tapKey('move-kind');
+              await t.tap(find.text(lang == 'hi' ? 'दूसरे भंडार में भेजें' : 'Move to another store').last);
+              await t.pumpAndSettle();
+              for (final k in ['move-qty', 'move-unit', 'move-from', 'move-to', 'move-save']) {
+                await reach(k);
+              }
+            case 'Purchase form':
+              await tapKey('purchase-add-line');
+              for (final k in ['purchase-supplier', 'purchase-line-item-1', 'purchase-line-qty-1', 'purchase-submit']) {
+                await reach(k);
+              }
+            case 'Approval rules + rule dialog':
+              await tapKey('rule-add');
+              for (final k in ['rule-kind', 'rule-min', 'rule-role', 'rule-save']) {
+                await reach(k);
+              }
+            case 'Money: payments':
+              await tab(3);
+              await reach('payment-pay1');
+
+              await reach('money-add-payment');
+            case 'Money: budgets + budget dialog':
+              await tab(4);
+              await tapKey('money-add-budget');
+              await reach('budget-amount');
+              await reach('budget-save');
+            case 'Money: dues':
+              await tab(5);
+              expect(find.byKey(const Key('dues-list')), findsOneWidget);
+            case 'Payment form':
+              for (final k in ['payment-party', 'payment-amount', 'alloc-p1', 'alloc-s1', 'payment-save']) {
+                await reach(k);
+              }
+            case 'Sale form':
+              await tapKey('sale-transport');
+              await tapKey('sale-add-line');
+              for (final k in ['sale-buyer', 'sale-lot', 'sale-qty', 'sale-discount', 'sale-vehicle', 'sale-save']) {
+                await reach(k);
+              }
+            case 'Sale + return dialog':
+              await reach('sale-add-complaint');
+              await tapKey('sale-return-sl1');
+              for (final k in ['return-qty', 'return-credit', 'return-save']) {
+                await reach(k);
+              }
+            case 'Lot actions: merge dialog':
+              await tapKey('lot-actions');
+              await t.tap(find.text(lang == 'hi' ? 'लॉट मिलाएँ' : 'Merge lots').last);
+              await t.pumpAndSettle();
+              await reach('merge-save');
+          }
           if (p.key == 'Search') {
+
             await t.tap(find.byKey(const Key('insights-search')));
             await t.pumpAndSettle();
             await t.enterText(find.byType(TextField), 'north');

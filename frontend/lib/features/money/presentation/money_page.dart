@@ -10,6 +10,7 @@ import '../../../shared/widgets/adaptive_fab.dart';
 import '../../../shared/widgets/paged_list_view.dart';
 import '../application/money_controllers.dart';
 import '../data/money_repository.dart';
+import 'money_more.dart';
 import 'money_widgets.dart';
 import 'worker_form.dart';
 
@@ -32,7 +33,7 @@ class MoneyPage extends ConsumerStatefulWidget {
   ConsumerState<MoneyPage> createState() => _MoneyPageState();
 }
 
-enum _Tab { workers, attendance, expenses }
+enum _Tab { workers, attendance, expenses, payments, budgets, dues }
 
 class _MoneyPageState extends ConsumerState<MoneyPage> with TickerProviderStateMixin {
   TabController? _tc;
@@ -51,6 +52,10 @@ class _MoneyPageState extends ConsumerState<MoneyPage> with TickerProviderStateM
       if (ref.watch(canProvider('people.view'))) _Tab.workers,
       if (ref.watch(canProvider('attendance.create'))) _Tab.attendance,
       if (ref.watch(canProvider('expenses.view'))) _Tab.expenses,
+      if (ref.watch(canProvider('payments.view')) && ref.watch(seeMoneyProvider)) _Tab.payments,
+      if (ref.watch(canProvider('budgets.view')) && ref.watch(seeMoneyProvider)) _Tab.budgets,
+      if ((ref.watch(canProvider('payments.view')) || ref.watch(canProvider('sales.view'))) && ref.watch(seeMoneyProvider))
+        _Tab.dues,
     ];
     if (_tc == null || tabs.length != _tabs.length) {
       _tc?.dispose();
@@ -63,6 +68,18 @@ class _MoneyPageState extends ConsumerState<MoneyPage> with TickerProviderStateM
         AdaptiveFab(key: const Key('money-add-worker'), onPressed: _addWorker, icon: Icons.person_add_alt, label: l.addWorker),
       _Tab.expenses when ref.watch(canProvider('expenses.create')) && ref.watch(seeMoneyProvider) =>
         AdaptiveFab(key: const Key('money-add-expense'), onPressed: _addExpense, icon: Icons.add, label: l.addExpense),
+      _Tab.payments when ref.watch(canProvider('payments.create')) => AdaptiveFab(
+        key: const Key('money-add-payment'),
+        onPressed: () => addPayment(context, ref),
+        icon: Icons.payments_outlined,
+        label: l.addPayment,
+      ),
+      _Tab.budgets when ref.watch(canProvider('budgets.create')) => AdaptiveFab(
+        key: const Key('money-add-budget'),
+        onPressed: () => addBudget(context, ref),
+        icon: Icons.add,
+        label: l.addBudget,
+      ),
       _ => null,
     };
     return Scaffold(
@@ -72,6 +89,7 @@ class _MoneyPageState extends ConsumerState<MoneyPage> with TickerProviderStateM
             ? null
             : TabBar(
                 controller: _tc,
+                isScrollable: tabs.length > 3,
                 tabs: [
                   for (final t in tabs)
                     Tab(
@@ -79,6 +97,9 @@ class _MoneyPageState extends ConsumerState<MoneyPage> with TickerProviderStateM
                         _Tab.workers => l.workers,
                         _Tab.attendance => l.attendance,
                         _Tab.expenses => l.expenses,
+                        _Tab.payments => l.payments,
+                        _Tab.budgets => l.budgets,
+                        _Tab.dues => l.dues,
                       },
                     ),
                 ],
@@ -95,6 +116,9 @@ class _MoneyPageState extends ConsumerState<MoneyPage> with TickerProviderStateM
                     _Tab.workers => const _WorkersList(),
                     _Tab.attendance => const _AttendanceRoster(),
                     _Tab.expenses => const _ExpensesList(),
+                    _Tab.payments => const PaymentsList(),
+                    _Tab.budgets => const BudgetsList(),
+                    _Tab.dues => const DuesView(),
                   },
               ],
             ),

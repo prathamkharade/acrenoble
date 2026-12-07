@@ -13,6 +13,8 @@ import '../../farm/data/farm_repository.dart';
 import '../../work/presentation/record_sheet.dart' show PlaceOption, placeOptions;
 import '../application/harvest_controllers.dart';
 import '../data/harvest_repository.dart';
+import 'sale_form_page.dart';
+import 'sale_page.dart';
 
 String fmtQty(num? n) => n == null ? '0' : (n == n.roundToDouble() ? n.toInt().toString() : n.toStringAsFixed(2));
 
@@ -23,6 +25,7 @@ String lotStatusLabel(AppLocalizations l, String s) => switch (s) {
   'processed' => l.lotStatus_processed,
   'wasted' => l.lotStatus_wasted,
   'split' => l.lotStatus_split,
+  'merged' => l.lotStatus_merged,
   _ => s,
 };
 
@@ -123,12 +126,21 @@ class _HarvestPageState extends ConsumerState<HarvestPage> with TickerProviderSt
                 final lines = (r.json['lines'] as List? ?? const []).cast<Map<String, dynamic>>();
                 return Card(
                   child: ListTile(
+                    key: Key('sale-${r.id}'),
+                    onTap: r.pending
+                        ? null
+                        : () async {
+                            await Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => SalePage(saleId: r.id)));
+                            ref.invalidate(harvestListProvider('/v1/sales'));
+                          },
                     leading: const Icon(Icons.point_of_sale),
                     title: Text((r.json['party_name'] as String?) ?? l.walkIn),
                     subtitle: Text(
                       [
                         r.json['date'] ?? '',
                         saleStatusLabel(l, r.status),
+                        if (r.pending) l.savedOffline,
+                        if ((r.json['open_complaints'] as num? ?? 0) > 0) l.openComplaints((r.json['open_complaints'] as num).toInt()),
                         lines.map((x) => '${x['lot_code']} ${fmtQty(x['qty'] as num?)} ${x['unit'] ?? ''}').join(', '),
                         if (r.total != null) fmtQty(r.total),
                       ].join(' · '),
@@ -157,6 +169,7 @@ class _HarvestPageState extends ConsumerState<HarvestPage> with TickerProviderSt
     PlaceOption? place;
     String? grade;
     var unit = 'kg';
+    var plants = <HarvestOption>[];
     final ok = await showDialog<bool>(
       context: context,
       builder: (dc) => StatefulBuilder(
@@ -178,8 +191,24 @@ class _HarvestPageState extends ConsumerState<HarvestPage> with TickerProviderSt
                       child: Text(p.label, overflow: TextOverflow.ellipsis),
                     ),
                 ],
-                onChanged: (v) => set(() => place = v),
+                onChanged: (v) => set(() {
+                  place = v;
+                  plants = [];
+                }),
               ),
+              if (place?.key == 'plot_id')
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    key: const Key('lot-plants'),
+                    icon: const Icon(Icons.park_outlined),
+                    label: Text(plants.isEmpty ? l.pickPlants : l.plantsPicked(plants.length)),
+                    onPressed: () async {
+                      final picked = await _pickPlants(place!.id);
+                      if (picked != null) set(() => plants = picked);
+                    },
+                  ),
+                ),
               TextField(
                 key: const Key('lot-qty'),
                 controller: qty,
@@ -225,9 +254,13 @@ class _HarvestPageState extends ConsumerState<HarvestPage> with TickerProviderSt
         'qty': q,
         'unit': unit,
         'grade': ?grade,
-        'sources': [
-          {place!.key: place!.id},
-        ],
+        'sources': plants.isEmpty
+            ? [
+                {place!.key: place!.id},
+              ]
+            : [
+                for (final p in plants) {'plant_id': p.id},
+              ],
       });
       if (row == null && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.savedOffline)));
@@ -239,99 +272,78 @@ class _HarvestPageState extends ConsumerState<HarvestPage> with TickerProviderSt
   }
 
   Future<void> _newSale() async {
+    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const SaleFormPage()));
+    if (saved != true || !mounted) return;
+    await ref.read(harvestListProvider('/v1/sales').notifier).refresh();
+    ref.invalidate(harvestListProvider('/v1/lots'));
+  }
+
+  /// Plants of one row of the plot, ticked to record per-plant yield (lot sources).
+  Future<List<HarvestOption>?> _pickPlants(String plotId) async {
     final l = AppLocalizations.of(context);
     final repo = ref.read(harvestRepositoryProvider);
-    List<HarvestRow> lots;
-    List<HarvestOption> buyers;
-    try {
-      lots = await repo.sellableLots();
-      buyers = await repo.buyers();
-    } catch (e) {
-      if (mounted) _snack(context, e);
-      return;
-    }
-    if (!mounted) return;
-    final qty = TextEditingController();
-    final price = TextEditingController();
-    String? lot = lots.firstOrNull?.id;
-    String? buyer;
-    final ok = await showDialog<bool>(
+    final row = TextEditingController();
+    var plants = <HarvestOption>[];
+    final picked = <String>{};
+    String? err;
+    return showDialog<List<HarvestOption>>(
       context: context,
       builder: (dc) => StatefulBuilder(
         builder: (dc, set) => AlertDialog(
-          title: Text(l.newSale),
+          title: Text(l.pickPlants),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              DropdownButtonFormField<String?>(
-                key: const Key('sale-buyer'),
-                initialValue: buyer,
-                isExpanded: true,
-                decoration: InputDecoration(labelText: l.buyer),
-                items: [
-                  DropdownMenuItem(value: null, child: Text(l.walkIn)),
-                  for (final b in buyers)
-                    DropdownMenuItem(
-                      value: b.id,
-                      child: Text(b.label, overflow: TextOverflow.ellipsis),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const Key('plants-row'),
+                      controller: row,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(labelText: l.rowNo, errorText: err),
                     ),
+                  ),
+                  TextButton(
+                    key: const Key('plants-load'),
+                    onPressed: () async {
+                      final n = int.tryParse(row.text.trim());
+                      if (n == null || n <= 0) return set(() => err = l.enterQuantity);
+                      try {
+                        final list = await repo.plantsInRow(plotId, n);
+                        set(() {
+                          plants = list;
+                          err = list.isEmpty ? l.noPlantsInRow : null;
+                        });
+                      } catch (e) {
+                        set(() => err = ApiException.from(e).message);
+                      }
+                    },
+                    child: Text(l.show),
+                  ),
                 ],
-                onChanged: (v) => set(() => buyer = v),
               ),
-              DropdownButtonFormField<String>(
-                key: const Key('sale-lot'),
-                initialValue: lot,
-                isExpanded: true,
-                decoration: InputDecoration(labelText: l.lot, helperText: lots.isEmpty ? l.noLots : null),
-                items: [
-                  for (final r in lots)
-                    DropdownMenuItem(
-                      value: r.id,
-                      child: Text(
-                        '${r.code} · ${l.lotLeft(fmtQty(r.qtyLeft), fmtQty(r.qty), r.unit)}',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (v) => set(() => lot = v),
-              ),
-              TextField(
-                key: const Key('sale-qty'),
-                controller: qty,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(labelText: l.quantity),
-              ),
-              TextField(
-                key: const Key('sale-price'),
-                controller: price,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(labelText: l.pricePerUnit),
-              ),
+              for (final p in plants)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: picked.contains(p.id),
+                  title: Text(p.label),
+                  onChanged: (v) => set(() => v == true ? picked.add(p.id) : picked.remove(p.id)),
+                ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(dc).pop(false), child: Text(l.cancel)),
-            FilledButton(key: const Key('sale-save'), onPressed: () => Navigator.of(dc).pop(true), child: Text(l.save)),
+            TextButton(onPressed: () => Navigator.of(dc).pop(), child: Text(l.cancel)),
+            FilledButton(
+              key: const Key('plants-done'),
+              onPressed: () => Navigator.of(dc).pop([for (final p in plants) if (picked.contains(p.id)) p]),
+              child: Text(l.done),
+            ),
           ],
         ),
       ),
     );
-    final q = num.tryParse(qty.text.trim().replaceAll(',', '.'));
-    final p = num.tryParse(price.text.trim().replaceAll(',', '.'));
-    if (ok != true || !mounted || lot == null || q == null || p == null) return;
-    try {
-      await repo.createSale({
-        'party_id': ?buyer,
-        'lines': [
-          {'lot_id': lot, 'qty': q, 'price': p},
-        ],
-      });
-    } catch (e) {
-      if (mounted) _snack(context, e);
-    }
-    await ref.read(harvestListProvider('/v1/sales').notifier).refresh();
-    ref.invalidate(harvestListProvider('/v1/lots'));
   }
 }
 
