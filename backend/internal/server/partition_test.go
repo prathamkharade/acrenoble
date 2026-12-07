@@ -38,3 +38,23 @@ func TestHistoryPartitions(t *testing.T) {
 	require.NoError(t, d.DB.QueryRow(ctx, `SELECT count(*) FROM record_history_default`).Scan(&inDefault))
 	require.Zero(t, inDefault)
 }
+
+// TODO 2: India's districts are seeded under their states, each with a forecast centroid inside India.
+func TestDistrictsSeeded(t *testing.T) {
+	_, d := setup(t)
+	ctx := context.Background()
+	var n, orphan, outside int
+	require.NoError(t, d.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE parent_id IS NULL),
+		count(*) FILTER (WHERE forecast_lat NOT BETWEEN 6 AND 37.5 OR forecast_lon NOT BETWEEN 68 AND 97.5 OR forecast_lat IS NULL)
+		FROM regions WHERE country_code='IN' AND level='district'`).Scan(&n, &orphan, &outside))
+	require.GreaterOrEqual(t, n, 750)
+	require.Zero(t, orphan)
+	require.Zero(t, outside)
+	var states int
+	require.NoError(t, d.DB.QueryRow(ctx, `SELECT count(DISTINCT parent_id) FROM regions WHERE level='district'`).Scan(&states))
+	require.GreaterOrEqual(t, states, 35, "every state and UT")
+	var lat float64
+	require.NoError(t, d.DB.QueryRow(ctx, `SELECT r.forecast_lat FROM regions r JOIN regions s ON s.id=r.parent_id
+		WHERE s.code='IN-MH' AND r.name='Nashik'`).Scan(&lat))
+	require.InDelta(t, 20.0, lat, 0.3)
+}

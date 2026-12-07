@@ -448,5 +448,8 @@
   "cmdDone": "done",
   "cmdBlocked": "blocked",
   "cmdFailed": "failed",
-  "cmdCancelled": "cancelled"
+  "cmdCancelled": "cancelled",
+  "planGraceBanner": "Your plan has expired. Renew before {date} to keep adding and changing records.",
+  "@planGraceBanner": {"placeholders": {"date": {"type": "String"}}},
+  "planExpiredBanner": "Your plan has expired: the farm is read-only. You can still view and export your data. Contact us to renew."
 }

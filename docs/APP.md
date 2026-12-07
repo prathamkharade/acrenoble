@@ -390,7 +390,20 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   e2e covers M10b (M0–M10b, ~6 min): pump + tank + interlocks (API) → start refused in the UI while the tank is
   unknown → tank full → start 30 min + confirm dialog → simulated pump pulls/acks → low tank auto-stop → the sheet
   shows the audit rows; passed 3 runs in a row (the M10 step now scrolls the longer model dropdown).
-- Next: **M11** (demo account, hosting).
+- **M10c-B1 done (2026-12-07)**: self-signup removed (register/verify-email routes, OTP no longer creates accounts);
+  plan expiry: 14-day grace with an in-app banner, then org writes/ingest → 402 `plan_expired` (reads/export work;
+  admin extension lifts it); org storage limit (`plans.storage_mb`) on media uploads (area/plant limits were already
+  enforced in M2); `platform/partition` monthly partitions for `record_history` (and readings); per-org ingest limit
+  shared across API instances (`ingest_counters`); farm scope for machines/meters/lab tests/irrigation, M9 place
+  writes and attachments (+ assigned visibility); migration 0016 adds late modules' codes (catalog, compliance,
+  automation) to template-named roles that have none of them; `org_today()`/`org_tz()` replace CURRENT_DATE
+  (maintenance, stock, sales returns, plant replant); lookup merges re-point uuid[] columns without duplicates
+  (people.skills, knowledge.activity_types/crops); TODO 9's merge proof now on `fields.soil_type`; 782 IN districts
+  with forecast centroids (Wikidata CC0, migration 0018); `task licenses` run: Go and pub clean. Closed TODOs 2, 4, 7,
+  8, 9, 10, 11 and the matching parts of 25, 27, 29, 30. Checks: Go all tests (new: plan expiry/storage/ingest
+  limit, history partitions, districts, scope everywhere, late role codes, skills re-point), vet, govulncheck clean;
+  Flutter 1266/1266 (plan banner 8 cases), analyze clean; Android e2e passed.
+- Next: **M10c-B2** (people & access UI).
 - Open TODOs: (31) M10b scope cuts: no alert/push when an interlock stops a pump (only the audit row); no interlock
   editor or command-history screen in Flutter (API only; sheet shows last 5); downlink
   uses the newest ingest key with downlink settings (no per-device key); vendor-cloud pump starters still cannot be
@@ -401,15 +414,12 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   reading_daily not yet in `/v1/export` (Data Act CSV/JSON export); no FCM push for sensor alerts (TODO 28); no sensor
   charts in Flutter (latest values only), no device edit/rotate/disable/delete or ingest-key screens (API only), no
   meter alert-bound editor in Flutter; manual readings added for days older than 89 days after that day was rolled up are
-  not in reading_daily (rollups prefer the frozen row); per-org ingest limit is in-memory per API instance; Android UI
+  not in reading_daily (rollups prefer the frozen row); Android UI
   e2e not extended to sensors.
   (29) M9 scope cuts: no document upload, certification, inspection, risk, ecology, training or cover-plan
   screens in Flutter (API only; upload = kit media flow then POST /v1/documents); absences need `members.view` in the UI
   to pick a person (Supervisors can list but not mark); tasks created *after* an absence starts (schedules, maintenance
-  job, new assignments) are not redirected to the cover; no push/notice to the cover person; attachments do not check
-  the target row's scope/assigned visibility, only module view + org; writes to place tables do not check the member's
-  farm scope (reads do); media DELETE 409 not covered by an API test (media routes need object storage); Supervisor gets
-  `compliance` rw only in new orgs (migration updates `cover` only); weather events → incidents still manual; inspection
+  job, new assignments) are not redirected to the cover; no push/notice to the cover person; media DELETE 409 not covered by an API test (media routes need object storage); weather events → incidents still manual; inspection
   non-compliances are linked tasks only (no structured findings list).
   (28) M8 scope cuts: **no FCM push** (in-app alerts only; needs a Firebase service account secret +
   device-token table) and no daily digest; **"Ask your farm" not built**; no charts yet (numbers + YoY via API only;
@@ -418,16 +428,13 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   maintenance/warranty/insurance/document/test-due expiry, sensor rules (M10); labour, machine and energy cost not in
   cost of production (no activity labour/machine lines yet), overheads share off; metric_facts period is `year` only
   (season/month later); readings not in CSV export (Data Act export with M10); search_index table replaced by per-source
-  name search; threshold editor UI missing (API column only); record_history partition job (TODO 7) still open; lot →
+  name search; threshold editor UI missing (API column only); lot →
   batch derivation (money/lots) ignores the batch start date, so an older lot on the same place joins a newer batch.
   (27) M7 scope cuts: no asset edit/detail page, plan editor, breakdown list, meter create, irrigation form,
   lab-test or water-source screens in Flutter (API only); asset/breakdown writes are online-only; `activity_machine`
   lines and energy/fuel `activity_resources` via API not built (irrigation water only); readings partitions are
   DEFAULT only (add the monthly partition job with TODO 7); asset_purchase approval does not create the asset (link by
-  `purchase_id` by hand); asset depreciation/valuation and warranty/insurance expiry alerts wait for M8; scope
-  (farm-limited members) not applied to assets/meters/lab tests; maintenance "today" uses the DB server date
-  (CURRENT_DATE), not the org zone; weather events → incidents (M9); districts still not bulk-seeded (TODO 2), so the
-  fallback is the state centroid where it exists; OWM One Call 3.0 needs a paid-by-call subscription (1,000 free/day)
+  `purchase_id` by hand); asset depreciation/valuation and warranty/insurance expiry alerts wait for M8; weather events → incidents (M9); OWM One Call 3.0 needs a paid-by-call subscription (1,000 free/day)
   — check the key's plan before launch; no live OWM call has been made yet.
   (26) M6 scope cuts: no lot merge, no harvest → `stock_moves harvest_in/sale_out` (lots are their own inventory);
   one grade per lot (regrade = split); Flutter sale form has one line, no discount/invoice fields, no cancel/receivables/recall
@@ -441,11 +448,8 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   as `wage_earned`), and no "Pay wages" shortcut that runs `/people/:id/wages` first; `activity_labour` → wage_earned
   waits (activity lines); attendance and people are not scope-filtered by farm (org-wide); payments allocate to purchases
   only (sales in M6) and cannot be edited (delete + re-enter); `finance_records` table not built (do with M9 documents
-  or M8 reminders); worker-balance alert ("owed > N days' wage") and "no attendance by 6 pm" nudge wait for M8 alerts;
-  `skills` (uuid[]) is not re-pointed by lookup merges (refs handles scalar columns only). TestMoneyFlow mints member
+  or M8 reminders); worker-balance alert ("owed > N days' wage") and "no attendance by 6 pm" nudge wait for M8 alerts; TestMoneyFlow mints member
   tokens directly (auth limit 10/min/IP); the sign-in flow itself stays covered by TestTenancyFlow.
-  (2) Districts not seeded (states only): admins can now add them (`POST /v1/admin/regions`); bulk-import IN
-  districts with centroids in M7.
   (3) Done in M4 (approval engine). M5 done: payment/expense/worker_advance call `approvals.Request` and register appliers.
   (21) M4 scope cuts: no purchase create/edit form, party screens, approval-rule editor or manual stock-move form in
   Flutter (API only); stock issue/receive are online-only (not through the Outbox yet, RULES §8 wants them offline);
@@ -467,8 +471,6 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   text ×1.0, ×1.5 and Hindi ×1.3 (180 cases). Fixed: "+ Record"/"Add item" buttons covered a row's Mark done on small
   phones with large text (now icon-only below 360 dp of effective width + 96 px list clearance); plot-grid legend and
   colour-by picker overflowed at ×1.5. Not covered there: admin panel (desktop-first) and the map editor's edit mode.
-  (4) Kit self-signup endpoints (`/auth/register`, OTP signup) still exist; users without an org get 403
-  `no_org` on org routes but can still use notes/media. Disable or gate them before M11.
   (5) Members/roles UI in Flutter still not built (API only); do it early in M2 or as its own step.
   (6) Tests all run locally (2026-12-05): Go incl. API e2e, Flutter 14/14, and the browser e2e
   `frontend/integration_test/e2e_flow_test.dart` passes in headless Chrome (chromedriver in
@@ -476,14 +478,6 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   catalogue approve, lookup list pick + add + rename. [API] steps until screens exist: roles/members, farmer
   catalogue add. Debug switches: E2E_STOP_AFTER, E2E_FAIL_AFTER, E2E_HOLD_ON_FAIL. CI job `e2e-web` uses the same
   command but has not run on GitHub yet.
-  (7) record_history uses a DEFAULT partition; add a monthly-partition job before data grows (M8).
-  (8) Pub licence check (very_good_cli) added to CI and `task licenses` but not yet run.
-  (9) M1 check deviation: no org table references lookups yet, so "rename shows in old records" and lookup merge
-  re-pointing are proven on a test-only table; M2 must `refs.Declare` its lookup columns (field_status, soil_type…).
-  (10) Plan limits: only `max_members` is enforced; area/plants in M2, sensors in M10, storage with media.
-  Plan expiry is stored and shown but not enforced (decide: read-only after expiry?).
-  (11) Existing orgs' roles lack the new `catalog.*` codes (templates only affect new orgs); fine pre-launch,
-  owners always have them.
   (12) Admin UI: no screens yet for countries/units/regions or plan creation (API only); catalogue item edit is
   limited to registration status.
   (13) M2 check deviation: the "≥ 50 fps on a mid-range device profile" check is a unit benchmark of the grid

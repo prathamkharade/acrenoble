@@ -28,6 +28,9 @@ Use the `/add-entity` skill, or by hand: add a spec to `internal/work/spec.go` (
   local day: `reading_daily`, delete raw sensor rows > 90 d, monthly `readings` partitions with rows moved out of
   DEFAULT) and `sensors.alerts` (queued by ingest → `insights.RunSensorAlerts`). Meter kinds live in
   `platform/meterkind` and the migration CHECK (a test keeps them equal). Simulator: `go run ./cmd/simulate -token dv_…`.
+  Partitions: `platform/partition` keeps `readings` and `record_history` in monthly UTC partitions (hourly jobs
+  `sensors.rollup` and `history.partitions`). Dates "today" in SQL use `org_today(org_id)` / `org_tz(org_id)` (migration
+  0017), never `CURRENT_DATE`. Per-org ingest limit: `ingest_counters` (shared by all API instances).
   Automation (M10b, `sensors/automation.go`): commands request → confirm → queued; `afterIngest` (in the ingest
   transaction) acks commands from the state metric and fires stop interlocks; job `sensors.downlink` (ChirpStack/TTN
   REST, `sensors.HTTPClient`, token decrypted from `ingest_keys.downlink_token`, never logged); periodic

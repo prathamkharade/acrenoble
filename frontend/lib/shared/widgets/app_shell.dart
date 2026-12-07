@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/router.dart';
 import '../../app/theme/app_theme.dart';
+import '../../core/access/org_access.dart';
 import '../../core/offline/connectivity.dart';
 import '../../core/offline/outbox.dart';
 import '../../l10n/gen/app_localizations.dart';
@@ -33,10 +34,13 @@ class AppShell extends ConsumerWidget {
         ),
       );
     });
-    final body = Column(children: [
-      if (!online) const OfflineBanner(),
-      Expanded(child: shell),
-    ]);
+    final body = Column(
+      children: [
+        if (!online) const OfflineBanner(),
+        const PlanBanner(),
+        Expanded(child: shell),
+      ],
+    );
 
     if (width < Tokens.compact) {
       return Scaffold(
@@ -52,20 +56,22 @@ class AppShell extends ConsumerWidget {
       );
     }
     return Scaffold(
-      body: Row(children: [
-        NavigationRail(
-          extended: width >= Tokens.expanded,
-          selectedIndex: shell.currentIndex,
-          onDestinationSelected: _go,
-          labelType: width >= Tokens.expanded ? NavigationRailLabelType.none : NavigationRailLabelType.all,
-          destinations: [
-            for (final d in destinations)
-              NavigationRailDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selected), label: Text(d.label)),
-          ],
-        ),
-        const VerticalDivider(width: 1),
-        Expanded(child: body),
-      ]),
+      body: Row(
+        children: [
+          NavigationRail(
+            extended: width >= Tokens.expanded,
+            selectedIndex: shell.currentIndex,
+            onDestinationSelected: _go,
+            labelType: width >= Tokens.expanded ? NavigationRailLabelType.none : NavigationRailLabelType.all,
+            destinations: [
+              for (final d in destinations)
+                NavigationRailDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selected), label: Text(d.label)),
+            ],
+          ),
+          const VerticalDivider(width: 1),
+          Expanded(child: body),
+        ],
+      ),
     );
   }
 }
@@ -84,16 +90,64 @@ class OfflineBanner extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: Tokens.md, vertical: Tokens.sm),
           child: ValueListenableBuilder<int>(
             valueListenable: ref.watch(outboxProvider).pending,
-            builder: (_, n, _) => Row(children: [
-              Icon(Icons.cloud_off, size: 18, color: scheme.onTertiaryContainer),
+            builder: (_, n, _) => Row(
+              children: [
+                Icon(Icons.cloud_off, size: 18, color: scheme.onTertiaryContainer),
+                const SizedBox(width: Tokens.sm),
+                Expanded(
+                  child: Text(
+                    n == 0
+                        ? 'You are offline. Changes will sync when you reconnect.'
+                        : 'Offline — $n change(s) waiting to sync.',
+                    style: TextStyle(color: scheme.onTertiaryContainer),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Plan expired (TODO 10): a warning during the 14-day grace, then "read-only" once writes are refused.
+class PlanBanner extends ConsumerWidget {
+  const PlanBanner({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final a = ref.watch(orgAccessProvider).value;
+    if (a == null || a.planState == 'ok') return const SizedBox.shrink();
+    final l = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final expired = a.planState == 'expired';
+    final until = a.planExpiresAt?.add(const Duration(days: 14));
+    final d = until == null
+        ? ''
+        : '${until.year}-${until.month.toString().padLeft(2, '0')}-${until.day.toString().padLeft(2, '0')}';
+    return Semantics(
+      liveRegion: true,
+      child: Material(
+        key: const Key('plan-banner'),
+        color: expired ? scheme.errorContainer : scheme.secondaryContainer,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Tokens.md, vertical: Tokens.sm),
+          child: Row(
+            children: [
+              Icon(
+                expired ? Icons.lock_outline : Icons.schedule,
+                size: 18,
+                color: expired ? scheme.onErrorContainer : scheme.onSecondaryContainer,
+              ),
               const SizedBox(width: Tokens.sm),
               Expanded(
                 child: Text(
-                  n == 0 ? 'You are offline. Changes will sync when you reconnect.' : 'Offline — $n change(s) waiting to sync.',
-                  style: TextStyle(color: scheme.onTertiaryContainer),
+                  expired ? l.planExpiredBanner : l.planGraceBanner(d),
+                  style: TextStyle(color: expired ? scheme.onErrorContainer : scheme.onSecondaryContainer),
                 ),
               ),
-            ]),
+            ],
           ),
         ),
       ),
