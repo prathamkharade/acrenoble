@@ -218,6 +218,10 @@ func (m *Module) export(c fiber.Ctx) error {
 			w.created_at FROM worker_ledger w JOIN people p ON p.id=w.person_id WHERE p.user_id=$1 ORDER BY w.date, w.created_at`,
 		"attendance": `SELECT a.date, a.status, a.hours, a.overtime_h, a.shift FROM attendance a JOIN people p ON p.id=a.person_id
 			WHERE p.user_id=$1 AND a.deleted_at IS NULL ORDER BY a.date`,
+		// Activity labour lines (M10c-B4): the work this worker did and what it cost or paid.
+		"activity_labour": `SELECT a.title, a.done_at, l.hours, l.units, l.amount, l.cost, l.ledger_id IS NOT NULL AS wage_posted, l.created_at
+			FROM activity_labour l JOIN people p ON p.id=l.person_id JOIN activities a ON a.id=l.activity_id
+			WHERE p.user_id=$1 AND l.deleted_at IS NULL ORDER BY l.created_at`,
 		"expenses_paid_by_me": `SELECT e.date, e.amount, e.method, e.status, e.notes FROM expenses e WHERE e.paid_by=$1 AND e.deleted_at IS NULL ORDER BY e.date`,
 		"activities_assigned": `SELECT a.id::text AS id, a.title, a.status, a.due_at, a.done_at, a.created_at FROM activities a WHERE a.assignee_id=$1 AND a.deleted_at IS NULL ORDER BY a.created_at`,
 		// Knowledge & risk (M9)

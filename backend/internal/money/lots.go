@@ -198,11 +198,13 @@ func phiOnLot(ctx context.Context, tx pgx.Tx, org, lot uuid.UUID) error {
 		Fields:  map[string]string{"date": "phi_active", "safe_from": safe, "product": product, "sprayed_on": sprayed.Format("2006-01-02")}}
 }
 
-// overlap: a spray s and a source h overlap when one place is an ancestor of (or equal to) the other.
-const overlap = `s.farm_id = h.farm_id AND (s.block_id IS NULL OR h.block_id IS NULL OR s.block_id = h.block_id)
-	AND (s.field_id IS NULL OR h.field_id IS NULL OR s.field_id = h.field_id)
-	AND (s.plot_id IS NULL OR h.plot_id IS NULL OR s.plot_id = h.plot_id)
-	AND (s.plant_id IS NULL OR h.plant_id IS NULL OR s.plant_id = h.plant_id)`
+// overlap: a spray s and a source h overlap when one of the spray's places (activity_places: its own row and
+// its extra targets) is an ancestor of (or equal to) the source's place, or the other way round.
+const overlap = `EXISTS (SELECT 1 FROM activity_places sp WHERE sp.activity_id = s.id AND sp.farm_id = h.farm_id
+	AND (sp.block_id IS NULL OR h.block_id IS NULL OR sp.block_id = h.block_id)
+	AND (sp.field_id IS NULL OR h.field_id IS NULL OR sp.field_id = h.field_id)
+	AND (sp.plot_id IS NULL OR h.plot_id IS NULL OR sp.plot_id = h.plot_id)
+	AND (sp.plant_id IS NULL OR h.plant_id IS NULL OR sp.plant_id = h.plant_id))`
 
 func (m *Module) createLot(c fiber.Ctx) error {
 	var in lotIn
@@ -321,11 +323,14 @@ func (m *Module) createLot(c fiber.Ctx) error {
 		_ = q.QueryRow(c, `SELECT crop_batch_id FROM plants WHERE id=$1`, *rows[0].Plant).Scan(&batch)
 	}
 	if batch == nil && rows[0].Field != nil {
+		// the batch growing there on the lot's date (started on or before it, not ended before it)
 		var id uuid.UUID
 		err := q.QueryRow(c, `SELECT b.id FROM batch_areas ba JOIN crop_batches b ON b.id=ba.batch_id
 			WHERE ba.org_id=$1 AND ba.field_id=$2 AND ($3::uuid IS NULL OR ba.plot_id IS NULL OR ba.plot_id=$3)
-			  AND ba.deleted_at IS NULL AND b.deleted_at IS NULL ORDER BY (ba.plot_id IS NOT NULL) DESC, b.start_date DESC LIMIT 1`,
-			org, *rows[0].Field, rows[0].Plot).Scan(&id)
+			  AND ba.deleted_at IS NULL AND b.deleted_at IS NULL
+			  AND ($4::date IS NULL OR (b.start_date <= $4::date AND (b.end_date IS NULL OR b.end_date >= $4::date)))
+			ORDER BY (ba.plot_id IS NOT NULL) DESC, b.start_date DESC LIMIT 1`,
+			org, *rows[0].Field, rows[0].Plot, v["date"]).Scan(&id)
 		if err == nil {
 			batch = &id
 		} else if !errors.Is(err, pgx.ErrNoRows) {

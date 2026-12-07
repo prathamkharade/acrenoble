@@ -151,6 +151,22 @@ class WorkRepository {
     }
   }
 
+  /// Rows to pick from in "+ Record" lines (items, people, machines): the first 100, cached for offline use.
+  Future<List<Map<String, dynamic>>> pickOptions(String path) async {
+    try {
+      final r = await _dio.get<Map<String, dynamic>>(path, queryParameters: {'limit': 100});
+      final items = [for (final i in (r.data!['items'] as List? ?? const [])) (i as Map).cast<String, dynamic>()];
+      await LocalCache.putJson('pick:$path', items);
+      return items;
+    } catch (e) {
+      final cached = LocalCache.getJson<List<dynamic>>('pick:$path');
+      if (ApiException.from(e).isOffline && cached != null) {
+        return [for (final i in cached) (i as Map).cast<String, dynamic>()];
+      }
+      throw ApiException.from(e);
+    }
+  }
+
   /// Delta sync of work rows (GET /v1/work-sync) for offline reading.
   Future<void> sync() async {
     final since = LocalCache.getJson<String>('work-sync:since');

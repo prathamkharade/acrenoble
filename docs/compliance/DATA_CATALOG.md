@@ -37,6 +37,7 @@ lawful basis; if you can't name both, drop the field. Keep this file in sync wit
 | Worker free text (UI: no health, ID or bank details) | people.notes | T1 | contract | org lifetime + grace |
 | Attendance (present/half/absent/leave/off, hours; no leave reason) | attendance | T1 | contract (employment record) | org lifetime + grace; exported under `attendance` |
 | Worker money ledger (advances, wages, repayments; method only, no account numbers) | worker_ledger.amount, effect, method, notes | T1 (financial) | contract (business record) | org lifetime + grace; never deleted (reversing entries); exported under `worker_ledger` |
+| Activity labour lines (who did which work: hours, piece units, agreed pay, frozen cost; piece-rate pay posts `wage_earned` with `worker_ledger.activity_id`) | activity_labour.person_id, hours, units, amount, cost | T1 (employment, financial) | contract (business record) | org lifetime + grace; exported under `activity_labour` |
 | Expenses (who paid, amount) | expenses.paid_by, amount, notes | T1 | contract (business record) | org lifetime + grace; exported under `expenses_paid_by_me` |
 | Alerts (generated title may contain a party or task name; who it is assigned to) | alerts.title, alerts.assignee_id | T1 | contract | org lifetime + grace; exported under `alerts_assigned` |
 | Push devices (FCM registration token, platform) | push_devices.token, platform | T1 | contract | until sign-out, FCM says unregistered, or 270 days unused; account deletion cascades; exported under `push_devices` (no token) |

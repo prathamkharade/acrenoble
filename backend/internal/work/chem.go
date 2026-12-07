@@ -26,10 +26,12 @@ import (
 var chemKinds = []string{"pesticide", "fungicide", "herbicide", "bio_input", "fertilizer"}
 
 // overlap: two rows' places overlap when one is an ancestor of (or equal to) the other.
-const overlap = `s.farm_id = h.farm_id AND (s.block_id IS NULL OR h.block_id IS NULL OR s.block_id = h.block_id)
-	AND (s.field_id IS NULL OR h.field_id IS NULL OR s.field_id = h.field_id)
-	AND (s.plot_id IS NULL OR h.plot_id IS NULL OR s.plot_id = h.plot_id)
-	AND (s.plant_id IS NULL OR h.plant_id IS NULL OR s.plant_id = h.plant_id)`
+// Multi-place records compare every place of each (activity_places: the row's own place + activity_targets).
+const overlap = `EXISTS (SELECT 1 FROM activity_places sp, activity_places hp WHERE sp.activity_id = s.id AND hp.activity_id = h.id
+	AND sp.farm_id = hp.farm_id AND (sp.block_id IS NULL OR hp.block_id IS NULL OR sp.block_id = hp.block_id)
+	AND (sp.field_id IS NULL OR hp.field_id IS NULL OR sp.field_id = hp.field_id)
+	AND (sp.plot_id IS NULL OR hp.plot_id IS NULL OR sp.plot_id = hp.plot_id)
+	AND (sp.plant_id IS NULL OR hp.plant_id IS NULL OR sp.plant_id = hp.plant_id))`
 
 func blocked(code, msg string, fields map[string]string) error {
 	return &httpx.APIError{Status: 422, Code: code, Message: msg, Fields: fields}
@@ -65,7 +67,10 @@ func afterActivity(ctx context.Context, tx pgx.Tx, a *perm.Access, org, id uuid.
 			return err
 		}
 	}
-	return stock.SyncActivity(ctx, tx, org, id, a.UserID)
+	if err := stock.SyncActivity(ctx, tx, org, id, a.UserID); err != nil {
+		return err
+	}
+	return syncLines(ctx, tx, org, a.UserID, id, false)
 }
 
 func num(v any) (float64, bool) {

@@ -47,6 +47,11 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 	group("/today").Get("/", perm.Require("activities.view"), m.today)
 	group("/work-sync").Get("/", perm.Require("activities.view"), m.sync)
 	group("/schedules-run").Post("/", perm.Require("activities.create"), m.runSchedulesNow)
+	// Under its own prefix: a second group on /activities would run the middleware twice.
+	r := group("/activity-lines")
+	r.Get("/:id", perm.Require("activities.view"), m.getLines)
+	r.Post("/:id/:kind", perm.Require("activities.edit"), m.addLine)
+	r.Delete("/:id/:kind/:line", perm.Require("activities.edit"), m.deleteLine)
 }
 
 func ph(n int) string { return "$" + strconv.Itoa(n) }
@@ -353,6 +358,7 @@ func (m *Module) create(e *entity) fiber.Handler {
 		}
 		a := perm.FromCtx(c)
 		org, by := httpx.OrgID(c), httpx.UserID(c)
+		lines := takeLines(e, in)
 		tx, err := m.d.DB.Begin(c)
 		if err != nil {
 			return err
@@ -485,6 +491,9 @@ func (m *Module) create(e *entity) fiber.Handler {
 			}
 		}
 		if e.table == "activities" {
+			if err := m.applyLines(c, tx, org, by, id, *p.Farm, lines); err != nil {
+				return err
+			}
 			if err := afterActivity(c, tx, a, org, id, true); err != nil {
 				return err
 			}
@@ -517,6 +526,7 @@ func (m *Module) update(e *entity) fiber.Handler {
 		}
 		a := perm.FromCtx(c)
 		org, by := httpx.OrgID(c), httpx.UserID(c)
+		lines := takeLines(e, in)
 		tx, err := m.d.DB.Begin(c)
 		if err != nil {
 			return err
@@ -527,8 +537,9 @@ func (m *Module) update(e *entity) fiber.Handler {
 			return err
 		}
 		var meta struct {
-			Version int    `json:"version"`
-			Status  string `json:"status"`
+			Version int       `json:"version"`
+			Status  string    `json:"status"`
+			FarmID  uuid.UUID `json:"farm_id"`
 		}
 		_ = json.Unmarshal(cur, &meta)
 		if meta.Version != version {
@@ -584,6 +595,9 @@ func (m *Module) update(e *entity) fiber.Handler {
 			}
 		}
 		if e.table == "activities" {
+			if err := m.applyLines(c, tx, org, by, id, meta.FarmID, lines); err != nil {
+				return err
+			}
 			_, chemChanged := vals["chem"]
 			if err := afterActivity(c, tx, a, org, id, chemChanged); err != nil {
 				return err
@@ -628,6 +642,9 @@ func (m *Module) delete(e *entity) fiber.Handler {
 		}
 		if e.table == "activities" {
 			if err := approvals.Cancel(c, tx, "activities", id); err != nil {
+				return err
+			}
+			if err := syncLines(c, tx, org, by, id, true); err != nil { // wages of a deleted record are reversed
 				return err
 			}
 		}

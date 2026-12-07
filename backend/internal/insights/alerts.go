@@ -29,7 +29,8 @@ type found struct {
 
 type rule func(ctx context.Context, q db.Querier, org uuid.UUID, th Thresholds) ([]found, error)
 
-var rules = []rule{stockRules, budgetRule, overdueRule, receivableRule, yieldDropRule, expiryRule, sensorRules}
+var rules = []rule{stockRules, budgetRule, overdueRule, receivableRule, yieldDropRule, expiryRule, sensorRules,
+	plantYieldRule, inputOveruseRule, chemRules, attendanceRule, workerBalanceRule, solarRule}
 
 // sensorRuleNames are the rules sensorRules can return (RunSensorAlerts resolves only these).
 var sensorRuleNames = []string{"reading_out_of_range", "sensor_silent", "sensor_battery"}
@@ -253,26 +254,42 @@ func yieldDropRule(ctx context.Context, q db.Querier, org uuid.UUID, th Threshol
 	})
 }
 
-// expiryRule: a vault document or a certification expires within ExpiryDays (or has expired) in the org's days.
+// expiryRule: a vault document, certification, asset warranty or insurance expires within ExpiryDays (or has
+// expired), or a soil/water test is due again (the latest test of each place), in the org's days.
 func expiryRule(ctx context.Context, q db.Querier, org uuid.UUID, th Thresholds) ([]found, error) {
-	return collect(ctx, q, `SELECT 'documents', d.id, d.title, d.expires_on FROM documents d
-		  JOIN orgs o ON o.id=d.org_id JOIN countries co ON co.code=o.country_code
-		  WHERE d.org_id=$1 AND d.deleted_at IS NULL AND d.expires_on <= (now() AT TIME ZONE co.timezone)::date + $2::int
+	return collect(ctx, q, `WITH z AS (SELECT (now() AT TIME ZONE co.timezone)::date + $2::int AS lim FROM orgs o JOIN countries co ON co.code=o.country_code WHERE o.id=$1)
+		SELECT 'documents', d.id, d.id::text, d.title, 'expires', d.expires_on FROM documents d, z
+		  WHERE d.org_id=$1 AND d.deleted_at IS NULL AND d.expires_on <= z.lim
 		UNION ALL
-		SELECT 'certifications', c.id, coalesce(lv.labels->>'en', 'Certification') || CASE WHEN c.number <> '' THEN ' ' || c.number ELSE '' END,
-		  c.valid_to FROM certifications c JOIN lookup_values lv ON lv.id=c.type
-		  JOIN orgs o ON o.id=c.org_id JOIN countries co ON co.code=o.country_code
-		  WHERE c.org_id=$1 AND c.deleted_at IS NULL AND c.valid_to <= (now() AT TIME ZONE co.timezone)::date + $2::int
+		SELECT 'certifications', c.id, c.id::text, coalesce(lv.labels->>'en', 'Certification') || CASE WHEN c.number <> '' THEN ' ' || c.number ELSE '' END,
+		  'expires', c.valid_to FROM certifications c JOIN lookup_values lv ON lv.id=c.type, z
+		  WHERE c.org_id=$1 AND c.deleted_at IS NULL AND c.valid_to <= z.lim
+		UNION ALL
+		SELECT 'assets', a.id, a.id::text || ':warranty', a.name, 'warranty ends', a.warranty_until FROM assets a, z
+		  WHERE a.org_id=$1 AND a.deleted_at IS NULL AND a.status NOT IN ('sold','scrapped') AND a.warranty_until <= z.lim
+		    AND a.warranty_until >= z.lim - 2 * $2::int
+		UNION ALL
+		SELECT 'assets', a.id, a.id::text || ':insurance', a.name, 'insurance ends', a.insurance_until FROM assets a, z
+		  WHERE a.org_id=$1 AND a.deleted_at IS NULL AND a.status NOT IN ('sold','scrapped') AND a.insurance_until <= z.lim
+		UNION ALL
+		SELECT 'lab_tests', t.id, t.id::text, initcap(t.kind) || ' test', 'due again', t.next_due FROM lab_tests t, z
+		  WHERE t.org_id=$1 AND t.deleted_at IS NULL AND t.next_due <= z.lim
+		    AND NOT EXISTS (SELECT 1 FROM lab_tests n WHERE n.org_id=t.org_id AND n.kind=t.kind AND n.target_id=t.target_id
+		      AND n.deleted_at IS NULL AND (n.date, n.id) > (t.date, t.id))
 		LIMIT 500`, []any{org, th.ExpiryDays}, func(r pgx.Rows) (found, error) {
-		var table, title string
+		var table, key, title, what string
 		var id uuid.UUID
 		var on time.Time
-		if err := r.Scan(&table, &id, &title, &on); err != nil {
+		if err := r.Scan(&table, &id, &key, &title, &what, &on); err != nil {
 			return found{}, err
 		}
-		module := map[string]string{"documents": "documents", "certifications": "compliance"}[table]
-		return found{Rule: "expiring", Key: id.String(), Severity: "medium", Entity: table, EntityID: &id, Module: module,
-			Title: trim(title, 160) + ": expires " + on.Format("2006-01-02"), Params: map[string]any{"expires_on": on.Format("2006-01-02")}}, nil
+		module := map[string]string{"documents": "documents", "certifications": "compliance", "assets": "assets", "lab_tests": "tests"}[table]
+		rule := "expiring"
+		if table == "lab_tests" {
+			rule = "test_due"
+		}
+		return found{Rule: rule, Key: key, Severity: "medium", Entity: table, EntityID: &id, Module: module,
+			Title: expiryTitle(title, what, on), Params: map[string]any{"expires_on": on.Format("2006-01-02"), "what": what}}, nil
 	})
 }
 

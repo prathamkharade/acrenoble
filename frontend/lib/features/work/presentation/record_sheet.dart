@@ -10,15 +10,20 @@ import '../../../core/storage/local_cache.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../../farm/data/farm_repository.dart';
 import '../application/work_controllers.dart';
+import '../data/work_repository.dart';
+import 'record_lines.dart';
 import 'spray.dart';
 import 'work_labels.dart';
 
 /// A place the user can pick: a field or a plot, from the offline structure copy (GET /v1/sync).
 class PlaceOption {
-  const PlaceOption(this.key, this.id, this.label);
+  const PlaceOption(this.key, this.id, this.label, {this.farmId});
   final String key; // field_id | plot_id
   final String id;
   final String label;
+  final String? farmId;
+
+  String get ref => '$key:$id';
 }
 
 List<PlaceOption> placeOptions() {
@@ -28,9 +33,12 @@ List<PlaceOption> placeOptions() {
   String nameOf(Map<String, dynamic> m, String? id) => ((m[id] as Map?)?['name'] as String?) ?? '';
   final out = <PlaceOption>[];
   for (final f in fields.values.whereType<Map<dynamic, dynamic>>()) {
-    out.add(PlaceOption('field_id', f['id'] as String, '${nameOf(farms, f['farm_id'] as String?)} › ${f['name']}'));
+    final farm = f['farm_id'] as String?;
+    out.add(PlaceOption('field_id', f['id'] as String, '${nameOf(farms, farm)} › ${f['name']}', farmId: farm));
     for (final p in plots.values.whereType<Map<dynamic, dynamic>>().where((p) => p['field_id'] == f['id'])) {
-      out.add(PlaceOption('plot_id', p['id'] as String, '${nameOf(farms, f['farm_id'] as String?)} › ${f['name']} › ${p['name']}'));
+      out.add(
+        PlaceOption('plot_id', p['id'] as String, '${nameOf(farms, farm)} › ${f['name']} › ${p['name']}', farmId: farm),
+      );
     }
   }
   out.sort((a, b) => a.label.compareTo(b.label));
@@ -95,6 +103,10 @@ class _RecordFormState extends ConsumerState<RecordForm> {
   String? _product;
   bool _ppe = false;
   final _dose = TextEditingController();
+  // Multi-place record and activity lines (sent with the record, so they survive offline).
+  Set<String> _extra = {};
+  List<Map<String, dynamic>> _items = const [], _people = const [], _assets = const [];
+  final _lines = <String, List<Map<String, dynamic>>>{'inputs': [], 'labour': [], 'machine': []};
 
   bool get _isSprayType => _types.any((t) => t['id'] == _type && t['code'] == 'spray');
   Map<String, dynamic>? get _productRow => _products.where((p) => p['id'] == _product).firstOrNull;
@@ -114,6 +126,15 @@ class _RecordFormState extends ConsumerState<RecordForm> {
     if (_isActivity) {
       unawaited(repo.lookups('activity_type').then((v) => mounted ? setState(() => _types = v) : null, onError: (_) {}));
       unawaited(repo.chemProducts().then((v) => mounted ? setState(() => _products = v) : null, onError: (_) {}));
+      final work = ref.read(workRepositoryProvider);
+      void load(String perm, String path, void Function(List<Map<String, dynamic>>) put) {
+        if (!ref.read(canProvider(perm))) return;
+        unawaited(work.pickOptions(path).then((v) => mounted ? setState(() => put(v)) : null, onError: (_) {}));
+      }
+
+      load('stock.view', '/v1/items', (v) => _items = v);
+      load('people.view', '/v1/people', (v) => _people = v);
+      load('assets.view', '/v1/assets', (v) => _assets = v);
     }
   }
 
@@ -150,6 +171,15 @@ class _RecordFormState extends ConsumerState<RecordForm> {
       if (_notes.text.trim().isNotEmpty) 'notes': _notes.text.trim(),
       if (_isActivity) ...{
         'type': _type,
+        if (_extra.isNotEmpty)
+          'targets': [
+            for (final r in _extra) {r.split(':').first: r.split(':').last},
+          ],
+        for (final e in _lines.entries)
+          if (e.value.isNotEmpty)
+            e.key: [
+              for (final x in e.value) {...x}..remove('_label'),
+            ],
         if (_title.text.trim().isNotEmpty) 'title': _title.text.trim(),
         'priority': _priority,
         'status': _done ? 'done' : 'todo',
@@ -180,6 +210,84 @@ class _RecordFormState extends ConsumerState<RecordForm> {
     }
   }
 
+  List<PlaceOption> get _sameFarm => [
+    for (final p in _places)
+      if (_place != null && p.farmId == _place!.farmId && p.ref != _place!.ref) p,
+  ];
+
+  Future<void> _addLine(String kind) async {
+    final l = AppLocalizations.of(context);
+    final (title, key, label, options, fields) = switch (kind) {
+      'inputs' => (
+        l.addInput,
+        'item_id',
+        l.inputItem,
+        [for (final i in _items) LineOption(i['id'] as String, i['name'] as String? ?? '', unit: i['unit'] as String?)],
+        [LineField('qty', l.quantity)],
+      ),
+      'labour' => (
+        l.addWorker,
+        'person_id',
+        l.worker,
+        [for (final p in _people) LineOption(p['id'] as String, p['name'] as String? ?? '')],
+        [LineField('hours', l.hoursField, max: 24), LineField('units', l.piecesField)],
+      ),
+      _ => (
+        l.addMachine,
+        'asset_id',
+        l.machine,
+        [for (final a in _assets) LineOption(a['id'] as String, a['name'] as String? ?? '')],
+        [LineField('hours', l.hoursField, max: 24), LineField('fuel_l', l.fuelLitres)],
+      ),
+    };
+    final line = await showLineDialog(
+      context,
+      title: title,
+      optionKey: key,
+      optionLabel: label,
+      options: options,
+      fields: fields,
+    );
+    if (line != null) setState(() => _lines[kind]!.add(line));
+  }
+
+  List<Widget> _lineWidgets(AppLocalizations l) {
+    final kinds = [
+      if (ref.watch(canProvider('stock.view'))) ('inputs', l.addInput, Icons.science_outlined),
+      if (ref.watch(canProvider('people.view'))) ('labour', l.addWorker, Icons.person_add_alt_outlined),
+      if (ref.watch(canProvider('assets.view'))) ('machine', l.addMachine, Icons.agriculture_outlined),
+    ];
+    if (kinds.isEmpty) return const [];
+    return [
+      const SizedBox(height: Tokens.sm),
+      Text(l.workLines, style: Theme.of(context).textTheme.titleSmall),
+      Wrap(
+        spacing: Tokens.sm,
+        children: [
+          for (final e in _lines.entries)
+            for (final (i, x) in e.value.indexed)
+              InputChip(
+                key: Key('record-line-${e.key}-$i'),
+                label: Text(x['_label'] as String, overflow: TextOverflow.ellipsis),
+                onDeleted: () => setState(() => e.value.removeAt(i)),
+              ),
+        ],
+      ),
+      Wrap(
+        spacing: Tokens.sm,
+        children: [
+          for (final (kind, label, icon) in kinds)
+            TextButton.icon(
+              key: Key('record-add-$kind'),
+              onPressed: () => _addLine(kind),
+              icon: Icon(icon),
+              label: Text(label),
+            ),
+        ],
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -204,8 +312,22 @@ class _RecordFormState extends ConsumerState<RecordForm> {
                   child: Text(p.label, overflow: TextOverflow.ellipsis),
                 ),
             ],
-            onChanged: (v) => setState(() => _place = v),
+            onChanged: (v) => setState(() {
+              _place = v;
+              _extra = {}; // extra places must be on the same farm
+            }),
           ),
+          if (_isActivity && _place != null && _sameFarm.isNotEmpty)
+            ListTile(
+              key: const Key('record-more-places'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.add_location_alt_outlined),
+              title: Text(_extra.isEmpty ? l.morePlaces : l.morePlacesCount(_extra.length)),
+              onTap: () async {
+                final r = await showMorePlaces(context, [for (final p in _sameFarm) (p.ref, p.label)], _extra);
+                if (r != null) setState(() => _extra = r);
+              },
+            ),
           const SizedBox(height: Tokens.md),
           if (_isActivity) ...[
             DropdownButtonFormField<String>(
@@ -309,6 +431,7 @@ class _RecordFormState extends ConsumerState<RecordForm> {
               decoration: InputDecoration(labelText: l.count),
             ),
           ],
+          if (_isActivity) ..._lineWidgets(l),
           const SizedBox(height: Tokens.md),
           TextField(
             controller: _notes,

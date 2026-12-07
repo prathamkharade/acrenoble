@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 
 	"github.com/google/uuid"
 
+	"app/internal/platform/costs"
 	"app/internal/platform/db"
 )
 
@@ -63,7 +65,12 @@ func BatchMetrics(ctx context.Context, q db.Querier, org, batch uuid.UUID) ([]Me
 		return nil, err
 	}
 
-	// ---- cost: inputs on done activities of the batch (FIFO cost once issued) + expenses on the batch
+	// ---- cost of production (RULES §5): inputs at FIFO + labour + machine + energy/fuel/water + expenses on the
+	// batch (+ a share of the farm's unallocated expenses by area when cost_settings.overheads_share is on).
+	set, err := costs.Load(ctx, q, org)
+	if err != nil {
+		return nil, err
+	}
 	var inputCost, expenseCost float64
 	var inputs, unissued int
 	if err := q.QueryRow(ctx, `SELECT coalesce(sum(ai.cost),0), count(*), count(*) FILTER (WHERE ai.cost IS NULL)
@@ -77,11 +84,124 @@ func BatchMetrics(ctx context.Context, q db.Querier, org, batch uuid.UUID) ([]Me
 		batch, org).Scan(&expenseCost); err != nil {
 		return nil, err
 	}
-	cost := Metric{Key: "cost", Unit: "money", Money: true, Value: val(round(inputCost + expenseCost)), Completeness: 1, Missing: []Missing{}}
-	if inputs > 0 && unissued > 0 {
-		cost.Completeness = float64(inputs-unissued) / float64(inputs)
+	var labourCost, labourHours, machineCost, fuelL float64
+	var labourN, labourUnpriced, machineN, machineUnpriced int
+	if err := q.QueryRow(ctx, `SELECT coalesce(sum(l.cost),0), coalesce(sum(l.hours),0), count(*), count(*) FILTER (WHERE l.cost IS NULL)
+		FROM activity_labour l JOIN activities a ON a.id=l.activity_id
+		WHERE a.crop_batch_id=$1 AND a.org_id=$2 AND a.deleted_at IS NULL AND l.deleted_at IS NULL AND a.status='done'`,
+		batch, org).Scan(&labourCost, &labourHours, &labourN, &labourUnpriced); err != nil {
+		return nil, err
+	}
+	if err := q.QueryRow(ctx, `SELECT coalesce(sum(x.cost),0), coalesce(sum(x.fuel_l),0), count(*), count(*) FILTER (WHERE x.cost IS NULL)
+		FROM activity_machine x JOIN activities a ON a.id=x.activity_id
+		WHERE a.crop_batch_id=$1 AND a.org_id=$2 AND a.deleted_at IS NULL AND x.deleted_at IS NULL AND a.status='done'`,
+		batch, org).Scan(&machineCost, &fuelL, &machineN, &machineUnpriced); err != nil {
+		return nil, err
+	}
+	var resCost, kwh float64
+	var resN, resUnpriced int
+	rrows, err := q.Query(ctx, `SELECT ar.kind, ar.qty*u.to_base, ar.cost FROM activity_resources ar
+		JOIN activities a ON a.id=ar.activity_id JOIN units u ON u.code=ar.unit
+		WHERE a.crop_batch_id=$1 AND a.org_id=$2 AND ar.deleted_at IS NULL AND a.deleted_at IS NULL`, batch, org)
+	if err != nil {
+		return nil, err
+	}
+	for rrows.Next() {
+		var kind string
+		var qty float64
+		var c *float64
+		if err := rrows.Scan(&kind, &qty, &c); err != nil {
+			rrows.Close()
+			return nil, err
+		}
+		switch kind {
+		case "energy":
+			kwh += qty
+		case "fuel":
+			fuelL += qty
+		}
+		if p := costs.Resource(set, kind, qty, c); p != nil {
+			resCost += *p
+		}
+		if kind != "water" { // own water is often free: unpriced water is not a gap
+			resN++
+			if costs.Resource(set, kind, qty, c) == nil {
+				resUnpriced++
+			}
+		}
+	}
+	rrows.Close()
+	if err := rrows.Err(); err != nil {
+		return nil, err
+	}
+	overhead := Metric{Key: "overheads", Unit: "money", Money: true, Completeness: 1, Missing: []Missing{}}
+	if set.OverheadsShare {
+		var farmExp float64
+		var farmM2 *float64
+		if err := q.QueryRow(ctx, `SELECT coalesce((SELECT sum(e.amount) FROM expenses e WHERE e.org_id=b.org_id AND e.farm_id=b.farm_id
+				AND e.status='posted' AND e.deleted_at IS NULL AND (e.target_type IS NULL OR e.target_type='farm')
+				AND e.date BETWEEN b.start_date AND coalesce(b.end_date, (now() AT TIME ZONE co.timezone)::date)), 0),
+			(SELECT sum(f.area_m2) FROM fields f WHERE f.farm_id=b.farm_id AND f.deleted_at IS NULL)
+			FROM crop_batches b JOIN orgs o ON o.id=b.org_id JOIN countries co ON co.code=o.country_code WHERE b.id=$1 AND b.org_id=$2`,
+			batch, org).Scan(&farmExp, &farmM2); err != nil {
+			return nil, err
+		}
+		share, ok := OverheadShare(farmExp, m2, farmM2)
+		if ok {
+			overhead.Value = val(round(share))
+		} else if farmExp > 0 {
+			overhead.Completeness = 0
+			overhead.Missing = append(overhead.Missing, Missing{Code: "overhead_area_missing", Entity: "crop_batch", ID: batch.String(),
+				Label: "Farm or batch area not entered: overheads cannot be shared"})
+		} else {
+			overhead.Value = val(0)
+		}
+	}
+	var ovh float64
+	if overhead.Value != nil {
+		ovh = *overhead.Value
+	}
+	costTotal := inputCost + expenseCost + labourCost + machineCost + resCost + ovh
+	cost := Metric{Key: "cost", Unit: "money", Money: true, Value: val(round(costTotal)), Completeness: 1, Missing: []Missing{}}
+	lines, priced := inputs+labourN+machineN+resN, inputs-unissued+labourN-labourUnpriced+machineN-machineUnpriced+resN-resUnpriced
+	if lines > 0 && priced < lines {
+		cost.Completeness = float64(priced) / float64(lines)
+	}
+	if unissued > 0 {
 		cost.Missing = append(cost.Missing, Missing{Code: "input_cost_missing", Entity: "crop_batch", ID: batch.String(),
 			Label: fmt.Sprintf("%d of %d inputs not issued from stock (no cost)", unissued, inputs)})
+	}
+	if labourUnpriced > 0 {
+		cost.Missing = append(cost.Missing, Missing{Code: "labour_cost_missing", Entity: "crop_batch", ID: batch.String(),
+			Label: fmt.Sprintf("%d of %d labour lines have no wage rate or agreed pay", labourUnpriced, labourN), FixPath: "/settings/people"})
+	}
+	if machineUnpriced > 0 {
+		cost.Missing = append(cost.Missing, Missing{Code: "machine_rate_missing", Entity: "crop_batch", ID: batch.String(),
+			Label: fmt.Sprintf("%d of %d machine lines have no hourly rate or purchase cost and life", machineUnpriced, machineN)})
+	}
+	if resUnpriced > 0 {
+		cost.Missing = append(cost.Missing, Missing{Code: "energy_rate_missing", Entity: "crop_batch", ID: batch.String(),
+			Label: fmt.Sprintf("%d energy/fuel lines without a cost; set the rates in Alerts & costs", resUnpriced), FixPath: "/settings/alerts"})
+	}
+	if overhead.Completeness < 1 {
+		cost.Completeness = math.Min(cost.Completeness, 0.99)
+		cost.Missing = append(cost.Missing, overhead.Missing...)
+	}
+	part := func(key string, v float64) Metric {
+		return Metric{Key: key, Unit: "money", Money: true, Value: val(round(v)), Completeness: 1, Missing: []Missing{}}
+	}
+	labourM, machineM, resM := part("labour_cost", labourCost), part("machine_cost", machineCost), part("resource_cost", resCost)
+	hoursM := Metric{Key: "labour_hours", Unit: "h", Missing: []Missing{}}
+	if labourN > 0 {
+		hoursM.Value, hoursM.Completeness = val(round(labourHours)), 1
+	}
+	kwhM := Metric{Key: "energy_kwh", Unit: "kWh", Missing: []Missing{}}
+	if kwh > 0 {
+		kwhM.Value, kwhM.Completeness = val(round(kwh)), 1
+	}
+	fuelM := Metric{Key: "fuel_l", Unit: "l", Missing: []Missing{}}
+	if fuelL > 0 {
+		fuelM.Value, fuelM.Completeness = val(round(fuelL)), 1
 	}
 
 	// ---- revenue: sale lines of the batch's lots (children of splits included: they carry the batch)
@@ -110,14 +230,21 @@ func BatchMetrics(ctx context.Context, q db.Querier, org, batch uuid.UUID) ([]Me
 
 	noHarvest := Missing{Code: "no_harvest", Entity: "crop_batch", ID: batch.String(), Label: "No harvest recorded yet"}
 	noArea := Missing{Code: "area_missing", Entity: "crop_batch", ID: batch.String(), Label: "Area not entered"}
-	profit := Metric{Key: "profit", Unit: "money", Money: true, Value: val(round(revenue - inputCost - expenseCost)),
+	profit := Metric{Key: "profit", Unit: "money", Money: true, Value: val(round(revenue - costTotal)),
 		Completeness: cost.Completeness, Missing: cost.Missing}
-	return []Metric{kg, area, cost, rev, profit, water,
+	out := []Metric{kg, area, cost, rev, profit, water, labourM, machineM, resM, hoursM, kwhM, fuelM,
 		Ratio("cost_per_kg", "money/kg", cost, kg, 1, noHarvest),
 		Ratio("revenue_per_kg", "money/kg", rev, kg, 1, noHarvest),
 		Ratio("yield_per_acre", "kg/acre", kg, area, 1, noArea),
 		Ratio("water_per_kg", "l/kg", water, kg, 1, noHarvest),
-	}, nil
+		Ratio("labour_hours_per_t", "h/t", hoursM, kg, 1000, noHarvest),
+		Ratio("kwh_per_kg", "kWh/kg", kwhM, kg, 1, noHarvest),
+		Ratio("fuel_per_acre", "l/acre", fuelM, area, 1, noArea),
+	}
+	if set.OverheadsShare {
+		out = append(out, overhead)
+	}
+	return out, nil
 }
 
 // FieldMetrics for one calendar year: harvest kg from lot sources in the field (lot date in the year), area
@@ -250,18 +377,18 @@ func areaMissing(isPlot bool, id, name string) Missing {
 	return Missing{Code: "area_missing", Entity: "field", ID: id, Label: "Area of Field " + name + " not entered", FixPath: "/farm/field/" + id + "/edit"}
 }
 
-// store upserts metrics as facts (period year).
-func store(ctx context.Context, q db.Querier, org uuid.UUID, level string, id uuid.UUID, year int, ms []Metric) error {
+// store upserts metrics as facts for one period (year '2026', season '2026-kharif', month '2026-03').
+func store(ctx context.Context, q db.Querier, org uuid.UUID, level string, id uuid.UUID, period, key string, ms []Metric) error {
 	for _, m := range ms {
 		miss, err := json.Marshal(m.Missing)
 		if err != nil {
 			return err
 		}
 		if _, err := q.Exec(ctx, `INSERT INTO metric_facts(org_id, period, period_key, level, entity_id, key, value, unit, completeness, missing)
-			VALUES ($1,'year',$2,$3,$4,$5,$6,$7,$8,$9)
+			VALUES ($1,$10,$2,$3,$4,$5,$6,$7,$8,$9)
 			ON CONFLICT (org_id, period, period_key, level, entity_id, key) DO UPDATE
 			SET value=EXCLUDED.value, unit=EXCLUDED.unit, completeness=EXCLUDED.completeness, missing=EXCLUDED.missing, computed_at=now()`,
-			org, fmt.Sprint(year), level, id, m.Key, m.Value, m.Unit, m.Completeness, miss); err != nil {
+			org, key, level, id, m.Key, m.Value, m.Unit, m.Completeness, miss, period); err != nil {
 			return err
 		}
 	}

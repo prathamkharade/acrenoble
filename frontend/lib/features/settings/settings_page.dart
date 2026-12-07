@@ -58,6 +58,8 @@ class SettingsPage extends ConsumerWidget {
             ListTile(key: const Key('more-assets'), leading: const Icon(Icons.agriculture), title: Text(l.machinesWater), onTap: () => context.go('/settings/assets')),
           if (user != null && !user.isPlatformAdmin && ['cover', 'knowledge', 'documents', 'risks', 'waste'].any((m) => ref.watch(canProvider('$m.view'))))
             ListTile(key: const Key('more-records'), leading: const Icon(Icons.folder_shared_outlined), title: Text(l.records), onTap: () => context.go('/settings/records')),
+          if (user != null && !user.isPlatformAdmin && ref.watch(canProvider('alerts.view')))
+            ListTile(key: const Key('more-alert-settings'), leading: const Icon(Icons.rule_outlined), title: Text(l.alertsCosts), onTap: () => context.go('/settings/alerts')),
           if (user != null && !user.isPlatformAdmin)
             ListTile(key: const Key('more-notifications'), leading: const Icon(Icons.notifications_outlined), title: const Text('Notifications'), onTap: () => context.go('/settings/notifications')),
           if (user != null && !user.isPlatformAdmin)

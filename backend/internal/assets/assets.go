@@ -97,6 +97,7 @@ type assetIn struct {
 	PurchaseOn     opt[string]    `json:"purchase_on"`
 	PurchaseID     opt[uuid.UUID] `json:"purchase_id"`
 	Cost           opt[float64]   `json:"cost"`
+	HourlyRate     opt[float64]   `json:"hourly_rate"` // machine cost per hour (hire rate or own estimate)
 	WarrantyUntil  opt[string]    `json:"warranty_until"`
 	InsuranceUntil opt[string]    `json:"insurance_until"`
 	UsefulLifeY    opt[float64]   `json:"useful_life_y"`
@@ -143,6 +144,7 @@ func (m *Module) checkAsset(c fiber.Ctx, in *assetIn, creating bool) (map[string
 	optDate(in.WarrantyUntil, "warranty_until", f, v)
 	optDate(in.InsuranceUntil, "insurance_until", f, v)
 	nonNeg(in.Cost, "cost", 1e12, f, v)
+	nonNeg(in.HourlyRate, "hourly_rate", 1e7, f, v)
 	if in.UsefulLifeY.Set {
 		if !in.UsefulLifeY.Null && (in.UsefulLifeY.V <= 0 || in.UsefulLifeY.V > 200) {
 			f["useful_life_y"] = "invalid"
@@ -222,7 +224,7 @@ const dueCond = `(p.active AND p.deleted_at IS NULL AND (
 const assetFrom = ` FROM assets t`
 
 func (m *Module) fetchAsset(c fiber.Ctx, q db.Querier, id uuid.UUID) (json.RawMessage, error) {
-	return fetch(c, q, assetSel, assetFrom, "t.deleted_at IS NULL", id, moneyPost(c, "cost"))
+	return fetch(c, q, assetSel, assetFrom, "t.deleted_at IS NULL", id, moneyPost(c, "cost", "hourly_rate"))
 }
 
 var assetSpec = listquery.Spec{
@@ -237,7 +239,7 @@ func (m *Module) listAssets(c fiber.Ctx) error {
 	if c.Query("service_due") == "true" {
 		cond += " AND EXISTS(SELECT 1 FROM maintenance_plans p WHERE p.asset_id=t.id AND " + dueCond + ")"
 	}
-	return m.page(c, assetSpec, assetSel, assetFrom, cond, moneyPost(c, "cost"))
+	return m.page(c, assetSpec, assetSel, assetFrom, cond, moneyPost(c, "cost", "hourly_rate"))
 }
 
 func (m *Module) getAsset(c fiber.Ctx) error {
@@ -267,6 +269,9 @@ func (m *Module) createAsset(c fiber.Ctx) error {
 	if _, ok := v["cost"]; ok && !perm.FromCtx(c).SeeMoney {
 		return perm.ErrDenied
 	}
+	if _, ok := v["hourly_rate"]; ok && !perm.FromCtx(c).SeeMoney {
+		return perm.ErrDenied
+	}
 	return m.tx(c, 201, func(tx pgx.Tx) (json.RawMessage, error) {
 		id, err := insertRow(c, tx, "assets", in.ID, v)
 		if err != nil {
@@ -293,6 +298,9 @@ func (m *Module) updateAsset(c fiber.Ctx) error {
 		return err
 	}
 	if _, ok := v["cost"]; ok && !perm.FromCtx(c).SeeMoney {
+		return perm.ErrDenied
+	}
+	if _, ok := v["hourly_rate"]; ok && !perm.FromCtx(c).SeeMoney {
 		return perm.ErrDenied
 	}
 	return send409(c, m.tx(c, 200, func(tx pgx.Tx) (json.RawMessage, error) {

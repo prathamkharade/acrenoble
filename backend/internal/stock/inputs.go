@@ -78,18 +78,6 @@ func (m *Module) addInput(c fiber.Ctx) error {
 		return bad()
 	}
 	org, by := httpx.OrgID(c), httpx.UserID(c)
-	f := map[string]string{}
-	if in.Qty <= 0 || in.Qty > 1e12 {
-		f["qty"] = "invalid"
-	}
-	if ok, err := exists(c, m.d.DB, `SELECT 1 FROM items WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL`, in.ItemID, org); err != nil {
-		return err
-	} else if !ok {
-		f["item_id"] = "invalid"
-	}
-	if len(f) > 0 {
-		return validation(f)
-	}
 	tx, err := m.d.DB.Begin(c)
 	if err != nil {
 		return err
@@ -98,9 +86,10 @@ func (m *Module) addInput(c fiber.Ctx) error {
 	if err := activityVisible(c, tx, id); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(c, `INSERT INTO activity_inputs(org_id, activity_id, item_id, qty, created_by) VALUES ($1,$2,$3,$4,$5)`,
-		org, id, in.ItemID, in.Qty, by); err != nil {
+	if f, err := InsertInput(c, tx, org, by, id, in.ItemID, in.Qty); err != nil {
 		return err
+	} else if f != "" {
+		return validation(map[string]string{f: "invalid"})
 	}
 	if err := SyncActivity(c, tx, org, id, by); err != nil {
 		return err
@@ -162,6 +151,22 @@ func (m *Module) deleteInput(c fiber.Ctx) error {
 		return err
 	}
 	return c.SendStatus(204)
+}
+
+// InsertInput adds one input line to an activity (the caller checked the activity and runs SyncActivity).
+// Returns the invalid field ("qty", "item_id") instead of an error when the input is not acceptable.
+func InsertInput(ctx context.Context, tx db.Querier, org, by, activity, item uuid.UUID, qty float64) (string, error) {
+	if qty <= 0 || qty > 1e12 {
+		return "qty", nil
+	}
+	if ok, err := exists(ctx, tx, `SELECT 1 FROM items WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL`, item, org); err != nil {
+		return "", err
+	} else if !ok {
+		return "item_id", nil
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO activity_inputs(org_id, activity_id, item_id, qty, created_by) VALUES ($1,$2,$3,$4,$5)`,
+		org, activity, item, qty, by)
+	return "", err
 }
 
 func returnInput(ctx context.Context, tx db.Querier, org, by, activity, item uuid.UUID, qty float64, cost *float64) error {

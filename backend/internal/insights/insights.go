@@ -33,6 +33,9 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 	r.Get("/fields/:id", perm.Require("reports.view"), perm.Require("structure.view"), m.field)
 	r.Get("/yoy", perm.Require("reports.view"), m.yoy)
 	r.Post("/recompute", perm.Require("reports.view"), m.recompute)
+	r.Get("/months", perm.Require("reports.view"), m.months)
+	r.Get("/settings", perm.Require("alerts.view"), m.getSettings)
+	r.Put("/settings", perm.Require("settings.edit"), m.putSettings)
 
 	r = group("/alerts")
 	r.Get("/", perm.Require("alerts.view"), m.listAlerts)
@@ -101,7 +104,7 @@ func (m *Module) batch(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := store(c, m.d.DB, org, "batch", id, year, ms); err != nil {
+	if err := storeBatch(c, m.d.DB, org, id, year, ms); err != nil {
 		return err
 	}
 	return c.JSON(fiber.Map{"level": "batch", "id": id, "year": year, "metrics": visible(c, ms)})
@@ -140,7 +143,7 @@ func (m *Module) field(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if err := store(c, m.d.DB, org, "field", id, year, ms); err != nil {
+	if err := store(c, m.d.DB, org, "field", id, "year", strconv.Itoa(year), ms); err != nil {
 		return err
 	}
 	return c.JSON(fiber.Map{"level": "field", "id": id, "year": year, "metrics": ms})
@@ -186,8 +189,10 @@ func (m *Module) yoy(c fiber.Ctx) error {
 			return notFound()
 		}
 		calc = func(y int) ([]Metric, error) { return PlantMetrics(c, m.d.DB, org, id, y) }
+	case "batch":
+		return m.batchYoY(c, id)
 	default:
-		return httpx.Err(422, "validation_failed", "level must be field or plant")
+		return httpx.Err(422, "validation_failed", "level must be field, plant or batch")
 	}
 	years := make([]fiber.Map, 0, 5)
 	for y := year - 4; y <= year; y++ {
@@ -195,7 +200,7 @@ func (m *Module) yoy(c fiber.Ctx) error {
 		if err != nil {
 			return err
 		}
-		if err := store(c, m.d.DB, org, level, id, y, ms); err != nil {
+		if err := store(c, m.d.DB, org, level, id, "year", strconv.Itoa(y), ms); err != nil {
 			return err
 		}
 		years = append(years, fiber.Map{"year": y, "metrics": ms})
@@ -247,7 +252,7 @@ func (m *Module) summary(c fiber.Ctx) error {
 	return c.JSON(fiber.Map{"year": year, "items": items})
 }
 
-var moneyKeys = []string{"cost", "revenue", "profit", "cost_per_kg", "revenue_per_kg"}
+var moneyKeys = []string{"cost", "revenue", "profit", "cost_per_kg", "revenue_per_kg", "labour_cost", "machine_cost", "resource_cost", "overheads"}
 
 // recompute refreshes the org's facts and alerts now (the nightly job does the same).
 func (m *Module) recompute(c fiber.Ctx) error {
@@ -292,7 +297,7 @@ func RunOrg(ctx context.Context, q db.Querier, org uuid.UUID) error {
 		if err != nil {
 			return err
 		}
-		if err := store(ctx, q, org, "batch", b.id, b.year, ms); err != nil {
+		if err := storeBatch(ctx, q, org, b.id, b.year, ms); err != nil {
 			return err
 		}
 	}
@@ -305,9 +310,12 @@ func RunOrg(ctx context.Context, q db.Querier, org uuid.UUID) error {
 		if err != nil {
 			return err
 		}
-		if err := store(ctx, q, org, "field", f.id, f.year, ms); err != nil {
+		if err := store(ctx, q, org, "field", f.id, "year", strconv.Itoa(f.year), ms); err != nil {
 			return err
 		}
+	}
+	if err := storeMonths(ctx, q, org); err != nil {
+		return err
 	}
 	return RunAlerts(ctx, q, org)
 }
@@ -330,6 +338,28 @@ func Job(pool db.Querier) func(context.Context) error {
 				return err
 			}
 			if _, err := pool.Exec(ctx, `UPDATE orgs o SET insights_run_on=(now() AT TIME ZONE co.timezone)::date
+				FROM countries co WHERE co.code=o.country_code AND o.id=$1`, id); err != nil {
+				return err
+			}
+		}
+		// Evening pass (once a day from the attendance hour, default 18:00): alert rules only, so "no attendance by
+		// 6 pm" and same-day issues show the same evening.
+		rows, err = pool.Query(ctx, `SELECT o.id FROM orgs o JOIN countries co ON co.code=o.country_code
+			WHERE o.status='active'
+			  AND extract(hour FROM now() AT TIME ZONE co.timezone) >= coalesce((o.alert_thresholds->>'attendance_hour')::int, 18)
+			  AND (o.alerts_evening_on IS NULL OR o.alerts_evening_on < (now() AT TIME ZONE co.timezone)::date)`)
+		if err != nil {
+			return err
+		}
+		ids, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if err := RunAlerts(ctx, pool, id); err != nil {
+				return err
+			}
+			if _, err := pool.Exec(ctx, `UPDATE orgs o SET alerts_evening_on=(now() AT TIME ZONE co.timezone)::date
 				FROM countries co WHERE co.code=o.country_code AND o.id=$1`, id); err != nil {
 				return err
 			}

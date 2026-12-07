@@ -81,3 +81,50 @@ func TestSafeCell(t *testing.T) {
 	require.Equal(t, "Urea", safeCell("Urea"))
 	require.Equal(t, "", safeCell(""))
 }
+
+func TestWorkerOwedAndDayWage(t *testing.T) {
+	r := 400.0
+	require.Equal(t, 400.0, DayWage("daily", &r))
+	mo := 13000.0
+	require.Equal(t, 500.0, DayWage("monthly", &mo))
+	require.Equal(t, 0.0, DayWage("piece", &r))
+	require.Equal(t, 0.0, DayWage("daily", nil))
+	require.True(t, WorkerOwed(-3000, 400, 7))  // owed 7.5 days
+	require.False(t, WorkerOwed(-2800, 400, 7)) // exactly 7 days
+	require.False(t, WorkerOwed(5000, 400, 7))  // worker owes the farm
+	require.False(t, WorkerOwed(-99999, 0, 7))  // no day wage known
+}
+
+func TestSolarLow(t *testing.T) {
+	pct, low := SolarLow(20, []float64{30, 32, 31, 29, 30}, 70)
+	require.True(t, low)
+	require.Equal(t, 66.667, pct)
+	_, low = SolarLow(25, []float64{30, 32, 31, 29, 30}, 70)
+	require.False(t, low)
+	_, low = SolarLow(1, []float64{30, 32, 31}, 70) // too few earlier days
+	require.False(t, low)
+}
+
+func TestOverheadShare(t *testing.T) {
+	farm := 40000.0
+	v, ok := OverheadShare(10000, 10000, &farm)
+	require.True(t, ok)
+	require.Equal(t, 2500.0, v)
+	v, ok = OverheadShare(0, 0, nil)
+	require.True(t, ok)
+	require.Equal(t, 0.0, v)
+	_, ok = OverheadShare(10000, 10000, nil)
+	require.False(t, ok)
+	v, _ = OverheadShare(100, 50000, &farm) // never more than all of it
+	require.Equal(t, 100.0, v)
+}
+
+func TestThresholdsValid(t *testing.T) {
+	require.Empty(t, DefaultThresholds().Valid())
+	th := DefaultThresholds()
+	th.InputOverPct, th.AttendanceHour, th.SolarLowPct = 90, 25, 0
+	f := th.Valid()
+	require.Equal(t, "invalid", f["input_over_pct"])
+	require.Equal(t, "invalid", f["attendance_hour"])
+	require.Equal(t, "invalid", f["solar_low_pct"])
+}

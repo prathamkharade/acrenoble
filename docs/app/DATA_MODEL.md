@@ -74,6 +74,13 @@ cannot edit them.
 | activity_inputs | activity_id*, item_id*, qty* (item unit), cost (FIFO, once issued), issued | → stock_moves issue when the activity is done, return when reopened |
 | activity_labour | activity_id*, person/team*, hours or units*, wage cost | → worker_ledger wage_earned (piece/daily) |
 | activity_machine | activity_id*, asset_id*, hours, meter_start/end, fuel_qty, area_covered | |
+| activity_targets | activity_id*, farm/block/field/plot/plant ids | extra places of a multi-place record (same farm); view `activity_places` = own row + targets |
+
+Built in M10c-B4 (migration 0020): activity_targets + view activity_places; activity_labour (person_id, hours, units,
+amount = agreed pay, cost frozen when done, ledger_id → the wage_earned it posted); activity_machine (fuel as `fuel_l`,
+area as `area_covered_m2`, cost frozen when done); `activity_resources.cost`; `assets.hourly_rate`;
+`worker_ledger.activity_id`; `orgs.cost_settings` {overheads_share, energy_rate, fuel_rate, water_rate,
+machine_hours_per_year}; `orgs.alerts_evening_on`.
 | activity_resources | activity_id*, kind(water/energy/fuel)*, qty*, unit*, source feature/meter | water/energy per batch |
 | schedules | template activity, rrule* (daily/weekly/n-days/stage-based/hours-based), targets, next_run, active | generates activities (todo) |
 
@@ -161,6 +168,7 @@ expires/sent/acked/finished at; never deleted). `ingest_keys` + network, downlin
 | alerts | rule*, severity*, entity, params jsonb, status*(open/ack/resolved/muted), assignee | filters: status, severity, rule |
 | search_index | entity*, entity_id*, title*, subtitle, tsv | trigger-maintained; one global search |
 
-Built in M8 (migration 0011): metric_facts (period year so far), alerts (+ dedupe_key, title, module, one live row per
+Built in M8 (migration 0011): metric_facts (periods year, season `2026-kharif` for batches with a season, month
+`2026-03` at org level since M10c-B4), alerts (+ dedupe_key, title, module, one live row per
 rule+key), `orgs.alert_thresholds`, `orgs.insights_run_on`. **search_index not built**: `/v1/search` queries each
 source's name column (trigram indexes) with permissions per source; add the table only if that gets slow.

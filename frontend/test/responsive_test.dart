@@ -29,6 +29,7 @@ import 'package:app/features/money/presentation/money_page.dart';
 import 'package:app/features/money/presentation/worker_page.dart';
 import 'package:app/features/records/data/records_repository.dart';
 import 'package:app/features/records/presentation/records_page.dart';
+import 'package:app/features/settings/alert_settings_page.dart';
 import 'package:app/features/settings/notifications_page.dart';
 import 'package:app/features/stock/data/stock_repository.dart';
 import 'package:app/features/stock/presentation/approvals_page.dart';
@@ -79,6 +80,19 @@ class _Work extends WorkRepository {
   @override
   Future<PageData<WorkRow>> list(String table, ListQuery q, String? cursor, {Map<String, String> extra = const {}}) async =>
       PageData([WorkRow(_task('w1')), WorkRow({..._task('w2'), 'name': _long, 'kind': 'disease', 'date': '2026-12-06', 'severity': 4})]);
+  @override
+  Future<List<Map<String, dynamic>>> pickOptions(String path) async => [
+    {'id': 'o1', 'name': 'Option with a long name $_long', 'unit': 'kg'},
+  ];
+}
+
+class _AlertSettings extends AlertSettingsNotifier {
+  @override
+  Future<AlertSettings> build() async => AlertSettings.fromJson({
+    'thresholds': {for (final k in thresholdKeys) k: 30},
+    'costs': {for (final k in costKeys) k: 12.5, 'overheads_share': true},
+    'defaults': <String, dynamic>{},
+  });
 }
 
 class _Farm extends FarmRepository {
@@ -387,6 +401,7 @@ Future<void> _pump(WidgetTester t, Size size, Widget page, {double scale = 1, St
         orgAccessProvider.overrideWith(_Owner.new),
         teamRepositoryProvider.overrideWithValue(_Team()),
         notifyPrefsProvider.overrideWith(_Prefs.new),
+        alertSettingsProvider.overrideWith(_AlertSettings.new),
         pushControllerProvider.overrideWith(_NoPush.new),
         areaUnitsProvider.overrideWith((_) async => const [
           AreaUnit.acre,
@@ -471,6 +486,8 @@ void main() {
     'Pay wages dialogs': () => const WorkerPage(personId: 'w1'),
     'Farm settings dialog': () => const _SettingsHost(),
     'Notifications': () => const NotificationsPage(),
+    'Alerts & costs': () => const AlertSettingsPage(),
+    'Record: add worker dialog': () => const RecordForm(table: 'activities'),
   };
   for (final s in _sizes.entries) {
     for (final p in pages.entries) {
@@ -497,6 +514,28 @@ void main() {
               scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first,
             );
             expect(find.byKey(const Key('record-save')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Alerts & costs') {
+            await t.scrollUntilVisible(
+              find.byKey(const Key('settings-save')),
+              200,
+              scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first,
+            );
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('settings-save')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Record: add worker dialog') {
+            await t.scrollUntilVisible(
+              find.byKey(const Key('record-add-labour')),
+              100,
+              scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first,
+            );
+            await t.pumpAndSettle();
+            await t.tap(find.byKey(const Key('record-add-labour')));
+            await t.pumpAndSettle();
+            await t.ensureVisible(find.byKey(const Key('line-ok')));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('line-ok')).hitTestable(), findsOneWidget);
           }
           if (p.key == 'Notifications') {
             expect(find.byKey(const Key('push-status')), findsOneWidget);

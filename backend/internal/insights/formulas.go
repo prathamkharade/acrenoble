@@ -98,11 +98,45 @@ type Thresholds struct {
 	OverdueTaskDay int     `json:"overdue_task_days"`   // task overdue by ≥ N days (1)
 	SilentHours    int     `json:"sensor_silent_hours"` // active device not heard from (6)
 	BatteryLowPct  float64 `json:"battery_low_pct"`     // device battery below (20)
+	WorkerOwedDays int     `json:"worker_owed_days"`    // farm owes a worker more than N days' wage (7)
+	AttendanceHour int     `json:"attendance_hour"`     // no attendance recorded by this org-local hour (18)
+	SolarLowPct    float64 `json:"solar_low_pct"`       // solar day below this % of the 7-day median (70)
 }
 
 func DefaultThresholds() Thresholds {
 	return Thresholds{PlantDropPct: 40, YieldDropPct: 25, InputOverPct: 150, BudgetWarnPct: 90, ExpiryDays: 30, OverdueTaskDay: 1,
-		SilentHours: 6, BatteryLowPct: 20}
+		SilentHours: 6, BatteryLowPct: 20, WorkerOwedDays: 7, AttendanceHour: 18, SolarLowPct: 70}
+}
+
+// WorkerOwed: the farm owes the worker (negative ledger balance) more than days × the day wage.
+func WorkerOwed(balance, dayWage float64, days int) bool {
+	return dayWage > 0 && -balance > dayWage*float64(days)
+}
+
+// DayWage of a wage type and rate (monthly ÷ 26 working days); 0 when unknown or piece-rate.
+func DayWage(wageType string, rate *float64) float64 {
+	if rate == nil {
+		return 0
+	}
+	switch wageType {
+	case "daily":
+		return *rate
+	case "monthly":
+		return *rate / 26
+	}
+	return 0
+}
+
+// SolarLow: the day's generation is below pct % of the median of the earlier days (needs ≥ 4 earlier days).
+func SolarLow(day float64, earlier []float64, pct float64) (float64, bool) {
+	if len(earlier) < 4 {
+		return 0, false
+	}
+	m := Median(earlier)
+	if m <= 0 {
+		return 0, false
+	}
+	return round(day / m * 100), day < m*pct/100
 }
 
 // PlantYieldLow: this season ≥ dropPct below the plant's own average of earlier seasons (needs ≥ 2), or below
@@ -137,6 +171,18 @@ func InputOveruse(perAcre float64, peers []float64, labelMax, overPct float64) b
 	}
 	m := Median(peers)
 	return m > 0 && perAcre > m*overPct/100
+}
+
+// OverheadShare spreads a farm's unallocated expenses over a batch by area: expenses × batch m² ÷ farm m².
+// ok=false when either area is unknown (or zero) and there is something to share.
+func OverheadShare(farmExpenses, batchM2 float64, farmM2 *float64) (float64, bool) {
+	if farmExpenses == 0 {
+		return 0, true
+	}
+	if farmM2 == nil || *farmM2 <= 0 || batchM2 <= 0 {
+		return 0, false
+	}
+	return farmExpenses * math.Min(1, batchM2 / *farmM2), true
 }
 
 // BudgetLevel: "" under warnPct, "warn" from warnPct, "over" above 100 %.

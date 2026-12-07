@@ -432,7 +432,26 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   Checks: Go all tests (new TestPushFlow vs a fake FCM; automation e2e asserts the stop alert), vet clean; Flutter
   1526/1526 incl. push_test (5) and screen matrix (Notifications ×27), analyze clean; Android e2e (M0–M10b) passed
   (it caught a Riverpod circular dependency: sign-out now runs hooks registered by dependants, `onBeforeSignOut`).
-- Next: **M10c-B4** (activity lines, costs & rules).
+- **M10c-B4 done (2026-12-07)**: activity lines, costs & rules. Migration 0020: `activity_targets` (+ view
+  `activity_places`), `activity_labour`, `activity_machine`, `activity_resources.cost`, `assets.hourly_rate`,
+  `worker_ledger.activity_id`, `orgs.cost_settings`, `orgs.alerts_evening_on`. A record carries extra places and
+  inputs/labour/machine/energy/fuel/water lines in its own POST (one Outbox write, works offline); later changes via
+  `/v1/activity-lines/:id`. Done → labour/machine costs frozen (`internal/platform/costs`, unit-tested), piece-rate
+  labour posts `wage_earned` (reversed on reopen/cancel/delete/line removal), `meter_end` moves the hour meter on.
+  PHI/REI and lot PHI compare every place of a multi-place spray. Cost of production = inputs + labour + machine +
+  energy/fuel/water (own cost or org rate) + batch expenses + overheads share by area (off by default), with
+  labour_hours, kWh, fuel, labour h/t, kWh/kg, fuel/acre. metric_facts: season (`2026-kharif`) for batches, month at
+  org level (`/v1/insights/months`), batch YoY by farm+crop+season. Alert rules added: plant_yield_low,
+  input_overuse, phi_window, rei_active, attendance_missing (evening pass from `attendance_hour`), worker_owed,
+  warranty/insurance expiring, test_due, solar_low. `/v1/insights/settings` (thresholds + cost rates) with More →
+  Alerts & costs. Lot → batch derivation respects the batch's start/end dates. Flutter "+ Record": More places (same
+  farm), Add input / worker / machine. Export + DATA_CATALOG (`activity_labour`). Closed TODO 17's multi-place and
+  lines, 21's inputs picker, 25's activity_labour wages, 27's machine/energy lines, 28's rules/costs/periods/
+  threshold editor/lot dates, 30's solar rule.
+  Checks: Go all tests incl. new TestActivityLinesFlow on PG 18, vet + govulncheck clean; Flutter 1582/1582 incl.
+  record_lines_test (2) and screen matrix (Alerts & costs ×27, Record: add worker dialog ×27), analyze clean;
+  Android e2e (M0–M10b) regression passed.
+- Next: **M10c-B5** (stock, money, harvest).
 - Push not verified live: needs the user's Firebase project (service-account key for the server, client values in
   `env/*.env`); web push not built (needs a service worker + VAPID key).
 - Open TODOs: (31) M10b scope cuts: no interlock
@@ -441,7 +460,7 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   commanded (no poller/API adapter); stop interlocks fire only on ingest (not on a timer); real hardware payloads
   must be checked against the seeded generic command spec before field use.
   (30) M10 scope cuts: no vendor-cloud pollers (solar inverter, pump starter models exist with the `json`
-  decoder; data must be pushed to `/v1/ingest` for now); solar < 70 % of the 7-day median rule not built; readings and
+  decoder; data must be pushed to `/v1/ingest` for now); solar < 70 % rule built in B4 (a cloudy day = farm weather clouds > 50 % is skipped; no weather = counted); readings and
   reading_daily not yet in `/v1/export` (Data Act CSV/JSON export); no sensor
   charts in Flutter (latest values only), no device edit/rotate/disable/delete or ingest-key screens (API only), no
   meter alert-bound editor in Flutter; manual readings added for days older than 89 days after that day was rolled up are
@@ -452,16 +471,14 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   job, new assignments) are not redirected to the cover; media DELETE 409 not covered by an API test (media routes need object storage); weather events → incidents still manual; inspection
   non-compliances are linked tasks only (no structured findings list).
   (28) M8 scope cuts: push + daily digest done in M10c-B3 (live FCM unverified, no web push); **"Ask your farm" not built**; no charts yet (numbers + YoY via API only;
-  Flutter has no YoY/plant page); rules not built: plant yield anomaly, input overuse (formula exists, no
-  activity-input-per-acre gathering), PHI/REI as alerts (still enforced on write), no attendance by 6 pm, worker balance,
-  maintenance/warranty/insurance/document/test-due expiry, sensor rules (M10); labour, machine and energy cost not in
-  cost of production (no activity labour/machine lines yet), overheads share off; metric_facts period is `year` only
-  (season/month later); readings not in CSV export (Data Act export with M10); search_index table replaced by per-source
-  name search; threshold editor UI missing (API column only); lot →
-  batch derivation (money/lots) ignores the batch start date, so an older lot on the same place joins a newer batch.
+  Flutter has no YoY/plant page, no months view); rules, costs, season/month facts, threshold editor and lot dates done
+  in M10c-B4. Still open: "repeated disease on the same plant (≥ 3 seasons)" and "yield below peers of the same crop
+  and variety" rules; input overuse compares with peers only (catalogue max dose is per litre, not per acre);
+  maintenance due stays a generated task (task_overdue covers it); readings not in CSV export (Data Act export with
+  M10); search_index table replaced by per-source name search.
   (27) M7 scope cuts: no asset edit/detail page, plan editor, breakdown list, meter create, irrigation form,
-  lab-test or water-source screens in Flutter (API only); asset/breakdown writes are online-only; `activity_machine`
-  lines and energy/fuel `activity_resources` via API not built (irrigation water only); readings partitions are
+  lab-test or water-source screens in Flutter (API only); asset/breakdown writes are online-only; machine and
+  energy/fuel lines done in M10c-B4 (Flutter "+ Record" has machine lines; energy/fuel via API only); readings partitions are
   DEFAULT only (add the monthly partition job with TODO 7); asset_purchase approval does not create the asset (link by
   `purchase_id` by hand); asset depreciation/valuation and warranty/insurance expiry alerts wait for M8; weather events → incidents (M9); OWM One Call 3.0 needs a paid-by-call subscription (1,000 free/day)
   — check the key's plan before launch; no live OWM call has been made yet.
@@ -474,14 +491,14 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   payables (TestMoneyFlow).
   (25) M5 scope cuts: no payments/budgets/payables screens in Flutter (API only); wages: only daily wage is computed
   from attendance (monthly/piece by hand as `wage_earned`); `activity_labour` → wage_earned
-  waits (activity lines); attendance and people are not scope-filtered by farm (org-wide); payments allocate to purchases
+  done in M10c-B4 (piece rate / agreed pay; daily and monthly workers stay on attendance); attendance and people are not scope-filtered by farm (org-wide); payments allocate to purchases
   only (sales in M6) and cannot be edited (delete + re-enter); `finance_records` table not built (do with M9 documents
   or M8 reminders); worker-balance alert ("owed > N days' wage") and "no attendance by 6 pm" nudge wait for M8 alerts; TestMoneyFlow mints member
   tokens directly (auth limit 10/min/IP); the sign-in flow itself stays covered by TestTenancyFlow.
   (3) Done in M4 (approval engine). M5 done: payment/expense/worker_advance call `approvals.Request` and register appliers.
   (21) M4 scope cuts: no purchase create/edit form, party screens, approval-rule editor or manual stock-move form in
   Flutter (API only); stock issue/receive are online-only (not through the Outbox yet, RULES §8 wants them offline);
-  activity inputs are added through the API only (no picker in "+ Record" yet); quantities are in the item's
+  activity inputs picker in "+ Record" done in M10c-B4; quantities are in the item's
   unit (no unit conversion); `transfer` between stores not built; deleting a done activity does not return its issued
   inputs; item `expiring`/low-stock alerts arrive with M8 alerts; asset_purchase only marks the purchase (assets in M7).
   (22) Done 2026-12-06: Android UI e2e covers M4 and passes (M0–M4, ~2.3 min): add item (UI), storekeeper purchase over the
@@ -517,8 +534,9 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   drawing yet). Plant page (timeline, yield by season, YoY) is M6/M8; plant detail API exists (`GET /v1/plants/:id`).
   (15) Bulk "select by variety" filter and colour-by yield / last activity wait for M3/M6 data.
   (16) Done in M10c-B2. Role editor names modules by their API key ("Tasks assign"), not translated.
-  (17) M3 scope cuts: one target place per record (DATA_MODEL says `targets*`; multi-place = several records for now);
-  activity lines (inputs/labour/machine/resources) wait for M4/M5/M7; `sop_id` for M9; no crop-batch create/edit UI,
+  (17) M3 scope cuts: multi-place records and activity lines done in M10c-B4, but list filters by place match only a
+  record's first place, `/v1/work-sync` does not carry targets or lines, and Flutter shows lines only while recording
+  (no line list/edit on an existing task; API `/v1/activity-lines`); `sop_id` for M9; no crop-batch create/edit UI,
   stage-log UI or schedule UI in Flutter yet (API only); task board/calendar views not built (list only); no edit form
   for an existing task beyond "mark done"; observation photos wait for media on org data.
   (18) Offline record → Today: a task created offline shows in the Work list with a badge but not in Today until synced.
