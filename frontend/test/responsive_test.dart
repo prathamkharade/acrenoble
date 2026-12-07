@@ -35,6 +35,7 @@ import 'package:app/features/work/presentation/record_sheet.dart';
 import 'package:app/features/work/presentation/today_page.dart';
 import 'package:app/features/work/presentation/work_page.dart';
 import 'package:app/l10n/gen/app_localizations.dart';
+import 'package:app/shared/widgets/paged_list_view.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
 import 'package:dio/dio.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -201,6 +202,11 @@ class _Assets extends AssetsRepository {
         ]}),
       AssetRow({'id': 'd2', 'name': 'Tank', 'ext_id': 'b0000000000000aa', 'silent': false, 'last_seen': '2026-12-06T06:00:00Z',
         'battery': 88, 'model': {'model': 'Tank level (ultrasonic)'}, 'meters': []}),
+      AssetRow({'id': 'd3', 'name': 'Borewell pump', 'ext_id': 'a840410000000001', 'silent': false,
+        'last_seen': '2026-12-06T06:00:00Z', 'model': {'model': 'Pump controller (starter relay + power, mains)', 'actuator': true},
+        'meters': [
+          {'metric_key': 'state', 'name': 'Borewell pump · Pump running', 'unit': 'on', 'last_value': 0},
+        ]}),
     ],
     _ => [
       AssetRow({'id': 'm1', 'name': '$_long pump electricity meter', 'unit': 'kWh', 'last_value': 123456.7,
@@ -227,6 +233,28 @@ class _Assets extends AssetsRepository {
   @override
   Future<Map<String, dynamic>> createDevice(String modelId, String extId, String name) async =>
       {'id': 'd9', 'token': 'dv_${'x' * 32}'};
+  @override
+  Future<Map<String, dynamic>> deviceCommands(String deviceId) async => {
+    'commands': [
+      {'key': 'start', 'label': 'Start pump', 'duration': true},
+      {'key': 'stop', 'label': 'Stop pump', 'safe': true},
+    ],
+    'checks': [
+      {'interlock_id': 'i1', 'name': '$_long tank level must be above 50 cm', 'ok': false, 'reason': 'no_recent_reading'},
+      {'interlock_id': 'i2', 'name': 'Dry run', 'ok': true},
+    ],
+    'items': [
+      {'id': 'c1', 'command': 'stop', 'status': 'acked', 'source': 'interlock', 'reason': 'Interlock: Tank empty (reading 25)'},
+      {'id': 'c2', 'command': 'start', 'status': 'blocked', 'source': 'user', 'reason': 'Blocked by interlock: $_long tank level'},
+    ],
+  };
+  @override
+  Future<Map<String, dynamic>> requestCommand(String deviceId, String command, int? minutes) async =>
+      {'id': 'c9', 'status': 'pending'};
+  @override
+  Future<Map<String, dynamic>> confirmCommand(String id) async => {'id': id, 'status': 'queued'};
+  @override
+  Future<void> cancelCommand(String id) async {}
 }
 
 class _Records extends RecordsRepository {
@@ -397,6 +425,7 @@ void main() {
     'Add weather dialog': () => const AssetsPage(),
     'Sensors': () => const AssetsPage(),
     'Add sensor dialog + token': () => const AssetsPage(),
+    'Pump controls + start dialogs': () => const AssetsPage(),
     'Records: away': () => const RecordsPage(),
     'Records: documents': () => const RecordsPage(),
     'Records: incidents': () => const RecordsPage(),
@@ -498,6 +527,38 @@ void main() {
                 expect(find.byKey(Key(k)).hitTestable(), findsOneWidget, reason: k);
               }
             }
+          }
+          if (p.key == 'Pump controls + start dialogs') {
+            await t.tap(find.byType(Tab).at(3));
+            await t.pumpAndSettle();
+            await t.scrollUntilVisible(
+              find.byKey(const Key('sensor-Borewell pump')),
+              80,
+              scrollable: find
+                  .descendant(of: find.byWidgetPredicate((w) => w is PagedListView), matching: find.byType(Scrollable))
+                  .first,
+            );
+            await t.pumpAndSettle();
+            await t.tap(find.byKey(const Key('sensor-Borewell pump')));
+            await t.pumpAndSettle();
+            final sheet = find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first;
+            for (final k in ['command-stop', 'command-start']) {
+              await t.scrollUntilVisible(find.byKey(Key(k)), 80, scrollable: sheet);
+              await t.pumpAndSettle();
+              expect(find.byKey(Key(k)).hitTestable(), findsOneWidget, reason: k);
+            }
+            await t.tap(find.byKey(const Key('command-start')));
+            await t.pumpAndSettle();
+            for (final k in ['command-minutes', 'command-next']) {
+              await t.ensureVisible(find.byKey(Key(k)));
+              await t.pumpAndSettle();
+              expect(find.byKey(Key(k)).hitTestable(), findsOneWidget, reason: k);
+            }
+            await t.tap(find.byKey(const Key('command-next')));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('command-confirm')).hitTestable(), findsOneWidget);
+            await t.tap(find.byKey(const Key('command-confirm')));
+            await t.pumpAndSettle();
           }
           if (p.key == 'Add reading dialog' || p.key == 'Add weather dialog') {
             final reading = p.key == 'Add reading dialog';

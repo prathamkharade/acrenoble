@@ -8,6 +8,7 @@ package sensors
 import (
 	"encoding/json"
 	"errors"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -49,10 +50,12 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 	r.Patch("/:id", perm.Require("sensors.edit"), m.updateDevice)
 	r.Delete("/:id", perm.Require("sensors.delete"), m.deleteDevice)
 	r.Post("/:id/token", perm.Require("sensors.edit"), m.rotateToken)
+	registerAutomation(group, r, m)
 
 	r = group("/ingest-keys")
 	r.Get("/", perm.Require("sensors.view"), m.listKeys)
 	r.Post("/", perm.Require("sensors.create"), m.createKey)
+	r.Patch("/:id", perm.Require("sensors.edit"), m.updateKey)
 	r.Delete("/:id", perm.Require("sensors.delete"), m.deleteKey)
 }
 
@@ -83,17 +86,21 @@ func (m *Module) hash(kind, tok string) []byte { return m.d.Keys.Index(kind, tok
 // ---------------------------------------------------------------- catalogue (org view)
 
 type model struct {
-	ID      uuid.UUID       `json:"id"`
-	Code    string          `json:"code"`
-	Decoder string          `json:"decoder"`
-	Metrics []decode.Metric `json:"metrics"`
+	ID       uuid.UUID        `json:"id"`
+	Code     string           `json:"code"`
+	Decoder  string           `json:"decoder"`
+	Metrics  []decode.Metric  `json:"metrics"`
+	Commands []decode.Command `json:"commands"`
 }
 
 func loadModel(c fiber.Ctx, q db.Querier, id uuid.UUID) (model, error) {
 	var x model
-	var raw []byte
-	err := q.QueryRow(c, `SELECT id, code, decoder, metrics FROM sensor_models WHERE id=$1`, id).Scan(&x.ID, &x.Code, &x.Decoder, &raw)
+	var raw, cmds []byte
+	err := q.QueryRow(c, `SELECT id, code, decoder, metrics, commands FROM sensor_models WHERE id=$1`, id).Scan(&x.ID, &x.Code, &x.Decoder, &raw, &cmds)
 	if err != nil {
+		return x, err
+	}
+	if err := json.Unmarshal(cmds, &x.Commands); err != nil {
 		return x, err
 	}
 	return x, json.Unmarshal(raw, &x.Metrics)
@@ -113,7 +120,8 @@ func (m *Module) listModels(c fiber.Ctx) error {
 // ---------------------------------------------------------------- devices
 
 const deviceSel = `to_jsonb(t) - 'org_id' - 'token_hash' || jsonb_build_object(
-	'model', (SELECT jsonb_build_object('id', sm.id, 'code', sm.code, 'vendor', sm.vendor, 'model', sm.model, 'transport', sm.transport)
+	'model', (SELECT jsonb_build_object('id', sm.id, 'code', sm.code, 'vendor', sm.vendor, 'model', sm.model, 'transport', sm.transport,
+			'actuator', jsonb_array_length(sm.commands) > 0)
 		FROM sensor_models sm WHERE sm.id=t.model_id),
 	'silent', t.status='active' AND (t.last_seen IS NULL OR t.last_seen < now() - interval '6 hours'),
 	'meters', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', mt.id, 'metric_key', mt.metric_key, 'kind', mt.kind, 'name', mt.name,
@@ -613,7 +621,7 @@ func (m *Module) rotateToken(c fiber.Ctx) error {
 func (m *Module) listKeys(c fiber.Ctx) error {
 	var j json.RawMessage
 	err := m.d.DB.QueryRow(c, `SELECT coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'last_used_at', last_used_at,
-		'created_at', created_at) ORDER BY created_at DESC), '[]'::jsonb) FROM ingest_keys WHERE org_id=$1 AND deleted_at IS NULL`, httpx.OrgID(c)).Scan(&j)
+		'created_at', created_at, 'network', network, 'downlink_url', downlink_url, 'downlink_app', downlink_app) ORDER BY created_at DESC), '[]'::jsonb) FROM ingest_keys WHERE org_id=$1 AND deleted_at IS NULL`, httpx.OrgID(c)).Scan(&j)
 	if err != nil {
 		return err
 	}
@@ -621,9 +629,7 @@ func (m *Module) listKeys(c fiber.Ctx) error {
 }
 
 func (m *Module) createKey(c fiber.Ctx) error {
-	var in struct {
-		Name *string `json:"name"`
-	}
+	var in keyIn
 	if err := c.Bind().Body(&in); err != nil {
 		return bad()
 	}
@@ -632,20 +638,136 @@ func (m *Module) createKey(c fiber.Ctx) error {
 	if len([]rune(nm)) > 80 {
 		f["name"] = "invalid"
 	}
+	dl, err := m.downlink(&in, f)
+	if err != nil {
+		return err
+	}
 	if len(f) > 0 {
 		return validation(f)
 	}
 	org, by := httpx.OrgID(c), httpx.UserID(c)
 	tok := newToken("ik_")
 	var id uuid.UUID
-	if err := m.d.DB.QueryRow(c, `INSERT INTO ingest_keys(org_id, name, token_hash, created_by) VALUES ($1,$2,$3,$4) RETURNING id`,
-		org, nm, m.hash("ingest", tok), by).Scan(&id); err != nil {
+	if err := m.d.DB.QueryRow(c, `INSERT INTO ingest_keys(org_id, name, token_hash, created_by, network, downlink_url, downlink_app, downlink_token)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+		org, nm, m.hash("ingest", tok), by, dl.network, dl.url, dl.app, dl.token).Scan(&id); err != nil {
 		return err
 	}
 	if err := history.Record(c, m.d.DB, history.Entry{OrgID: org, Entity: "ingest_keys", EntityID: id, Op: "create", By: by}); err != nil {
 		return err
 	}
 	return c.Status(201).JSON(fiber.Map{"id": id, "name": nm, "token": tok})
+}
+
+// keyIn: downlink settings (M10b) are all-or-nothing; network "" clears them on update.
+type keyIn struct {
+	Name          *string `json:"name"`
+	Network       *string `json:"network"` // chirpstack | ttn
+	DownlinkURL   *string `json:"downlink_url"`
+	DownlinkApp   *string `json:"downlink_app"` // TTN: "application-id/webhook-id"
+	DownlinkToken *string `json:"downlink_token"`
+}
+
+type downlinkCfg struct {
+	set          bool
+	network, url *string
+	app          *string
+	token        []byte
+}
+
+var appRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}(/[a-z0-9][a-z0-9_-]{0,63})?$`)
+
+func (m *Module) downlink(in *keyIn, f map[string]string) (downlinkCfg, error) {
+	var d downlinkCfg
+	if in.Network == nil {
+		return d, nil
+	}
+	d.set = true
+	if *in.Network == "" {
+		return d, nil
+	}
+	n := *in.Network
+	if n != "chirpstack" && n != "ttn" {
+		f["network"] = "invalid"
+		return d, nil
+	}
+	d.network = &n
+	if in.DownlinkURL == nil {
+		f["downlink_url"] = "required"
+	} else if u, err := url.Parse(strings.TrimSpace(*in.DownlinkURL)); err != nil || u.Host == "" || len(*in.DownlinkURL) > 200 ||
+		!(u.Scheme == "https" || (u.Scheme == "http" && !m.d.Cfg.IsProd())) || u.User != nil || u.RawQuery != "" {
+		f["downlink_url"] = "invalid" // https only in production
+	} else {
+		s := strings.TrimRight(u.String(), "/")
+		d.url = &s
+	}
+	if n == "ttn" {
+		if in.DownlinkApp == nil || !appRe.MatchString(*in.DownlinkApp) || !strings.Contains(*in.DownlinkApp, "/") {
+			f["downlink_app"] = "invalid"
+		} else {
+			d.app = in.DownlinkApp
+		}
+	}
+	if in.DownlinkToken == nil || len(strings.TrimSpace(*in.DownlinkToken)) < 8 || len(*in.DownlinkToken) > 2000 {
+		f["downlink_token"] = "invalid"
+	} else {
+		enc, err := m.d.Keys.Encrypt([]byte(strings.TrimSpace(*in.DownlinkToken)))
+		if err != nil {
+			return d, err
+		}
+		d.token = enc
+	}
+	return d, nil
+}
+
+// updateKey renames a key or sets/clears its downlink settings (the token is write-only).
+func (m *Module) updateKey(c fiber.Ctx) error {
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	var in keyIn
+	if err := c.Bind().Body(&in); err != nil {
+		return bad()
+	}
+	f := map[string]string{}
+	var nm *string
+	if in.Name != nil {
+		s := name(in.Name, f)
+		if len([]rune(s)) > 80 {
+			f["name"] = "invalid"
+		}
+		nm = &s
+	}
+	dl, err := m.downlink(&in, f)
+	if err != nil {
+		return err
+	}
+	if len(f) > 0 {
+		return validation(f)
+	}
+	org, by := httpx.OrgID(c), httpx.UserID(c)
+	tag, err := m.d.DB.Exec(c, `UPDATE ingest_keys SET name=coalesce($3, name),
+			network=CASE WHEN $4 THEN $5 ELSE network END, downlink_url=CASE WHEN $4 THEN $6 ELSE downlink_url END,
+			downlink_app=CASE WHEN $4 THEN $7 ELSE downlink_app END, downlink_token=CASE WHEN $4 THEN $8 ELSE downlink_token END
+		WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL`, id, org, nm, dl.set, dl.network, dl.url, dl.app, dl.token)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return notFound()
+	}
+	diff := map[string]any{}
+	if nm != nil {
+		diff["name"] = *nm
+	}
+	if dl.set {
+		diff["downlink"] = dl.network != nil
+	}
+	if err := history.Record(c, m.d.DB, history.Entry{OrgID: org, Entity: "ingest_keys", EntityID: id, Op: "update", By: by, Diff: diff}); err != nil {
+		return err
+	}
+	return c.SendStatus(204)
 }
 
 func (m *Module) deleteKey(c fiber.Ctx) error {

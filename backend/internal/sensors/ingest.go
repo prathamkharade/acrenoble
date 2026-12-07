@@ -71,6 +71,8 @@ func RegisterIngest(r fiber.Router, d *kit.Deps) {
 		LimitReached: func(fiber.Ctx) error { return httpx.ErrRateLimited }}))
 	r.Post("/", m.deviceAuth, perOrg, m.ingest)
 	r.Get("/device", m.deviceAuth, m.whoami)
+	r.Get("/commands", m.deviceAuth, m.pullCommands)
+	r.Post("/commands/:id/ack", m.deviceAuth, m.ackCommand)
 	r.Post("/chirpstack", m.keyAuth, perOrg, m.chirpstack)
 	r.Post("/ttn", m.keyAuth, perOrg, m.ttn)
 }
@@ -261,6 +263,7 @@ func (m *Module) store(c fiber.Ctx, dv device, items []item, h health) (result, 
 	var tss []time.Time
 	var vals []float64
 	alert := false
+	latest, latestTS := map[string]float64{}, map[string]time.Time{} // per metric, for command acks
 	for i, it := range items {
 		if it.values == nil && it.payload == nil {
 			continue
@@ -308,6 +311,9 @@ func (m *Module) store(c fiber.Ctx, dv device, items []item, h health) (result, 
 				continue
 			}
 			ids, tss, vals = append(ids, mt.id), append(tss, it.ts), append(vals, v)
+			if t, ok := latestTS[k]; !ok || !it.ts.Before(t) {
+				latest[k], latestTS[k] = v, it.ts
+			}
 			if (mt.min != nil && v < *mt.min) || (mt.max != nil && v > *mt.max) {
 				alert = true
 			}
@@ -345,6 +351,9 @@ func (m *Module) store(c fiber.Ctx, dv device, items []item, h health) (result, 
 			  AND a.org_id=$1 AND a.hour_meter < mt.last_value`, dv.Org, ids); err != nil {
 			return res, err
 		}
+	}
+	if err := afterIngest(c, tx, dv.Org, dv.ID, latest, ids); err != nil {
+		return res, err
 	}
 	if _, err := tx.Exec(c, `UPDATE devices SET last_seen=now(), battery=coalesce($3, battery), rssi=coalesce($4, rssi), snr=coalesce($5, snr)
 		WHERE id=$1 AND org_id=$2`, dv.ID, dv.Org, h.Battery, h.RSSI, h.SNR); err != nil {

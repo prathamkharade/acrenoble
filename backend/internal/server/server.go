@@ -189,7 +189,9 @@ func NewWorker(d *kit.Deps, email notify.EmailSender, sms notify.SMSSender) *job
 	w.Every(15*time.Minute, "assets.maintenance", assets.GenerateAll(d.DB))
 	w.Every(time.Hour, "weather.fetch", weather.Job(d.DB, weather.NewOWM(d.Cfg.OpenWeatherKey)))
 	w.Every(time.Hour, "insights.nightly", insights.Job(d.DB))
+	w.Handle(sensors.JobDownlink, sensors.DownlinkJob(d))
 	w.Every(time.Hour, "sensors.rollup", sensors.Job(d.DB))
+	w.Every(time.Minute, "sensors.commands", sensors.Sweep(d.DB))
 	w.Every(10*time.Minute, "jobs.maintenance", jobs.Maintenance(d.DB))
 	return w
 }

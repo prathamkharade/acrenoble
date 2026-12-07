@@ -368,5 +368,21 @@
   "handledBy": "कैसे निपटाया",
   "burningFlag": "जलाना चिह्नित है। जहाँ हो सके खाद बनाएँ या पुनर्चक्रण करें।",
   "expiresOn": "{date} को समाप्त",
-  "expiredOn": "{date} को समाप्त हो चुका"
+  "expiredOn": "{date} को समाप्त हो चुका",
+  "controls": "नियंत्रण",
+  "runForMinutes": "कितने मिनट चलाएँ",
+  "runForMinutesHelp": "1 से 720। इसके बाद डिवाइस अपने आप बंद हो जाएगा।",
+  "next": "आगे",
+  "send": "भेजें",
+  "confirmCommand": "यह आदेश भेजें?",
+  "commandForMinutes": "{command}, {minutes} मिनट",
+  "interlockNoReading": "हाल की रीडिंग नहीं: सुरक्षा के लिए रोका गया",
+  "interlockBelow": "रीडिंग सीमा से कम है",
+  "interlockAbove": "रीडिंग सीमा से ज़्यादा है",
+  "cmdPending": "पुष्टि बाकी",
+  "cmdSent": "भेजा गया",
+  "cmdDone": "हो गया",
+  "cmdBlocked": "रोका गया",
+  "cmdFailed": "विफल",
+  "cmdCancelled": "रद्द"
 }

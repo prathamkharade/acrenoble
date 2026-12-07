@@ -22,9 +22,10 @@ type Spec struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Model struct {
-		Code    string          `json:"code"`
-		Decoder string          `json:"decoder"`
-		Metrics []decode.Metric `json:"metrics"`
+		Code     string           `json:"code"`
+		Decoder  string           `json:"decoder"`
+		Metrics  []decode.Metric  `json:"metrics"`
+		Commands []decode.Command `json:"commands"`
 	} `json:"model"`
 }
 
@@ -34,6 +35,7 @@ type Options struct {
 	JSON  bool               // send JSON values even when the model has a binary decoder
 	Dry   bool               // print requests instead of sending
 	Set   map[string]float64 // fixed values by metric key
+	Act   bool               // actuators: first pull queued commands, ack them and report their state (M10b)
 	Out   io.Writer          // progress (nil: quiet)
 	Now   func() time.Time
 	Sleep func(time.Duration)
@@ -45,6 +47,7 @@ type Result struct {
 	Accepted   int
 	Duplicates int
 	Rejected   int
+	Commands   []string // commands carried out (Act)
 }
 
 func (o *Options) printf(f string, a ...any) {
@@ -78,6 +81,34 @@ func Run(do Client, o Options) (Result, error) {
 		}
 	}
 	o.printf("device %s (%s), model %s\n", sp.Name, sp.ID, sp.Model.Code)
+	if o.Act && !o.Dry {
+		set := map[string]float64{}
+		for k, v := range o.Set {
+			set[k] = v
+		}
+		o.Set = set
+		var q struct {
+			Items []struct {
+				ID      string `json:"id"`
+				Command string `json:"command"`
+				Minutes *int   `json:"minutes"`
+			} `json:"items"`
+		}
+		if err := do("GET", "/v1/ingest/commands", nil, &q); err != nil {
+			return res, err
+		}
+		for _, x := range q.Items {
+			c, ok := decode.Find(sp.Model.Commands, x.Command)
+			if ok && c.State != nil {
+				o.Set[c.StateKey] = *c.State
+			}
+			if err := do("POST", "/v1/ingest/commands/"+x.ID+"/ack", map[string]any{"ok": ok, "error": "unknown command"}, nil); err != nil {
+				return res, err
+			}
+			res.Commands = append(res.Commands, x.Command)
+			o.printf("command %s (%v min) → ack %v\n", x.Command, x.Minutes, ok)
+		}
+	}
 	g := newGen(sp.Model.Metrics, o.Set)
 	var batch []map[string]any
 	flush := func() error {

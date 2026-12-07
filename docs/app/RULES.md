@@ -130,6 +130,12 @@ are excluded by the no-location rule. Before buying, verify the band (WPC) and g
 Built in M10 (see API.md): every row above except M12 collars is a seeded model; a new model = admin form (spec +
 `fixed`/`json` decoder) or, for a new payload format, a decoder in `internal/sensors/decode`. Vendor-cloud pollers
 (solar, pump starters) are not built yet: those models take pushed JSON values.
+Built in M10b (automation): models with `commands` are actuators (seeded: LoRaWAN valve and pump controllers).
+Safety rules: every user command is requested, then confirmed in a second step within 5 min; block interlocks are
+checked at both steps and an unknown/stale reading blocks (fail safe); on-commands carry a duration (1–720 min) the
+device enforces itself; stop interlocks (tank empty, dry run = power ≈ 0 while on) queue the stop with no confirm;
+stop/close is never blocked; one open command per device; nothing is queued offline; every command, refusal and
+automatic stop stays in `device_commands`. Delivery: ChirpStack/TTN downlink API (org ingest key) or device pull.
 
 ## 11. Framework changes (research outcome)
 Added: crop batch/season concept; unified activity ledger with cost lines; data provenance; approvals;

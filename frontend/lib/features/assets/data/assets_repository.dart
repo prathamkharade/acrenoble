@@ -103,6 +103,26 @@ class AssetsRepository {
   Future<Map<String, dynamic>> createDevice(String modelId, String extId, String name) =>
       _call('POST', '/v1/devices', {'id': const Uuid().v7(), 'model_id': modelId, 'ext_id': extId, 'name': name});
 
+  /// Valve/pump controller (M10b): its commands, interlock checks right now and recent commands.
+  /// Commands are never queued offline: a pump must not start minutes after the tap.
+  Future<Map<String, dynamic>> deviceCommands(String deviceId) async {
+    try {
+      final r = await _dio.get<Map<String, dynamic>>('/v1/devices/$deviceId/commands');
+      return r.data!;
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
+
+  /// Step 1: request (interlocks checked; 409 interlock_blocked when refused). Answer: the pending command.
+  Future<Map<String, dynamic>> requestCommand(String deviceId, String command, int? minutes) =>
+      _call('POST', '/v1/devices/$deviceId/commands', {'command': command, 'minutes': ?minutes});
+
+  /// Step 2: the manual confirm (within 5 minutes).
+  Future<Map<String, dynamic>> confirmCommand(String id) => _call('POST', '/v1/commands/$id/confirm', const {});
+
+  Future<void> cancelCommand(String id) => _call('POST', '/v1/commands/$id/cancel', const {});
+
   Future<Map<String, dynamic>> weather() async {
     const key = 'weather:default';
     try {

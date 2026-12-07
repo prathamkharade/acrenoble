@@ -54,6 +54,7 @@ var Registry = []Module{
 	{"energy", "assets", crud, false},
 	{"weather", "assets", crud, false},
 	{"sensors", "assets", crud, false},
+	{"automation", "assets", []string{View, Create, Edit, Delete}, false}, // valve/pump commands + interlocks (M10b)
 	{"tests", "records", crud, false},
 	{"documents", "records", crud, false},
 	{"knowledge", "records", crud, false},

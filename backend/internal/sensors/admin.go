@@ -27,16 +27,17 @@ func RegisterAdmin(r fiber.Router, d *kit.Deps) {
 }
 
 type modelIn struct {
-	Code        *string          `json:"code"`
-	Vendor      *string          `json:"vendor"`
-	Model       *string          `json:"model"`
-	Transport   *string          `json:"transport"`
-	Decoder     *string          `json:"decoder"`
-	Metrics     *[]decode.Metric `json:"metrics"`
-	BatteryLife *int             `json:"battery_life_months"`
-	Notes       *string          `json:"notes"`
-	Active      *bool            `json:"active"`
-	Version     int              `json:"version"`
+	Code        *string           `json:"code"`
+	Vendor      *string           `json:"vendor"`
+	Model       *string           `json:"model"`
+	Transport   *string           `json:"transport"`
+	Decoder     *string           `json:"decoder"`
+	Metrics     *[]decode.Metric  `json:"metrics"`
+	Commands    *[]decode.Command `json:"commands"` // M10b: actuator downlinks
+	BatteryLife *int              `json:"battery_life_months"`
+	Notes       *string           `json:"notes"`
+	Active      *bool             `json:"active"`
+	Version     int               `json:"version"`
 }
 
 var codeRe = regexp.MustCompile(`^[a-z][a-z0-9_]{1,40}$`)
@@ -55,7 +56,7 @@ func (m *Module) adminList(c fiber.Ctx) error {
 
 // check validates the fields present; on create every required field must be there. decoder/metrics are checked
 // together (against cur for a partial update).
-func check(in *modelIn, creating bool, curDecoder string, curMetrics []decode.Metric) (map[string]any, map[string]string) {
+func check(in *modelIn, creating bool, curDecoder string, curMetrics []decode.Metric, curCmds []decode.Command) (map[string]any, map[string]string) {
 	f, v := map[string]string{}, map[string]any{}
 	str := func(key string, p *string, max int, re *regexp.Regexp) {
 		if p == nil {
@@ -95,6 +96,17 @@ func check(in *modelIn, creating bool, curDecoder string, curMetrics []decode.Me
 			f[k] = x
 		}
 	}
+	cmds := curCmds
+	if in.Commands != nil {
+		cmds = *in.Commands
+		b, _ := json.Marshal(cmds)
+		v["commands"] = b
+	}
+	if in.Commands != nil || in.Metrics != nil {
+		for k, x := range decode.ValidateCommands(cmds, mets) {
+			f[k] = x
+		}
+	}
 	if in.BatteryLife != nil {
 		if *in.BatteryLife <= 0 || *in.BatteryLife > 600 {
 			f["battery_life_months"] = "invalid"
@@ -118,7 +130,7 @@ func (m *Module) adminCreate(c fiber.Ctx) error {
 	if err := c.Bind().Body(&in); err != nil {
 		return bad()
 	}
-	v, f := check(&in, true, "", nil)
+	v, f := check(&in, true, "", nil, nil)
 	if len(f) > 0 {
 		return validation(f)
 	}
@@ -163,7 +175,7 @@ func (m *Module) adminUpdate(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	v, f := check(&in, false, cur.Decoder, cur.Metrics)
+	v, f := check(&in, false, cur.Decoder, cur.Metrics, cur.Commands)
 	if len(f) > 0 {
 		return validation(f)
 	}

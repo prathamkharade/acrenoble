@@ -55,3 +55,22 @@ func TestCumulativeAndRange(t *testing.T) {
 	require.True(t, InRange(soil[0], 100))
 	require.False(t, InRange(soil[0], 6553.5), "0xFFFF sensor error")
 }
+
+func TestCommands(t *testing.T) {
+	one := 1.0
+	ms := []Metric{{Key: "state", Kind: "actuator", Unit: "on", Bytes: 1, Min: 0, Max: 1}}
+	ok := []Command{{Key: "start", FPort: 10, PayloadHex: "01", Duration: true, State: &one, StateKey: "state"},
+		{Key: "stop", FPort: 10, PayloadHex: "00", Safe: true}}
+	if f := ValidateCommands(ok, ms); len(f) != 0 {
+		t.Fatal(f)
+	}
+	p, err := ok[0].Payload(90)
+	if err != nil || len(p) != 3 || p[0] != 1 || p[1] != 0 || p[2] != 90 {
+		t.Fatalf("%x %v", p, err)
+	}
+	bad := []Command{{Key: "x", FPort: 0, PayloadHex: "01"}, {Key: "y", FPort: 1, PayloadHex: "zz"},
+		{Key: "z", FPort: 1, PayloadHex: "01", State: &one, StateKey: "nope"}, {Key: "w", FPort: 1, PayloadHex: "01", Safe: true, Duration: true}}
+	if f := ValidateCommands(bad, ms); len(f) != 4 {
+		t.Fatal(f)
+	}
+}

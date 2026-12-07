@@ -431,5 +431,22 @@
   "expiresOn": "Expires {date}",
   "@expiresOn": {"placeholders": {"date": {"type": "String"}}},
   "expiredOn": "Expired {date}",
-  "@expiredOn": {"placeholders": {"date": {"type": "String"}}}
+  "@expiredOn": {"placeholders": {"date": {"type": "String"}}},
+  "controls": "Controls",
+  "runForMinutes": "Run for (minutes)",
+  "runForMinutesHelp": "1 to 720. The device switches off by itself after this.",
+  "next": "Next",
+  "send": "Send",
+  "confirmCommand": "Send this command?",
+  "commandForMinutes": "{command} for {minutes} min",
+  "@commandForMinutes": {"placeholders": {"command": {"type": "String"}, "minutes": {"type": "int"}}},
+  "interlockNoReading": "No recent reading: blocked to be safe",
+  "interlockBelow": "Reading is below the limit",
+  "interlockAbove": "Reading is above the limit",
+  "cmdPending": "waiting for confirm",
+  "cmdSent": "sent",
+  "cmdDone": "done",
+  "cmdBlocked": "blocked",
+  "cmdFailed": "failed",
+  "cmdCancelled": "cancelled"
 }

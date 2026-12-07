@@ -133,6 +133,13 @@ device); battery stays on the device. `meters.alert_min/alert_max` (any meter). 
 hash only). `reading_daily` (meter, local day: min/max/avg/sum/count/first/last; forever); raw `source=sensor` rows go
 after 90 days. `readings` now has monthly partitions `readings_yYYYYmMM` (UTC) made by the `sensors.rollup` job.
 Meter kinds: `internal/platform/meterkind` (= the CHECK).
+M10b (`0014_automation.sql`): `sensor_models.commands` jsonb [{key, label, fport, payload_hex, duration? (+2 bytes
+minutes), safe? (stop/close), state?, state_key?}] (`decode.ValidateCommands`); seeded `valve_controller` and
+`pump_controller` (meter kind `actuator`, 0 off / 1 on). `interlocks` (device_id = actuator, kind block/stop, meter_id,
+op below/above, value, max_age_minutes, active; soft delete). `device_commands` = audit trail (command, minutes,
+status, source user/interlock, fport, payload, expect_key/value, interlock_id, reason, requested/confirmed by+at,
+expires/sent/acked/finished at; never deleted). `ingest_keys` + network, downlink_url, downlink_app, downlink_token
+(encrypted).
 
 ## Knowledge, compliance, risk
 | Table | Fields | Notes |

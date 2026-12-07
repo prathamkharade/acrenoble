@@ -28,6 +28,11 @@ Use the `/add-entity` skill, or by hand: add a spec to `internal/work/spec.go` (
   local day: `reading_daily`, delete raw sensor rows > 90 d, monthly `readings` partitions with rows moved out of
   DEFAULT) and `sensors.alerts` (queued by ingest → `insights.RunSensorAlerts`). Meter kinds live in
   `platform/meterkind` and the migration CHECK (a test keeps them equal). Simulator: `go run ./cmd/simulate -token dv_…`.
+  Automation (M10b, `sensors/automation.go`): commands request → confirm → queued; `afterIngest` (in the ingest
+  transaction) acks commands from the state metric and fires stop interlocks; job `sensors.downlink` (ChirpStack/TTN
+  REST, `sensors.HTTPClient`, token decrypted from `ingest_keys.downlink_token`, never logged); periodic
+  `sensors.commands` (every minute: pending → expired after 5 min, not acked 30 min after confirm → failed).
+  Simulator `-act`: pull queued commands, ack, report the new state.
 - **Admin roles**: each admin sub-group sets its roles (`/orgs`, `/plans`: super_admin+support; `/catalog`,
   `/lookups`, `/lookup-values`, `/countries`, `/regions`, `/units`: super_admin+catalog_editor).
 - **History**: every write of an org table calls `history.Record(ctx, tx, history.Entry{…})` in the same transaction.

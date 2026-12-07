@@ -10,6 +10,7 @@ import '../../../shared/widgets/adaptive_fab.dart';
 import '../../../shared/widgets/paged_list_view.dart';
 import '../application/assets_controllers.dart';
 import '../data/assets_repository.dart';
+import 'device_controls.dart';
 
 String _fmt(num? n) => n == null ? '–' : (n == n.roundToDouble() ? n.toInt().toString() : n.toStringAsFixed(1));
 
@@ -590,6 +591,7 @@ class _SensorTile extends StatelessWidget {
                     ),
                     trailing: Text('${_fmt(m['last_value'] as num?)} ${m['unit'] ?? ''}'),
                   ),
+                if ((r.json['model'] as Map?)?['actuator'] == true) DeviceControls(r.id),
               ],
             ),
           ),

@@ -331,8 +331,26 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   1280×800, 1920×1080), which found the admin merge dialog overflowing on a 568×320 phone at 1.5× text (dialog
   now scrolls, list ≥ 200 px). Flutter 1231/1231, analyze clean, web release build OK, Android e2e passed 3 runs
   in a row. iOS not run (no macOS).
-- Next: **M10b** (automation after sensors run in the field) or **M11** (demo account, hosting) — pick at session start.
-- Open TODOs: (30) M10 scope cuts: no vendor-cloud pollers (solar inverter, pump starter models exist with the `json`
+- **M10b done (2026-12-07)**: migration 0014 (`sensor_models.commands`; seeded `valve_controller` + `pump_controller`,
+  meter kind `actuator`; `interlocks`; `device_commands` audit trail; ingest keys gain ChirpStack/TTN downlink settings,
+  token encrypted). `internal/sensors/automation.go`: request → manual confirm (5 min) → queued; block interlocks
+  checked at both steps (stale/unknown reading blocks); stop interlocks (tank empty, dry run) queue the safe command
+  with no confirm when the actuator reports on; one open command per device (stop always allowed, supersedes);
+  on-commands carry 1–720 min the device enforces; delivery by downlink job (ChirpStack v4 REST / TTN v3) or device
+  pull (`/v1/ingest/commands` + ack); state uplink acks; sweep expires/fails. New permission module `automation`
+  (Owner/Partner/Manager all, Viewer view; Supervisor none). Simulator `-act`. Flutter: sensor sheet → Controls
+  (interlock checks, command buttons, minutes + confirm dialogs, last 5 commands), online only. Milestone check
+  `TestAutomationFlow` (simulated pump/tank: blocked without tank data → confirm → pump pulls/acks/runs → low tank
+  auto-stop → dry-run auto-stop; ChirpStack/TTN fake servers; access) passed 3 runs in a row. Go: all tests pass on
+  PG 18, vet + govulncheck clean; Flutter 1258/1258 (27 new screen-size cases), analyze clean. Android UI e2e not
+  extended to M10b.
+- Next: **M11** (demo account, hosting).
+- Open TODOs: (31) M10b scope cuts: no alert/push when an interlock stops a pump (only the audit row); no interlock
+  editor or command-history screen in Flutter (API only; sheet shows last 5); no Android UI e2e for controls; downlink
+  uses the newest ingest key with downlink settings (no per-device key); vendor-cloud pump starters still cannot be
+  commanded (no poller/API adapter); stop interlocks fire only on ingest (not on a timer); real hardware payloads
+  must be checked against the seeded generic command spec before field use.
+  (30) M10 scope cuts: no vendor-cloud pollers (solar inverter, pump starter models exist with the `json`
   decoder; data must be pushed to `/v1/ingest` for now); solar < 70 % of the 7-day median rule not built; readings and
   reading_daily not yet in `/v1/export` (Data Act CSV/JSON export); no FCM push for sensor alerts (TODO 28); no sensor
   charts in Flutter (latest values only), no device edit/rotate/disable/delete or ingest-key screens (API only), no

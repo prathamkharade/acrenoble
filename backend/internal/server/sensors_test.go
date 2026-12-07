@@ -38,6 +38,9 @@ func simClient(t *testing.T, app *fiber.App, token string) sim.Client {
 			b, _ := json.Marshal(res)
 			t.Fatalf("%s %s: %d %s", method, path, st, b)
 		}
+		if out == nil {
+			return nil
+		}
 		b, _ := json.Marshal(res)
 		return json.Unmarshal(b, out)
 	}
