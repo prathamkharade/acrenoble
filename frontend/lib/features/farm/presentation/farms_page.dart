@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/access/org_access.dart';
+import '../../../core/format/area_units.dart';
+import '../../../core/format/org_format.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../../../shared/widgets/paged_list_view.dart';
@@ -29,6 +31,8 @@ class _FarmsPageState extends ConsumerState<FarmsPage> {
   Future<void> _create() async {
     final l = AppLocalizations.of(context);
     final name = TextEditingController(), acres = TextEditingController(), place = TextEditingController();
+    final unit = ref.read(orgAreaUnitProvider);
+    final lang = Localizations.localeOf(context).languageCode;
     final ok = await showDialog<bool>(
       context: context,
       builder: (sheetCtx) => AlertDialog(
@@ -46,7 +50,7 @@ class _FarmsPageState extends ConsumerState<FarmsPage> {
               key: const Key('farm-area'),
               controller: acres,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(labelText: l.areaAcres),
+              decoration: InputDecoration(labelText: l.areaIn(unit.label(lang))),
             ),
             TextField(
               controller: place,
@@ -65,14 +69,21 @@ class _FarmsPageState extends ConsumerState<FarmsPage> {
     try {
       final f = await ref.read(farmsProvider.notifier).add({
         'name': name.text.trim(),
-        if (a != null && a > 0) 'total_area_m2': a * 4046.8564224,
-        'area_unit': 'acre',
+        if (a != null && a > 0) 'total_area_m2': unit.toM2(a),
+        'area_unit': unit.code,
         if (place.text.trim().isNotEmpty) 'place_text': place.text.trim(),
       });
       if (mounted) unawaited(context.push('/farm/${f.id}'));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiException.from(e).message)));
     }
+  }
+
+  String _area(num m2) {
+    final u = ref.watch(orgAreaUnitProvider);
+    final lang = Localizations.localeOf(context).languageCode;
+    final f = ref.watch(orgFormatProvider).value ?? const OrgFormat();
+    return f.area(m2, u.toBase, uiLocale: lang, unitLabel: u.label(lang));
   }
 
   @override
@@ -104,7 +115,7 @@ class _FarmsPageState extends ConsumerState<FarmsPage> {
             child: ListTile(
               leading: const Icon(Icons.agriculture_outlined),
               title: Text(f.name),
-              subtitle: f.areaM2 == null ? null : Text('${(f.areaM2! / 4046.8564224).toStringAsFixed(2)} ac'),
+              subtitle: f.areaM2 == null ? null : Text(_area(f.areaM2!)),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => context.push('/farm/${f.id}'),
             ),

@@ -11,6 +11,7 @@ import '../../../shared/widgets/paged_list_view.dart';
 import '../application/money_controllers.dart';
 import '../data/money_repository.dart';
 import 'money_widgets.dart';
+import 'worker_form.dart';
 
 const _people = (path: '/v1/people', person: null);
 const _expenses = (path: '/v1/expenses', person: null);
@@ -60,7 +61,7 @@ class _MoneyPageState extends ConsumerState<MoneyPage> with TickerProviderStateM
     final fab = switch (current) {
       _Tab.workers when ref.watch(canProvider('people.create')) =>
         AdaptiveFab(key: const Key('money-add-worker'), onPressed: _addWorker, icon: Icons.person_add_alt, label: l.addWorker),
-      _Tab.expenses when ref.watch(canProvider('expenses.create')) =>
+      _Tab.expenses when ref.watch(canProvider('expenses.create')) && ref.watch(seeMoneyProvider) =>
         AdaptiveFab(key: const Key('money-add-expense'), onPressed: _addExpense, icon: Icons.add, label: l.addExpense),
       _ => null,
     };
@@ -101,72 +102,8 @@ class _MoneyPageState extends ConsumerState<MoneyPage> with TickerProviderStateM
   }
 
   Future<void> _addWorker() async {
-    final l = AppLocalizations.of(context);
-    final name = TextEditingController();
-    final phone = TextEditingController();
-    final wage = TextEditingController();
-    var type = 'daily';
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dc) => StatefulBuilder(
-        builder: (dc, set) => AlertDialog(
-          title: Text(l.addWorker),
-          scrollable: true,
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                key: const Key('worker-name'),
-                controller: name,
-                autofocus: true,
-                decoration: InputDecoration(labelText: l.name),
-              ),
-              DropdownButtonFormField<String>(
-                initialValue: type,
-                decoration: InputDecoration(labelText: l.workerType),
-                items: const [
-                  DropdownMenuItem(value: 'daily', child: Text('Daily')),
-                  DropdownMenuItem(value: 'permanent', child: Text('Permanent')),
-                  DropdownMenuItem(value: 'seasonal', child: Text('Seasonal')),
-                  DropdownMenuItem(value: 'contract', child: Text('Contract')),
-                  DropdownMenuItem(value: 'family', child: Text('Family')),
-                ],
-                onChanged: (v) => set(() => type = v ?? type),
-              ),
-              TextField(
-                controller: phone,
-                keyboardType: TextInputType.phone,
-                decoration: InputDecoration(labelText: l.phoneOptional),
-              ),
-              if (ref.read(orgAccessProvider).value?.seeMoney ?? true)
-                TextField(
-                  key: const Key('worker-wage'),
-                  controller: wage,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(labelText: l.dailyWage),
-                ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(dc).pop(false), child: Text(l.cancel)),
-            FilledButton(key: const Key('worker-save'), onPressed: () => Navigator.of(dc).pop(true), child: Text(l.save)),
-          ],
-        ),
-      ),
-    );
-    if (ok != true || !mounted) return;
-    final rate = double.tryParse(wage.text.trim());
-    try {
-      await ref.read(moneyRepositoryProvider).addWorker({
-        'name': name.text.trim(),
-        'type': type,
-        if (phone.text.trim().isNotEmpty) 'phone': phone.text.trim(),
-        if (rate != null) ...{'wage_type': 'daily', 'wage_rate': rate},
-      });
-      await ref.read(moneyListProvider(_people).notifier).refresh();
-    } catch (e) {
-      if (mounted) showMoneyError(context, e);
-    }
+    final row = await showWorkerForm(context, ref);
+    if (row != null && mounted) await ref.read(moneyListProvider(_people).notifier).refresh();
   }
 
   Future<void> _addExpense() async {
@@ -221,7 +158,7 @@ class _WorkersList extends ConsumerWidget {
               spacing: Tokens.sm,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text(r.json['type'] as String? ?? ''),
+                Text(personTypeLabel(l, r.json['type'] as String? ?? '')),
                 if (r.balance != null) BalanceChip(balance: r.balance!),
               ],
             ),

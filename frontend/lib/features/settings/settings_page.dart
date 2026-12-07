@@ -16,6 +16,7 @@ import '../../core/utils/save_file.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../shared/widgets/paged_list_view.dart';
 import '../auth/application/auth_controller.dart';
+import '../team/presentation/org_settings_dialog.dart';
 
 /// Consent purposes shown to users. Keys must match backend togglePurposes (internal/users).
 const _purposes = {
@@ -59,6 +60,10 @@ class SettingsPage extends ConsumerWidget {
             ListTile(key: const Key('more-records'), leading: const Icon(Icons.folder_shared_outlined), title: Text(l.records), onTap: () => context.go('/settings/records')),
           if (user != null && !user.isPlatformAdmin)
             ListTile(key: const Key('more-files'), leading: const Icon(Icons.perm_media_outlined), title: const Text('Files'), onTap: () => context.go('/settings/files')),
+          if (user != null && !user.isPlatformAdmin && (ref.watch(canProvider('members.view')) || ref.watch(canProvider('roles.view'))))
+            ListTile(key: const Key('more-team'), leading: const Icon(Icons.manage_accounts_outlined), title: Text(l.team), onTap: () => context.go('/settings/team')),
+          if (user != null && !user.isPlatformAdmin && ref.watch(canProvider('settings.edit')))
+            ListTile(key: const Key('more-farm-settings'), leading: const Icon(Icons.tune), title: Text(l.farmSettings), onTap: () => showOrgSettings(context, ref)),
           if (user != null && !user.isPlatformAdmin && ref.watch(canProvider('approvals.view')))
             ListTile(key: const Key('more-approvals'), leading: const Icon(Icons.verified_outlined), title: Text(l.approvals), onTap: () => context.go('/settings/approvals')),
           _Header(l.appearance),

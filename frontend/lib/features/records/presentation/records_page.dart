@@ -82,7 +82,7 @@ class _RecordsPageState extends ConsumerState<RecordsPage> with TickerProviderSt
     }
     final current = tabs.isEmpty ? '' : tabs[_tc!.index];
     final fab = switch (current) {
-      'away' when ref.watch(canProvider('cover.create')) && ref.watch(canProvider('members.view')) => AdaptiveFab(
+      'away' when ref.watch(canProvider('cover.create')) => AdaptiveFab(
         key: const Key('records-away'),
         onPressed: _markAway,
         icon: Icons.event_busy_outlined,

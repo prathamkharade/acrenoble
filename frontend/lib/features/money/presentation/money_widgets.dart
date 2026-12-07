@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/access/org_access.dart';
 import '../../../core/format/org_format.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
@@ -43,6 +44,7 @@ class BalanceChip extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
+    if (!ref.watch(seeMoneyProvider)) return const SizedBox.shrink();
     if (balance.abs() < 0.005) return Text(l.nothingOwed, style: Theme.of(context).textTheme.bodySmall);
     final owes = balance > 0;
     final amount = moneyText(ref, context, balance.abs());
@@ -62,9 +64,14 @@ Future<Map<String, dynamic>?> showAmountDialog(
   required String title,
   List<MoneyLookup>? categories,
   bool settleOption = false,
+  num? initialAmount,
 }) {
   final l = AppLocalizations.of(context);
-  final amount = TextEditingController();
+  final amount = TextEditingController(
+    text: initialAmount == null || initialAmount <= 0
+        ? ''
+        : initialAmount.toStringAsFixed(initialAmount == initialAmount.roundToDouble() ? 0 : 2),
+  );
   final notes = TextEditingController();
   String? method = 'cash';
   String? category;

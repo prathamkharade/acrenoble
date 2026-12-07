@@ -166,6 +166,23 @@ func TestRecordsFlow(t *testing.T) {
 	require.Equal(t, mohan, abs3["cover_user_id"])
 	require.Equal(t, mohan, assignee(in1))
 
+	// ---- directory: a Supervisor (cover.create, no members.view) can pick people for absences (TODO 29)
+	st, _ = call(t, app, "GET", "/v1/org/members", sup, nil)
+	require.Equal(t, http.StatusNotFound, st)
+	dir := get(sup, "/v1/org/directory")
+	names := []any{}
+	for _, x := range dir["items"].([]any) {
+		names = append(names, x.(map[string]any)["name"])
+		require.NotContains(t, x, "username")
+	}
+	require.Subset(t, names, []any{"Ravi", "Sita", "Mohan", "Vik"})
+	st, _ = call(t, app, "GET", "/v1/org/directory", worker, nil)
+	require.Equal(t, http.StatusNotFound, st)
+	_, bdir := call(t, app, "GET", "/v1/org/directory", b, nil)
+	for _, x := range bdir["items"].([]any) {
+		require.NotEqual(t, "Ravi", x.(map[string]any)["name"], "another org's members")
+	}
+
 	// ---- permissions: Field worker has no cover module; other org 404
 	st, _ = call(t, app, "GET", "/v1/absences", worker, nil)
 	require.Equal(t, http.StatusNotFound, st)

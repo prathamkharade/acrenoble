@@ -403,7 +403,22 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   8, 9, 10, 11 and the matching parts of 25, 27, 29, 30. Checks: Go all tests (new: plan expiry/storage/ingest
   limit, history partitions, districts, scope everywhere, late role codes, skills re-point), vet, govulncheck clean;
   Flutter 1266/1266 (plan banner 8 cases), analyze clean; Android e2e passed.
-- Next: **M10c-B2** (people & access UI).
+- **M10c-B2 done (2026-12-07)**: More → People & access: members (search, add with 18+ confirmation → username and
+  one-time password shown with copy, role/title/can-sign-in sheet, reset password, remove; owner role offered only to
+  owners) and roles (list, editor with see money, visibility and a module × action permission matrix; an action ticks
+  view, unticking view clears the module; owner role read-only; delete). Shell tabs hidden by `.view`
+  (`visibleTabsProvider`; a hidden tab deep link goes to Today); `seeMoneyProvider` hides balances, wage fields, Pay
+  wages and Add expense. Settings → Farm settings (settings.edit): area unit (country's units), date and time format;
+  farm/block/field/plot area entry and labels use the org's unit (`orgAreaUnitProvider`). Worker form (add + edit:
+  type, phones, job picker, skills chips, wage type/rate, joined on, lives on farm, still working, notes; edit sends
+  only changed fields + version). Pay wages: for daily-wage workers first adds wages from attendance (from the day
+  after the last calculated period; untick to skip), then the payment dialog opens with the owed amount filled.
+  New `GET /v1/org/directory` (active members id/name/title for cover/assign roles): absences no longer need
+  `members.view` (Supervisors can mark). Closed TODOs 5, 16, 20 and the matching parts of 14, 25, 29. Checks: Go all
+  tests (directory: Supervisor allowed, Field worker 404, other org's members absent), vet clean; Flutter 1494/1494
+  (team_test 12 cases; screen matrix +216 cases for members, roles, add-member + password, member sheet, role editor,
+  worker edit, Pay wages, Farm settings), analyze clean; Android e2e (M0–M10b) passed.
+- Next: **M10c-B3** (notifications).
 - Open TODOs: (31) M10b scope cuts: no alert/push when an interlock stops a pump (only the audit row); no interlock
   editor or command-history screen in Flutter (API only; sheet shows last 5); downlink
   uses the newest ingest key with downlink settings (no per-device key); vendor-cloud pump starters still cannot be
@@ -417,8 +432,7 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   not in reading_daily (rollups prefer the frozen row); Android UI
   e2e not extended to sensors.
   (29) M9 scope cuts: no document upload, certification, inspection, risk, ecology, training or cover-plan
-  screens in Flutter (API only; upload = kit media flow then POST /v1/documents); absences need `members.view` in the UI
-  to pick a person (Supervisors can list but not mark); tasks created *after* an absence starts (schedules, maintenance
+  screens in Flutter (API only; upload = kit media flow then POST /v1/documents); tasks created *after* an absence starts (schedules, maintenance
   job, new assignments) are not redirected to the cover; no push/notice to the cover person; media DELETE 409 not covered by an API test (media routes need object storage); weather events → incidents still manual; inspection
   non-compliances are linked tasks only (no structured findings list).
   (28) M8 scope cuts: **no FCM push** (in-app alerts only; needs a Firebase service account secret +
@@ -443,9 +457,8 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   sales `transport`, returns and complaints not built; payments cannot mix purchase and sale allocations.
   (1) Done in M5: a role without money modules gets 404 on /v1/expenses, payments, budgets, worker-ledger,
   payables (TestMoneyFlow).
-  (25) M5 scope cuts: no payments/budgets/payables screens in Flutter (API only); no worker edit form (only add: name, type,
-  phone, daily wage), no skills/job picker in the UI; wages: only daily wage is computed from attendance (monthly/piece by hand
-  as `wage_earned`), and no "Pay wages" shortcut that runs `/people/:id/wages` first; `activity_labour` → wage_earned
+  (25) M5 scope cuts: no payments/budgets/payables screens in Flutter (API only); wages: only daily wage is computed
+  from attendance (monthly/piece by hand as `wage_earned`); `activity_labour` → wage_earned
   waits (activity lines); attendance and people are not scope-filtered by farm (org-wide); payments allocate to purchases
   only (sales in M6) and cannot be edited (delete + re-enter); `finance_records` table not built (do with M9 documents
   or M8 reminders); worker-balance alert ("owed > N days' wage") and "no attendance by 6 pm" nudge wait for M8 alerts; TestMoneyFlow mints member
@@ -471,7 +484,7 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   text ×1.0, ×1.5 and Hindi ×1.3 (180 cases). Fixed: "+ Record"/"Add item" buttons covered a row's Mark done on small
   phones with large text (now icon-only below 360 dp of effective width + 96 px list clearance); plot-grid legend and
   colour-by picker overflowed at ×1.5. Not covered there: admin panel (desktop-first) and the map editor's edit mode.
-  (5) Members/roles UI in Flutter still not built (API only); do it early in M2 or as its own step.
+  (5) Done in M10c-B2 (members/roles screens).
   (6) Tests all run locally (2026-12-05): Go incl. API e2e, Flutter 14/14, and the browser e2e
   `frontend/integration_test/e2e_flow_test.dart` passes in headless Chrome (chromedriver in
   C:/Users/khara/dev/chromedriver). UI steps: admin TOTP sign-in, enrol (state picker), forced password change,
@@ -484,11 +497,11 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   painter's CPU work per pan frame (50k plants, 3 zoom levels, ~1.2 ms/frame on the dev PC vs a 20 ms budget,
   test/farm_test.dart); no on-device profile run yet — do one with `flutter run --profile` on a mid-range Android
   before M11.
-  (14) Area entry in Flutter is acres only (converted to m²); use the org's area unit + units.to_base (OrgFormat)
-  when the Settings unit picker lands. Map shapes: move + vertex drag only (no add/remove vertex, no free polygon
+  (14) Area unit done in M10c-B2 (Settings picker; farm screens use the org's unit). Still acres: the admin plan
+  limits line (desktop admin) and the server's `yield_per_acre` insight. Map shapes: move + vertex drag only (no add/remove vertex, no free polygon
   drawing yet). Plant page (timeline, yield by season, YoY) is M6/M8; plant detail API exists (`GET /v1/plants/:id`).
   (15) Bulk "select by variety" filter and colour-by yield / last activity wait for M3/M6 data.
-  (16) Members/roles Flutter UI still not built (TODO 5 carried over).
+  (16) Done in M10c-B2. Role editor names modules by their API key ("Tasks assign"), not translated.
   (17) M3 scope cuts: one target place per record (DATA_MODEL says `targets*`; multi-place = several records for now);
   activity lines (inputs/labour/machine/resources) wait for M4/M5/M7; `sop_id` for M9; no crop-batch create/edit UI,
   stage-log UI or schedule UI in Flutter yet (API only); task board/calendar views not built (list only); no edit form
@@ -501,4 +514,4 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   out of sync after "done", Field worker role unable to tick its own tasks (migration 0006). Browser e2e: CI only.
   (20) Done 2026-12-06: `orgAccessProvider`/`canProvider` (lib/core/access) load `/v1/org/access` (cached offline) and hide
   Mark done, + Record (and its options), Add farm, map Edit layout/Add, plot bulk actions when the role lacks the code.
-  Still to do: hide whole tabs/More items by `.view` and money amounts by `see_money` (with Members/roles UI, TODO 16).
+  Done in M10c-B2: whole tabs/More items hidden by `.view`, money amounts and entry by `see_money`.

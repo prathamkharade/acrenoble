@@ -22,6 +22,8 @@ import '../features/records/presentation/records_page.dart' deferred as records;
 import '../features/settings/settings_page.dart' deferred as settings;
 import '../features/stock/presentation/approvals_page.dart' deferred as approvals;
 import '../features/stock/presentation/stock_page.dart' deferred as stock;
+import '../features/team/presentation/role_page.dart' deferred as role;
+import '../features/team/presentation/team_page.dart' deferred as team;
 import '../features/work/presentation/today_page.dart';
 import '../features/work/presentation/work_page.dart' deferred as work;
 import '../shared/widgets/app_shell.dart';
@@ -158,6 +160,17 @@ final routerProvider = Provider<GoRouter>((ref) {
                           lot_trace.loadLibrary,
                           () => lot_trace.LotTracePage(lotId: s.pathParameters['id']!, code: s.uri.queryParameters['code']),
                         ),
+                      ),
+                    ],
+                  ),
+                  GoRoute(
+                    path: 'team',
+                    builder: (_, _) => DeferredPage(team.loadLibrary, () => team.TeamPage()),
+                    routes: [
+                      GoRoute(
+                        path: 'role',
+                        builder: (_, s) =>
+                            DeferredPage(role.loadLibrary, () => role.RolePage(roleId: s.uri.queryParameters['id'])),
                       ),
                     ],
                   ),

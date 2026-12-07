@@ -44,6 +44,7 @@ func Register(r fiber.Router, d *kit.Deps) {
 	r.Patch("/roles/:id", perm.Require("roles.edit"), m.updateRole)
 	r.Delete("/roles/:id", perm.Require("roles.delete"), m.deleteRole)
 
+	r.Get("/directory", m.directory)
 	r.Get("/members", perm.Require("members.view"), m.listMembers)
 	r.Post("/members", perm.Require("members.create"), m.createMember)
 	r.Get("/members/:id", perm.Require("members.view"), m.getMember)
@@ -345,6 +346,33 @@ func (m *orgModule) listMembers(c fiber.Ctx) error {
 		}
 		return x.Name, x.UserID.String()
 	}))
+}
+
+// directoryCodes may list the org's active members (id, name, title) to pick a person
+// (absences, cover plans, task assignees) without the full members module (TODO 29).
+var directoryCodes = []string{"members.view", "cover.create", "cover.edit", "tasks_assign.create", "tasks_assign.edit"}
+
+// directory: GET /v1/org/directory — active members, name order, no usernames or roles.
+func (m *orgModule) directory(c fiber.Ctx) error {
+	a := perm.FromCtx(c)
+	if !slices.ContainsFunc(directoryCodes, a.Can) {
+		return httpx.ErrNotFound
+	}
+	rows, err := m.d.DB.Query(c, `SELECT u.id, u.name, m.title FROM memberships m JOIN users u ON u.id=m.user_id
+		WHERE m.org_id=$1 AND m.active AND m.deleted_at IS NULL ORDER BY u.name, u.id LIMIT 2000`, httpx.OrgID(c))
+	if err != nil {
+		return err
+	}
+	type entry struct {
+		ID    uuid.UUID `json:"id"`
+		Name  string    `json:"name"`
+		Title string    `json:"title"`
+	}
+	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[entry])
+	if err != nil {
+		return err
+	}
+	return c.JSON(fiber.Map{"items": items})
 }
 
 func (m *orgModule) getMember(c fiber.Ctx) error {

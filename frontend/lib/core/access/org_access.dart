@@ -53,3 +53,22 @@ final orgAccessProvider = AsyncNotifierProvider<OrgAccessController, OrgAccess>(
 
 /// `ref.watch(canProvider('activities.edit'))` → hide a button the role cannot use.
 final canProvider = Provider.family<bool, String>((ref, code) => ref.watch(orgAccessProvider).value?.can(code) ?? true);
+
+/// false only when the role is known to lack see_money: hide amount fields and totals.
+final seeMoneyProvider = Provider<bool>((ref) => ref.watch(orgAccessProvider).value?.seeMoney ?? true);
+
+/// Codes that open each shell tab (any one is enough). Today and Settings are always shown.
+const tabViewCodes = <int, List<String>>{
+  1: ['structure.view'],
+  2: ['activities.view'],
+  3: ['people.view', 'attendance.create', 'expenses.view'],
+};
+
+/// Branch indexes of the shell tabs the member may open, in order.
+final visibleTabsProvider = Provider<List<int>>((ref) {
+  final a = ref.watch(orgAccessProvider).value;
+  return [
+    for (var i = 0; i < 5; i++)
+      if (a == null || (tabViewCodes[i]?.any(a.can) ?? true)) i,
+  ];
+});

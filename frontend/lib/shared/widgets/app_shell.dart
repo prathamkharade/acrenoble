@@ -16,11 +16,19 @@ class AppShell extends ConsumerWidget {
 
   final StatefulNavigationShell shell;
 
-  void _go(int i) => shell.goBranch(i, initialLocation: i == shell.currentIndex);
+  void _go(int branch) => shell.goBranch(branch, initialLocation: branch == shell.currentIndex);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final width = MediaQuery.sizeOf(context).width;
+    // Tabs the role cannot view are left out (TODO 20); the server still refuses their data.
+    final tabs = ref.watch(visibleTabsProvider);
+    final selected = tabs.indexOf(shell.currentIndex);
+    if (selected < 0) {
+      // Deep link / role change onto a hidden tab: go Today.
+      WidgetsBinding.instance.addPostFrameCallback((_) => shell.goBranch(0));
+    }
+    final shown = [for (final i in tabs) destinations[i]];
     final online = ref.watch(onlineProvider).value ?? true;
     ref.watch(outboxProvider); // start replaying queued writes
     ref.listen(outboxFailureProvider, (_, next) {
@@ -46,10 +54,10 @@ class AppShell extends ConsumerWidget {
       return Scaffold(
         body: body,
         bottomNavigationBar: NavigationBar(
-          selectedIndex: shell.currentIndex,
-          onDestinationSelected: _go,
+          selectedIndex: selected < 0 ? 0 : selected,
+          onDestinationSelected: (i) => _go(tabs[i]),
           destinations: [
-            for (final d in destinations)
+            for (final d in shown)
               NavigationDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selected), label: d.label),
           ],
         ),
@@ -60,11 +68,11 @@ class AppShell extends ConsumerWidget {
         children: [
           NavigationRail(
             extended: width >= Tokens.expanded,
-            selectedIndex: shell.currentIndex,
-            onDestinationSelected: _go,
+            selectedIndex: selected < 0 ? 0 : selected,
+            onDestinationSelected: (i) => _go(tabs[i]),
             labelType: width >= Tokens.expanded ? NavigationRailLabelType.none : NavigationRailLabelType.all,
             destinations: [
-              for (final d in destinations)
+              for (final d in shown)
                 NavigationRailDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selected), label: Text(d.label)),
             ],
           ),

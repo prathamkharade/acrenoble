@@ -36,11 +36,16 @@ Sign-in is username + password (no self sign-up); the router forces `/change-pas
 `ref.watch(canProvider('<module>.<action>'))` (lib/core/access/org_access.dart) hides buttons the member's role
 lacks (from `GET /v1/org/access`, cached offline). Unknown (loading/offline, no copy) = shown; the server enforces
 everything anyway, so a hidden button is convenience, never security. Tests override `orgAccessProvider`.
+Shell tabs follow `tabViewCodes` → `visibleTabsProvider` (Farm needs structure.view, Work activities.view, Money any of
+people.view / attendance.create / expenses.view; Today and Settings always); More items check their module's `.view`.
+`seeMoneyProvider` = false hides amount fields, balances and money entry (the server also omits the amounts).
+People to pick (absences, cover) come from `GET /v1/org/directory`, not `/v1/org/members`.
 
 ## Formatting (country settings)
 Amounts, dates, times and areas go through `orgFormatProvider` (`lib/core/format/org_format.dart`), loaded from
 `GET /v1/org` → `format` (country defaults with the owner's overrides). Areas are stored in m² and shown in the org's
-unit (`to_base` from `/v1/ref/units`). Never hard-code ₹, dd/MM or acres.
+unit (`to_base` from `/v1/ref/units`): `orgAreaUnitProvider` (`lib/core/format/area_units.dart`) gives the unit for
+labels and for converting typed values (`toM2`). Never hard-code ₹, dd/MM or acres.
 
 ## Browser e2e (integration_test)
 `integration_test/e2e_flow_test.dart` drives the real app in Chrome against a running API (see its header for the

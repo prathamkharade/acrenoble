@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../core/access/org_access.dart';
+import '../../../core/format/area_units.dart';
+import '../../../core/format/org_format.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../application/farm_controllers.dart';
@@ -131,7 +133,7 @@ class _FarmMapPageState extends ConsumerState<FarmMapPage> {
     if (choice == null || !mounted) return;
     final res = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (_) => _NodeDialog(kind: choice, repo: ref.read(farmRepositoryProvider)),
+      builder: (_) => _NodeDialog(kind: choice, repo: ref.read(farmRepositoryProvider), unit: ref.read(orgAreaUnitProvider)),
     );
     if (res == null) return;
     final body = {
@@ -326,6 +328,7 @@ class _FarmMapPageState extends ConsumerState<FarmMapPage> {
                       selected: _selected,
                       edit: _edit,
                       text: Theme.of(context).textTheme.bodyMedium!,
+                      areaLabel: (m2) => _areaText(ref, context, m2),
                     ),
                   ),
                 );
@@ -351,6 +354,7 @@ class MapPainter extends CustomPainter {
     required this.text,
     this.selected,
     this.edit = false,
+    this.areaLabel,
   });
   final List<Placed> shapes;
   final Offset origin;
@@ -359,6 +363,9 @@ class MapPainter extends CustomPainter {
   final TextStyle text;
   final String? selected;
   final bool edit;
+
+  /// m² → text in the org's unit (default: acres).
+  final String Function(num m2)? areaLabel;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -436,7 +443,8 @@ class MapPainter extends CustomPainter {
 
 /// Create dialog for a block, field, plot or feature (name, code, area; feature type).
 class _NodeDialog extends StatefulWidget {
-  const _NodeDialog({required this.kind, required this.repo});
+  const _NodeDialog({required this.kind, required this.repo, required this.unit});
+  final AreaUnit unit;
   final String kind;
   final FarmRepository repo;
   @override
@@ -504,7 +512,7 @@ class _NodeDialogState extends State<_NodeDialog> {
               key: const Key('node-area'),
               controller: _acres,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(labelText: l.areaAcres),
+              decoration: InputDecoration(labelText: l.areaIn(widget.unit.label(lang))),
             ),
           ],
         ],
@@ -519,7 +527,7 @@ class _NodeDialogState extends State<_NodeDialog> {
             Navigator.pop(context, {
               'name': _name.text.trim(),
               if (_code.text.trim().isNotEmpty) 'code': _code.text.trim(),
-              if (acres != null && acres > 0) 'area_m2': acres * 4046.8564224,
+              if (acres != null && acres > 0) 'area_m2': widget.unit.toM2(acres),
               'type': ?_type,
             });
           },
@@ -528,4 +536,12 @@ class _NodeDialogState extends State<_NodeDialog> {
       ],
     );
   }
+}
+
+/// Area in the org's unit, e.g. "2.5 Acre" / "10 गुंठा".
+String _areaText(WidgetRef ref, BuildContext context, num m2) {
+  final u = ref.read(orgAreaUnitProvider);
+  final lang = Localizations.localeOf(context).languageCode;
+  final f = ref.read(orgFormatProvider).value ?? const OrgFormat();
+  return f.area(m2, u.toBase, uiLocale: lang, unitLabel: u.label(lang));
 }

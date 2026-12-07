@@ -4,6 +4,7 @@
 import 'dart:io';
 
 import 'package:app/core/access/org_access.dart';
+import 'package:app/core/format/area_units.dart';
 import 'package:app/core/format/org_format.dart';
 import 'package:app/core/offline/outbox.dart';
 import 'package:app/core/pagination/paged.dart';
@@ -30,6 +31,10 @@ import 'package:app/features/records/presentation/records_page.dart';
 import 'package:app/features/stock/data/stock_repository.dart';
 import 'package:app/features/stock/presentation/approvals_page.dart';
 import 'package:app/features/stock/presentation/stock_page.dart';
+import 'package:app/features/team/data/team_repository.dart';
+import 'package:app/features/team/presentation/org_settings_dialog.dart';
+import 'package:app/features/team/presentation/role_page.dart';
+import 'package:app/features/team/presentation/team_page.dart';
 import 'package:app/features/work/data/work_repository.dart';
 import 'package:app/features/work/presentation/record_sheet.dart';
 import 'package:app/features/work/presentation/today_page.dart';
@@ -44,6 +49,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:form_builder_validators/form_builder_validators.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'team_test.dart' show FakeTeam;
 
 const _long = 'Spray the whole north orchard block against mango hopper before the rain';
 
@@ -141,7 +148,8 @@ class _Stock extends StockRepository {
 
 class _Money extends MoneyRepository {
   _Money() : super(Dio(), Outbox(Dio()));
-  static final _person = MoneyRow({'id': 'w1', 'name': 'Rameshwar Prasad Vishwakarma', 'type': 'seasonal', 'balance': -1234567.5});
+  static final _person = MoneyRow({'id': 'w1', 'name': 'Rameshwar Prasad Vishwakarma', 'type': 'seasonal', 'balance': -1234567.5,
+    'wage_type': 'daily', 'wage_rate': 1234.5, 'version': 1, 'phone': '+91 98765 43210', 'joined_on': '2026-01-15'});
   @override
   Future<PageData<MoneyRow>> list(String path, ListQuery q, String? cursor, {Map<String, String> extra = const {}}) async =>
       PageData(switch (path) {
@@ -365,6 +373,11 @@ Future<void> _pump(WidgetTester t, Size size, Widget page, {double scale = 1, St
         insightsRepositoryProvider.overrideWithValue(_Insights()),
         orgFormatProvider.overrideWith(_Format.new),
         orgAccessProvider.overrideWith(_Owner.new),
+        teamRepositoryProvider.overrideWithValue(_Team()),
+        areaUnitsProvider.overrideWith((_) async => const [
+          AreaUnit.acre,
+          AreaUnit('guntha', {'en': 'Guntha', 'hi': 'गुंठा'}, 101.17141056),
+        ]),
       ],
       child: MaterialApp(
         locale: Locale(lang),
@@ -435,6 +448,14 @@ void main() {
     'Insights': () => const InsightsPage(),
     'Alerts': () => const InsightsPage(),
     'Search': () => const InsightsPage(),
+    'Team: members': () => const TeamPage(),
+    'Team: roles': () => const TeamPage(),
+    'Add member dialog + password': () => const TeamPage(),
+    'Member sheet': () => const TeamPage(),
+    'Role editor': () => const RolePage(roleId: 'r1'),
+    'Worker edit dialog': () => const WorkerPage(personId: 'w1'),
+    'Pay wages dialogs': () => const WorkerPage(personId: 'w1'),
+    'Farm settings dialog': () => const _SettingsHost(),
   };
   for (final s in _sizes.entries) {
     for (final p in pages.entries) {
@@ -461,6 +482,77 @@ void main() {
               scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first,
             );
             expect(find.byKey(const Key('record-save')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Team: roles') {
+            await t.tap(find.byType(Tab).at(1));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('team-add-role')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Add member dialog + password') {
+            await t.tap(find.byKey(const Key('team-add-member')));
+            await t.pumpAndSettle();
+            await t.enterText(find.byKey(const Key('member-name')), 'Rameshwar Prasad Vishwakarma');
+            await t.enterText(find.byKey(const Key('member-login')), 'rameshwar');
+            await t.ensureVisible(find.byKey(const Key('member-role')));
+            await t.pumpAndSettle();
+            await t.tap(find.byKey(const Key('member-role')));
+            await t.pumpAndSettle();
+            await t.tap(find.text(_longRole).last);
+            await t.pumpAndSettle();
+            await t.ensureVisible(find.byKey(const Key('member-age')));
+            await t.tap(find.byKey(const Key('member-age')));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('member-save')).hitTestable(), findsOneWidget);
+            await t.tap(find.byKey(const Key('member-save')));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('member-done')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Member sheet') {
+            await t.scrollUntilVisible(
+              find.byKey(const Key('member-Ravi')),
+              100,
+              scrollable: find.descendant(of: find.byType(CustomScrollView), matching: find.byType(Scrollable)).first,
+            );
+            await t.pumpAndSettle();
+            await t.tap(find.byKey(const Key('member-Ravi')));
+            await t.pumpAndSettle();
+            await t.ensureVisible(find.byKey(const Key('member-sheet-remove')));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('member-sheet-remove')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Role editor') {
+            final list = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
+            await t.scrollUntilVisible(find.byKey(const Key('role-group-work')), 100, scrollable: list);
+            await t.pumpAndSettle();
+            await t.tap(find.byKey(const Key('role-group-work')));
+            await t.pumpAndSettle();
+            await t.scrollUntilVisible(find.byKey(const Key('role-save')), 100, scrollable: list);
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('role-save')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Worker edit dialog') {
+            await t.tap(find.byKey(const Key('worker-edit')));
+            await t.pumpAndSettle();
+            await t.ensureVisible(find.byKey(const Key('worker-save')));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('worker-save')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Pay wages dialogs') {
+            await t.ensureVisible(find.byKey(const Key('ledger-pay-wages')));
+            await t.tap(find.byKey(const Key('ledger-pay-wages')));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('wages-next')).hitTestable(), findsOneWidget);
+            await t.tap(find.byKey(const Key('wages-calc')));
+            await t.tap(find.byKey(const Key('wages-next')));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('money-save')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Farm settings dialog') {
+            await t.tap(find.byKey(const Key('open-settings')));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('settings-area-unit')), findsOneWidget);
+            await t.ensureVisible(find.byKey(const Key('settings-save')));
+            expect(find.byKey(const Key('settings-save')).hitTestable(), findsOneWidget);
           }
           if (p.key == 'Attendance' || p.key == 'Expenses') {
             await t.tap(find.byType(Tab).at(p.key == 'Attendance' ? 1 : 2));
@@ -683,4 +775,37 @@ void main() {
       }
     }
   }
+}
+
+const _longRole = 'Orchard supervisor (north block, night irrigation and spraying)';
+
+class _Team extends FakeTeam {
+  @override
+  Future<PageData<Member>> members(ListQuery q, String? cursor) async => PageData([
+    Member({'id': 'u1', 'name': 'Rameshwar Prasad Vishwakarma', 'username': 'greenacre.rameshwarprasad', 'role_id': 'r0',
+      'role_name': 'Owner', 'is_owner': true, 'title': _long, 'version': 1}),
+    Member({'id': 'u2', 'name': 'Ravi', 'username': 'greenacre.ravi', 'role_id': 'r2', 'role_name': _longRole,
+      'must_change_password': true, 'version': 1}),
+  ]);
+  @override
+  Future<List<Role>> roles() async => [
+    ...FakeTeam.roleList,
+    Role({'id': 'r2', 'name': _longRole, 'permissions': ['activities.view'], 'see_money': true, 'visibility': 'assigned',
+      'members': 12, 'version': 1}),
+  ];
+  @override
+  Future<Map<String, dynamic>> org() async => {
+    'code': 'greenacre', 'version': 2, 'overrides': <String, dynamic>{},
+    'format': {'area_unit': 'guntha', 'date_format': 'dd/MM/yyyy', 'time_format': 12},
+  };
+}
+
+class _SettingsHost extends ConsumerWidget {
+  const _SettingsHost();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Scaffold(
+    body: Center(
+      child: TextButton(key: const Key('open-settings'), onPressed: () => showOrgSettings(context, ref), child: const Text('open')),
+    ),
+  );
 }

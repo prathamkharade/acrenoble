@@ -18,9 +18,13 @@ class OrgFormat {
     this.weightUnit = 'kg',
     this.volumeUnit = 'l',
     this.taxName = '',
+    this.country = 'IN',
   });
 
   final String currency, currencySymbol, locale, dateFormat, areaUnit, weightUnit, volumeUnit, taxName;
+
+  /// The org's country (`/v1/org` country_code): picks the units and lookups that apply.
+  final String country;
   final int timeFormat, weekStart;
 
   factory OrgFormat.fromJson(Map<String, dynamic> j) => OrgFormat(
@@ -34,6 +38,7 @@ class OrgFormat {
         weightUnit: j['weight_unit'] as String? ?? 'kg',
         volumeUnit: j['volume_unit'] as String? ?? 'l',
         taxName: j['tax_name'] as String? ?? '',
+        country: j['country_code'] as String? ?? 'IN',
       );
 
   /// [uiLocale] is the app language (en/hi); grouping follows the country locale (en_IN → 1,00,000).
@@ -71,7 +76,7 @@ class OrgFormatController extends AsyncNotifier<OrgFormat> {
   @override
   Future<OrgFormat> build() async {
     final r = await ref.read(dioProvider).get<Map<String, dynamic>>('/v1/org');
-    return OrgFormat.fromJson((r.data!['format'] as Map).cast<String, dynamic>());
+    return OrgFormat.fromJson({...(r.data!['format'] as Map).cast<String, dynamic>(), 'country_code': r.data!['country_code']});
   }
 
   Future<void> reload() async {

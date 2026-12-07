@@ -72,15 +72,13 @@ class RecordsRepository {
     return res != null;
   }
 
+  /// Active members to pick from (`/v1/org/directory`: open to cover/assign roles without members.view).
   Future<List<RecordOption>> members() async {
     try {
-      final r = await _dio.get<Map<String, dynamic>>(
-        '/v1/org/members',
-        queryParameters: {'limit': 100, 'sort': 'name'},
-      );
+      final r = await _dio.get<Map<String, dynamic>>('/v1/org/directory');
       return [
         for (final m in (r.data!['items'] as List).cast<Map<String, dynamic>>())
-          if (m['active'] != false) RecordOption(m['id'] as String, m['name'] as String? ?? ''),
+          RecordOption(m['id'] as String, m['name'] as String? ?? ''),
       ];
     } catch (e) {
       throw ApiException.from(e);

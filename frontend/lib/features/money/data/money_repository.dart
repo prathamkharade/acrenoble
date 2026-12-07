@@ -74,6 +74,25 @@ class MoneyRepository {
     }
   }
 
+  Future<MoneyRow> updateWorker(String id, Map<String, dynamic> body) async {
+    try {
+      final r = await _dio.patch<Map<String, dynamic>>('/v1/people/$id', data: body);
+      return MoneyRow(r.data!);
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
+
+  /// Daily-wage worker: adds a `wage_earned` entry from attendance in [from]..[to] (online).
+  Future<MoneyRow> computeWages(String personId, String from, String to) async {
+    try {
+      final r = await _dio.post<Map<String, dynamic>>('/v1/people/$personId/wages', data: {'from': from, 'to': to});
+      return MoneyRow(r.data!);
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
+
   /// Offline-capable create: returns the server row, or null when queued.
   Future<MoneyRow?> _record(String method, String path, Map<String, dynamic> body, {bool clientId = true}) async {
     final b = {

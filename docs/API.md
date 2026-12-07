@@ -50,6 +50,7 @@ Mobile clients send `X-Client: mobile` to receive `refresh_token` in bodies; web
 | PATCH | /v1/org/settings | settings.edit | {language?,approval_enabled?,overrides?{currency,currency_symbol,date_format,time_format,week_start,area_unit},version}; overrides replaces the object |
 | GET/POST | /v1/org/roles | roles.view / roles.create | list / {name,permissions[],see_money?,visibility?} · 422 unknown_permission · 409 role_name_taken |
 | GET/PATCH/DELETE | /v1/org/roles/:id | roles.view/edit/delete | PATCH needs `version` · 403 owner_role_locked · 409 role_in_use |
+| GET | /v1/org/directory | any of members.view, cover.create/edit, tasks_assign.create/edit (else 404) | active members {id,name,title} in name order (max 2000) — pickers for absences, cover, assignees without the members module |
 | GET/POST | /v1/org/members | members.view / members.create | list (q, filters: role_id, active, reports_to · sorts: name, created_at) / {name,login,role_id,title?,reports_to?,scope?,age_confirmed:true} → 201 {member,temporary_password} · 409 username_taken · 422 plan_limit_reached |
 | GET/PATCH/DELETE | /v1/org/members/:id | members.view/edit/delete | PATCH {role_id?,title?,reports_to?,scope?,clear_scope?,active?,name?,version} · 403 owner_only / cannot_change_self · 409 last_owner |
 | POST | /v1/org/members/:id/reset-password | members.edit | → {temporary_password}; signs the member out |
