@@ -563,6 +563,7 @@ void main() {
     'Sale form': () => const SaleFormPage(),
     'Sale + return dialog': () => const SalePage(saleId: 's1'),
     'Lot actions: merge dialog': () => const LotTracePage(lotId: 'l1', code: 'L261206-001-12'),
+    'Lot label with QR': () => const LotTracePage(lotId: 'l1', code: 'L261206-001-12'),
   };
   for (final s in _sizes.entries) {
     for (final p in pages.entries) {
@@ -1006,6 +1007,11 @@ void main() {
               await t.tap(find.text(lang == 'hi' ? 'लॉट मिलाएँ' : 'Merge lots').last);
               await t.pumpAndSettle();
               await reach('merge-save');
+            case 'Lot label with QR':
+              await tapKey('lot-actions');
+              await t.tap(find.text(lang == 'hi' ? 'लेबल' : 'Label').last);
+              await t.pumpAndSettle();
+              await reach('lot-qr');
           }
           if (p.key == 'Search') {
 

@@ -502,9 +502,9 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   DEFAULT only (add the monthly partition job with TODO 7); asset_purchase creates the assets on receive (M10c-B5;
   first farm, type tool/other — edit them after); asset depreciation/valuation and warranty/insurance expiry alerts wait for M8; weather events → incidents (M9); OWM One Call 3.0 needs a paid-by-call subscription (1,000 free/day)
   — check the key's plan before launch; no live OWM call has been made yet.
-  (26) Mostly done in M10c-B5. Still open: **no QR code on the lot label** (the label shows the code large; a QR
-  needs a permissively licensed package such as `qr` (BSD-3) — adding a dependency needs the user's OK); no print
-  (the label is a screen to show or photograph); no recall screen in Flutter (API `/v1/recall`); the record-lot
+  (26) Mostly done in M10c-B5. The lot label shows a QR code of the lot code (`qr`, BSD-3, pure Dart, drawn by
+  `shared/widgets/qr_view.dart`; added with the user's OK). Still open: no print (the label is a screen to show
+  or photograph; printing needs a printing package); no in-app QR scanner (scan with any phone camera, then search); no recall screen in Flutter (API `/v1/recall`); the record-lot
   dialog has no stock-item picker (`item_id` via API); a return credit cannot exceed what the buyer still owes
   (refund of a paid sale = an outgoing payment, not linked to the return); complaints are not scope-filtered by
   farm; one grade per lot (regrade = split); plant yield (Σ lot_sources) shows in M8 insights.

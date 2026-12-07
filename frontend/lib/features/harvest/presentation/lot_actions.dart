@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
+import '../../../shared/widgets/qr_view.dart';
 import '../data/harvest_repository.dart';
 import 'harvest_page.dart' show fmtQty;
 
@@ -228,7 +229,8 @@ class LotActionsButton extends ConsumerWidget {
     }
   }
 
-  /// A plain label for the crate or bag: the lot code large, crop, grade, date and quantity.
+  /// A label for the crate or bag: a QR code of the lot code (scan → search the lot), the code
+  /// large, crop, grade, date and quantity.
   Future<bool> _label(BuildContext context) async {
     final l = AppLocalizations.of(context);
     final t = Theme.of(context).textTheme;
@@ -236,6 +238,7 @@ class LotActionsButton extends ConsumerWidget {
       context: context,
       builder: (dc) => AlertDialog(
         title: Text(l.lotLabel),
+        scrollable: true,
         content: Container(
           key: const Key('lot-label'),
           padding: const EdgeInsets.all(16),
@@ -243,6 +246,7 @@ class LotActionsButton extends ConsumerWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              QrView(key: const Key('lot-qr'), data: '${lot['code']}'),
               FittedBox(child: Text('${lot['code']}', style: t.displaySmall)),
               if (lot['crop_name'] != null) Text('${lot['crop_name']}', style: t.titleMedium),
               Text(

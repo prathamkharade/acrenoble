@@ -19,10 +19,12 @@ import 'package:app/features/stock/presentation/approval_rules_page.dart';
 import 'package:app/features/stock/presentation/item_page.dart';
 import 'package:app/features/stock/presentation/purchase_form_page.dart';
 import 'package:app/l10n/gen/app_localizations.dart';
+import 'package:app/shared/widgets/qr_view.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:qr/qr.dart';
 
 class _Stock extends StockRepository {
   _Stock() : super(Dio());
@@ -448,5 +450,44 @@ void main() {
 
     expect(reloaded, 1);
     expect(find.text('Merged into L261207-001'), findsOneWidget);
+  });
+
+  testWidgets('lot label carries a QR code of the lot code', (t) async {
+    await _pump(
+      t,
+      Scaffold(
+        appBar: AppBar(
+          actions: [
+            LotActionsButton(
+              lot: const {'id': 'l9', 'code': 'L261207-004', 'qty': 0, 'qty_left': 0, 'unit': 'kg', 'status': 'sold'},
+              onDone: () {},
+            ),
+          ],
+        ),
+      ),
+    );
+    await t.tap(find.byKey(const Key('lot-actions')));
+    await t.pumpAndSettle();
+    expect(find.text('Merge lots'), findsNothing, reason: 'nothing left: only the label');
+    await t.tap(find.text('Label').last);
+    await t.pumpAndSettle();
+    final qr = t.widget<QrView>(find.byKey(const Key('lot-qr')));
+    expect(qr.data, 'L261207-004');
+    expect(find.bySemanticsLabel('L261207-004'), findsNWidgets(2), reason: 'the QR and the printed code');
+    expect(t.takeException(), isNull);
+  });
+
+  test('QR matrix: version 1–2 symbol with the three finder patterns', () {
+    final img = QrImage(
+      QrCode(payload: QrPayload.fromString('L261207-004'), errorCorrectLevel: QrErrorCorrectLevel.medium),
+    );
+    final n = img.moduleCount;
+    expect(n, anyOf(21, 25));
+    for (final (y, x) in [(0, 0), (0, n - 7), (n - 7, 0)]) {
+      // a finder pattern: dark 7×7 ring around a light ring around a dark 3×3 core
+      expect(img.isDark(y, x), isTrue);
+      expect(img.isDark(y + 1, x + 1), isFalse);
+      expect(img.isDark(y + 3, x + 3), isTrue);
+    }
   });
 }
