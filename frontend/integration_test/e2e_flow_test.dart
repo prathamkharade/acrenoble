@@ -185,6 +185,21 @@ class Api {
     return (r.statusCode!, r.data ?? const <String, dynamic>{});
   }
 
+  /// A device call with its token (M10b: pull commands, ack).
+  static Future<(int, Map<String, dynamic>)> device(
+    String deviceToken,
+    String method,
+    String path, [
+    Object? body,
+  ]) async {
+    final r = await _dio.request<Map<String, dynamic>>(
+      path,
+      data: body,
+      options: Options(method: method, headers: {'Authorization': 'Bearer $deviceToken'}),
+    );
+    return (r.statusCode!, r.data ?? const <String, dynamic>{});
+  }
+
   static Future<Api> login(String username, String password) async {
     final r = await _patient(
       () => _dio.post<Map<String, dynamic>>('/v1/auth/login', data: {'username': username, 'password': password}),
@@ -286,19 +301,22 @@ Future<(String, String)> enrolViaUi(WidgetTester t, String code) async {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('M0–M10: enrol, permissions, farm, tasks, stock, spray, money, harvest, sales, trace, machines, weather, insights, cover, sensors', (t) async {
-    try {
-      await _flow(t);
-    } on _Stop {
-      return;
-    } catch (e, st) {
-      debugPrint('E2E STACK: $st');
-      // Debugging aid: --dart-define=E2E_HOLD_ON_FAIL=SECONDS keeps the page open for a DevTools screenshot.
-      const hold = int.fromEnvironment('E2E_HOLD_ON_FAIL');
-      if (hold > 0) await Future<void>.delayed(const Duration(seconds: hold));
-      throw TestFailure('E2E failed after step "$_reached": ${e is TestFailure ? e.message : e}');
-    }
-  });
+  testWidgets(
+    'M0–M10b: enrol, permissions, farm, tasks, stock, spray, money, harvest, sales, trace, machines, weather, insights, cover, sensors, pump control',
+    (t) async {
+      try {
+        await _flow(t);
+      } on _Stop {
+        return;
+      } catch (e, st) {
+        debugPrint('E2E STACK: $st');
+        // Debugging aid: --dart-define=E2E_HOLD_ON_FAIL=SECONDS keeps the page open for a DevTools screenshot.
+        const hold = int.fromEnvironment('E2E_HOLD_ON_FAIL');
+        if (hold > 0) await Future<void>.delayed(const Duration(seconds: hold));
+        throw TestFailure('E2E failed after step "$_reached": ${e is TestFailure ? e.message : e}');
+      }
+    },
+  );
 }
 
 Future<void> _flow(WidgetTester t) async {
@@ -1074,7 +1092,10 @@ Future<void> _flow(WidgetTester t) async {
     await pumpUntil(t, find.textContaining('Area of Field East $run not entered'));
     final card = find.byKey(Key('batch-Batch $run'));
     expect(
-      find.descendant(of: card, matching: find.byKey(const Key('metric-cost_per_kg'))).evaluate().map((e) => (e.widget as Text).data),
+      find
+          .descendant(of: card, matching: find.byKey(const Key('metric-cost_per_kg')))
+          .evaluate()
+          .map((e) => (e.widget as Text).data),
       ['10'],
     );
 
@@ -1163,7 +1184,10 @@ Future<void> _flow(WidgetTester t) async {
     final (_, moved) = await a.call('GET', '/v1/activities/${coverTask['id']}');
     expect(moved['assignee_id'], sanjayId, reason: 'the task went to the backup');
     await pumpUntil(t, find.byKey(const Key('absence-Ravi')));
-    expect(find.descendant(of: find.byKey(const Key('absence-Ravi')), matching: find.textContaining('Cover: Sanjay')), findsOneWidget);
+    expect(
+      find.descendant(of: find.byKey(const Key('absence-Ravi')), matching: find.textContaining('Cover: Sanjay')),
+      findsOneWidget,
+    );
 
     step('records UI: report an incident');
     await noSnackBar(t);
@@ -1194,7 +1218,10 @@ Future<void> _flow(WidgetTester t) async {
     final orgA = (orgs['items'] as List).cast<Map<String, dynamic>>().singleWhere((o) => o['code'] == codeA);
     final (_, plans) = await admin.call('GET', '/v1/admin/plans');
     final large = (plans['items'] as List).cast<Map<String, dynamic>>().singleWhere((p) => p['code'] == 'large');
-    final (stPl, pl) = await admin.call('PATCH', '/v1/admin/orgs/${orgA['id']}', {'plan_id': large['id'], 'version': orgA['version']});
+    final (stPl, pl) = await admin.call('PATCH', '/v1/admin/orgs/${orgA['id']}', {
+      'plan_id': large['id'],
+      'version': orgA['version'],
+    });
     expect(stPl, 200, reason: '$pl');
 
     Future<void> openMore(String key, Key ready) async {
@@ -1229,6 +1256,13 @@ Future<void> _flow(WidgetTester t) async {
     await pumpUntil(t, find.byKey(const Key('sensor-model')));
     await settle(t);
     await t.tap(find.byKey(const Key('sensor-model')));
+    await settle(t);
+    // the catalogue grew (M10b valve/pump controllers): the item may be below the menu's fold
+    await t.scrollUntilVisible(
+      find.textContaining('Soil moisture + temperature'),
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
     await settle(t);
     await t.tap(find.textContaining('Soil moisture + temperature').last);
     await settle(t);
@@ -1274,7 +1308,10 @@ Future<void> _flow(WidgetTester t) async {
     await t.tap(find.text('Sensors'));
     await pumpUntil(t, find.byKey(Key('sensor-Soil $run')));
     await settle(t);
-    expect(find.descendant(of: find.byKey(Key('sensor-Soil $run')), matching: find.text('Battery 87%')), findsOneWidget);
+    expect(
+      find.descendant(of: find.byKey(Key('sensor-Soil $run')), matching: find.text('Battery 87%')),
+      findsOneWidget,
+    );
     await t.tap(find.byKey(Key('sensor-Soil $run')));
     await pumpUntil(t, find.byKey(const Key('sensor-metric-moisture_15')));
     await settle(t);
@@ -1291,6 +1328,123 @@ Future<void> _flow(WidgetTester t) async {
     await t.tap(find.text('Alerts'));
     await pumpUntil(t, find.textContaining('Soil $run'));
     expect(find.textContaining('9.5 %, below 15'), findsOneWidget);
+
+    // ===== M10b: a pump controller + tank level (API) with a block interlock (tank < 50 cm) and a stop interlock
+    // (tank < 30 cm). UI: start is refused while the tank is unknown; tank full -> start for 30 min -> confirm in
+    // the second dialog; the "pump" pulls the command and acks; the tank runs low -> the API stops the pump by
+    // itself; the sheet shows both rows (the stop with the interlock shield).
+    step('API pump + tank + interlocks');
+    final (_, models) = await a.call('GET', '/v1/sensor-models');
+    String modelId(String code) =>
+        (models['items'] as List).cast<Map<String, dynamic>>().singleWhere((m) => m['code'] == code)['id'] as String;
+    final (stPu, pump) = await a.call('POST', '/v1/devices', {
+      'model_id': modelId('pump_controller'),
+      'ext_id': 'a84041${run.toString().padLeft(10, '0')}',
+      'name': 'Pump $run',
+    });
+    expect(stPu, 201, reason: '$pump');
+    final (stTk, tank) = await a.call('POST', '/v1/devices', {
+      'model_id': modelId('tank_level_ultrasonic'),
+      'ext_id': 'b84041${run.toString().padLeft(10, '0')}',
+      'name': 'Tank $run',
+    });
+    expect(stTk, 201, reason: '$tank');
+    final tankMeter = (tank['meters'] as List).cast<Map<String, dynamic>>().single['id'];
+    for (final il in [
+      {'name': 'Tank low', 'kind': 'block', 'op': 'below', 'value': 50},
+      {'name': 'Tank empty', 'kind': 'stop', 'op': 'below', 'value': 30},
+    ]) {
+      final (st, out) = await a.call('POST', '/v1/interlocks', {'device_id': pump['id'], 'meter_id': tankMeter, ...il});
+      expect(st, 201, reason: '$out');
+    }
+    final pumpTok = pump['token'] as String, tankTok = tank['token'] as String;
+    Future<void> post(String tok, Map<String, num> values) async {
+      final (st, out) = await Api.ingest(tok, {
+        'readings': [
+          {'ts': DateTime.now().toUtc().toIso8601String(), 'values': values},
+        ],
+      });
+      expect(st, 202, reason: '$out');
+    }
+
+    final sheetList = find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first;
+    Future<void> openPumpSheet() async {
+      await openMore('more-assets', const Key('assets-add'));
+      await t.tap(find.text('Sensors'));
+      await pumpUntil(t, find.byType(ListTile));
+      await settle(t);
+      await t.scrollUntilVisible(find.byKey(Key('sensor-Pump $run')), 200, scrollable: find.byType(Scrollable).last);
+      await settle(t);
+      await t.tap(find.byKey(Key('sensor-Pump $run')));
+      await pumpUntil(t, find.byType(BottomSheet));
+      await settle(t);
+      await t.scrollUntilVisible(find.byKey(const Key('command-start')), 120, scrollable: sheetList);
+      await settle(t);
+    }
+
+    Future<void> startPump() async {
+      await t.tap(find.byKey(const Key('command-start')));
+      await pumpUntil(t, find.byKey(const Key('command-minutes')));
+      await typeInto(t, find.byKey(const Key('command-minutes')), '30');
+      await t.tap(find.byKey(const Key('command-next')));
+      await settle(t);
+    }
+
+    step('pump UI: start refused while the tank level is unknown');
+    await openPumpSheet();
+    expect(find.text('No recent reading: blocked to be safe'), findsOneWidget);
+    await startPump();
+    await pumpUntil(t, find.textContaining('Blocked by interlock: Tank low'));
+    await t.tapAt(const Offset(10, 10));
+    await settle(t);
+    await noSnackBar(t);
+
+    step('pump UI: tank full -> start for 30 min -> confirm');
+    await post(tankTok, {'level': 120});
+    await openPumpSheet();
+    await startPump();
+    await pumpUntil(t, find.byKey(const Key('command-confirm')));
+    expect(find.text('Start pump for 30 min'), findsOneWidget);
+    await t.tap(find.byKey(const Key('command-confirm')));
+    await settle(t);
+    final (_, q) = await Api.device(pumpTok, 'GET', '/v1/ingest/commands');
+    final queued = (q['items'] as List).cast<Map<String, dynamic>>();
+    expect(queued.map((x) => x['command']), ['start'], reason: '$q');
+    expect(queued.single['payload_hex'], '01001e');
+    final (stAck, ack) = await Api.device(pumpTok, 'POST', '/v1/ingest/commands/${queued.single['id']}/ack', {
+      'ok': true,
+    });
+    expect(stAck, 204, reason: '$ack');
+    await post(pumpTok, {'state': 1, 'power': 3.2});
+
+    step('tank runs low -> automatic stop');
+    await post(tankTok, {'level': 20});
+    final (_, stops) = await a.call('GET', '/v1/commands?filter[device_id]=${pump['id']}&filter[source]=interlock');
+    final stop = (stops['items'] as List).cast<Map<String, dynamic>>().single;
+    expect(stop['command'], 'stop');
+    expect(stop['interlock_name'], 'Tank empty');
+    final (_, q2) = await Api.device(pumpTok, 'GET', '/v1/ingest/commands');
+    expect(((q2['items'] as List).single as Map)['command'], 'stop');
+    await post(pumpTok, {'state': 0, 'power': 0});
+
+    step('pump UI: audit rows');
+    await t.tapAt(const Offset(10, 10));
+    await settle(t);
+    await openPumpSheet();
+    await t.scrollUntilVisible(find.byKey(Key('command-row-${stop['id']}')), 120, scrollable: sheetList);
+    await settle(t);
+    expect(
+      find.descendant(of: find.byKey(Key('command-row-${stop['id']}')), matching: find.text('stop · done')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: find.byKey(Key('command-row-${stop['id']}')), matching: find.byIcon(Icons.shield_outlined)),
+      findsOneWidget,
+    );
+    expect(find.text('start · done'), findsOneWidget);
+    expect(find.text('start · blocked'), findsOneWidget);
+    await t.tapAt(const Offset(10, 10));
+    await settle(t);
     step('ALL DONE');
   }
 }

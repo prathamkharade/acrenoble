@@ -342,11 +342,13 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   (interlock checks, command buttons, minutes + confirm dialogs, last 5 commands), online only. Milestone check
   `TestAutomationFlow` (simulated pump/tank: blocked without tank data → confirm → pump pulls/acks/runs → low tank
   auto-stop → dry-run auto-stop; ChirpStack/TTN fake servers; access) passed 3 runs in a row. Go: all tests pass on
-  PG 18, vet + govulncheck clean; Flutter 1258/1258 (27 new screen-size cases), analyze clean. Android UI e2e not
-  extended to M10b.
+  PG 18, vet + govulncheck clean; Flutter 1258/1258 (27 new screen-size cases), analyze clean. Follow-up: Android UI
+  e2e covers M10b (M0–M10b, ~6 min): pump + tank + interlocks (API) → start refused in the UI while the tank is
+  unknown → tank full → start 30 min + confirm dialog → simulated pump pulls/acks → low tank auto-stop → the sheet
+  shows the audit rows; passed 3 runs in a row (the M10 step now scrolls the longer model dropdown).
 - Next: **M11** (demo account, hosting).
 - Open TODOs: (31) M10b scope cuts: no alert/push when an interlock stops a pump (only the audit row); no interlock
-  editor or command-history screen in Flutter (API only; sheet shows last 5); no Android UI e2e for controls; downlink
+  editor or command-history screen in Flutter (API only; sheet shows last 5); downlink
   uses the newest ingest key with downlink settings (no per-device key); vendor-cloud pump starters still cannot be
   commanded (no poller/API adapter); stop interlocks fire only on ingest (not on a timer); real hardware payloads
   must be checked against the seeded generic command spec before field use.
