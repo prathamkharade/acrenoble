@@ -182,6 +182,22 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   ×3. Not possible here (stays open, said plainly): iOS (no macOS), real LoRaWAN/valve/pump hardware, a mid-range
   physical phone, live FCM/OWM/Claude calls without the user's keys.
 
+- **B10 work & records** (decided 2026-12-07 after B9): recall screen (`/v1/recall`); in the app instead of API-only:
+  add lines to an existing task, energy/fuel lines in "+ Record", stock-item picker on Record lot, knowledge
+  `doc_ids` + inspection `corrective_ids`, catalogue attrs/parent in admin; offline (Outbox) for task/batch/schedule
+  edits, asset/breakdown/plan/lab-test writes, purchase receive, payments, record screens; plot picker in irrigation,
+  unit picker in the "+ Record" inputs picker, per-batch chart, pack units ("bag of 50 kg") + density conversion.
+- **B11 scope, rules & platform**: farm scope for people, attendance, sale complaints; list filters match any place
+  of a multi-place record; `/v1/work-sync` carries targets + lines; rules "repeated disease on a plant ≥ 3 seasons" and
+  "yield below peers (crop + variety)"; input overuse vs catalogue dose per area; region rename/delete; admin plan
+  limits in the org unit; monthly readings partition job; refund linked to its return; revoked refresh → 401 (not
+  409); media storage behind an interface with a fake in tests (all media routes really tested); lot label printing
+  (`printing`, Apache-2.0) and in-app QR scanner (`mobile_scanner`, BSD-3) — both approved by the user; web push
+  (service worker + VAPID, off until `VAPID` keys are set, prod guard); cover-person push for trigger-reassigned
+  tasks + absence `reassigned` count; inspection page as a router route; ecology catalogue subject picker; Ask refusal
+  fallback. Ends with: every TODO in Progress closed except the "not possible here" list, and full regression ×3.
+  Rule (user, 2026-12-07): **no open TODOs before M11** other than hardware, iOS, physical phone, live keys, first CI run.
+
 ## Progress
 - Phase 1–2 done; spec approved 2026-12-05 with edits (AcreNoble, OpenWeatherMap with village→district,
   all sensor kinds, optional modules, India hosting). Update `docs/COST.md`/`DEPLOYMENT.md` for India hosting in M11.
@@ -535,7 +551,7 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   Not possible here (stays open): iOS (no macOS); real LoRaWAN/valve/pump hardware; a physical mid-range phone;
   live FCM/OWM/Claude calls (need the user's keys); the CI browser e2e has never run on GitHub (nothing pushed);
   media upload routes only tested as 503 (no object storage in tests; storage is a concrete S3 client).
-- Next: **M11** (demo org, seed, store readiness, Hindi pass, perf/cost audit, deploy).
+- Next: **M10c-B10** (work & records), then **M10c-B11**, then M11.
 - Push not verified live: needs the user's Firebase project (service-account key for the server, client values in
   `env/*.env`); web push not built (needs a service worker + VAPID key).
 - Open TODOs: (31) M10b scope cuts: interlock editor and command history done in M10c-B7 (device page); per-device
