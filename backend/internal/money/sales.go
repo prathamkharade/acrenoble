@@ -216,7 +216,7 @@ func returnSale(ctx context.Context, tx pgx.Tx, org, id, by uuid.UUID) error {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO lot_moves(org_id, lot_id, kind, qty, date, ref_id, created_by)
-			VALUES ($1,$2,'sale_return',$3,current_date,$4,$5)`, org, l.Lot, l.Qty, l.ID, by); err != nil {
+			VALUES ($1,$2,'sale_return',$3,org_today($1),$4,$5)`, org, l.Lot, l.Qty, l.ID, by); err != nil {
 			return err
 		}
 	}

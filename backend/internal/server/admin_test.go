@@ -123,19 +123,21 @@ func TestAdminCatalogFlow(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, st, "farm owners are not catalogue editors")
 
 	// ---- lookups: rename shows in old records, merge re-points
-	_, err = d.DB.Exec(ctx, `CREATE TABLE m1_records(id serial PRIMARY KEY, soil uuid REFERENCES lookup_values(id))`)
-	require.NoError(t, err)
-	refs.Declare(refs.Lookup, refs.Column{Table: "m1_records", Column: "soil"})
+	// a real referencing column (TODO 9): fields.soil_type
 	var clay, loam string
 	require.NoError(t, d.DB.QueryRow(ctx, `SELECT id::text FROM lookup_values WHERE list_key='soil_type' AND code='clay'`).Scan(&clay))
 	require.NoError(t, d.DB.QueryRow(ctx, `SELECT id::text FROM lookup_values WHERE list_key='soil_type' AND code='loam'`).Scan(&loam))
-	_, err = d.DB.Exec(ctx, `INSERT INTO m1_records(soil) VALUES ($1)`, clay)
-	require.NoError(t, err)
+	st, farm := call(t, app, "POST", "/v1/farms", a, map[string]any{"name": "Lookup farm"})
+	require.Equal(t, http.StatusCreated, st, farm)
+	st, block := call(t, app, "POST", "/v1/blocks", a, map[string]any{"farm_id": farm["id"], "name": "B"})
+	require.Equal(t, http.StatusCreated, st, block)
+	st, field := call(t, app, "POST", "/v1/fields", a, map[string]any{"block_id": block["id"], "name": "Clay field", "soil_type": clay})
+	require.Equal(t, http.StatusCreated, st, field)
 
 	st, val := call(t, app, "PATCH", "/v1/admin/lookup-values/"+clay, ed, map[string]any{"labels": map[string]string{"en": "Heavy clay", "hi": "भारी चिकनी"}})
 	require.Equal(t, http.StatusOK, st, val)
 	var label string
-	require.NoError(t, d.DB.QueryRow(ctx, `SELECT v.labels->>'en' FROM m1_records r JOIN lookup_values v ON v.id=r.soil`).Scan(&label))
+	require.NoError(t, d.DB.QueryRow(ctx, `SELECT v.labels->>'en' FROM fields r JOIN lookup_values v ON v.id=r.soil_type WHERE r.id=$1`, field["id"]).Scan(&label))
 	require.Equal(t, "Heavy clay", label, "old records show the new label")
 	_, lv := call(t, app, "GET", "/v1/ref/lookups/soil_type", a, nil)
 	found := false
@@ -157,6 +159,9 @@ func TestAdminCatalogFlow(t *testing.T) {
 	n, err := refs.Repoint(ctx, d.DB, refs.Lookup, uuid.MustParse(clay), uuid.MustParse(loam))
 	require.NoError(t, err)
 	require.EqualValues(t, 1, n)
+	st, field = call(t, app, "GET", "/v1/fields/"+field["id"].(string), a, nil)
+	require.Equal(t, http.StatusOK, st)
+	require.Equal(t, loam, field["soil_type"], "merge re-points the field")
 
 	// ---- plans: member limit
 	st, plans := call(t, app, "GET", "/v1/admin/plans", admin, nil)

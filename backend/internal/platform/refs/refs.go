@@ -84,7 +84,9 @@ func Repoint(ctx context.Context, q db.Querier, target string, from, to uuid.UUI
 	for _, c := range Columns(target) {
 		sql := fmt.Sprintf(`UPDATE %s SET %s=$2 WHERE %s=$1`, c.Table, c.Column, c.Column)
 		if c.Array {
-			sql = fmt.Sprintf(`UPDATE %s SET %s=array_replace(%s,$1,$2) WHERE $1=ANY(%s)`, c.Table, c.Column, c.Column, c.Column)
+			// replace, then drop the duplicate when the row already held both ids (order kept)
+			sql = fmt.Sprintf(`UPDATE %s SET %s=ARRAY(SELECT x FROM unnest(array_replace(%s,$1,$2)) WITH ORDINALITY u(x, i)
+				GROUP BY x ORDER BY min(i)) WHERE $1=ANY(%s)`, c.Table, c.Column, c.Column, c.Column)
 		}
 		tag, err := q.Exec(ctx, sql, from, to)
 		if err != nil {

@@ -35,6 +35,7 @@ type Module struct{ d *kit.Deps }
 
 func init() {
 	refs.Declare(refs.Lookup, refs.Column{Table: "people", Column: "job"})
+	refs.Declare(refs.Lookup, refs.Column{Table: "people", Column: "skills", Array: true}) // TODO 25
 	refs.Declare(refs.Lookup, refs.Column{Table: "expenses", Column: "category"})
 	refs.Declare(refs.Lookup, refs.Column{Table: "budgets", Column: "category"})
 	refs.Declare(refs.Lookup, refs.Column{Table: "lots", Column: "grade"})

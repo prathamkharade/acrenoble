@@ -169,4 +169,6 @@ func init() {
 		}
 	}
 	refs.Declare(refs.Catalog, refs.Column{Table: "ecology_records", Column: "subject_id"})
+	refs.Declare(refs.Lookup, refs.Column{Table: "knowledge", Column: "activity_types", Array: true})
+	refs.Declare(refs.Catalog, refs.Column{Table: "knowledge", Column: "crops", Array: true})
 }

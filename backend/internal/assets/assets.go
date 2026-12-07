@@ -217,7 +217,7 @@ const assetSel = `to_jsonb(t) - 'org_id' - 'search' || jsonb_build_object(
 // dueCond: plan p of asset t is due (inside its lead window) — t must be the plan's asset.
 const dueCond = `(p.active AND p.deleted_at IS NULL AND (
 	(p.every_hours IS NOT NULL AND t.hour_meter - coalesce(p.last_done_hours, 0) >= p.every_hours - p.lead_hours)
-	OR (p.every_days IS NOT NULL AND CURRENT_DATE >= coalesce(p.last_done_on, t.purchase_on, p.created_at::date) + p.every_days - p.lead_days)))`
+	OR (p.every_days IS NOT NULL AND org_today(p.org_id) >= coalesce(p.last_done_on, t.purchase_on, p.created_at::date) + p.every_days - p.lead_days)))`
 
 const assetFrom = ` FROM assets t`
 
@@ -325,7 +325,7 @@ func (m *Module) deleteAsset(c fiber.Ctx) error {
 func Generate(ctx context.Context, q db.Querier, org uuid.UUID, asset *uuid.UUID) error {
 	scope, args := "($1 = '00000000-0000-0000-0000-000000000000'::uuid OR p.org_id = $1) AND ($2::uuid IS NULL OR p.asset_id = $2)", []any{org, asset}
 	if _, err := q.Exec(ctx, `UPDATE maintenance_plans p SET open_activity_id = NULL,
-			last_done_on = coalesce(a.done_at::date, CURRENT_DATE), last_done_hours = t.hour_meter, version = p.version + 1
+			last_done_on = coalesce((a.done_at AT TIME ZONE org_tz(p.org_id))::date, org_today(p.org_id)), last_done_hours = t.hour_meter, version = p.version + 1
 		FROM activities a, assets t
 		WHERE a.id = p.open_activity_id AND t.id = p.asset_id AND (a.status IN ('done','cancelled') OR a.deleted_at IS NOT NULL) AND `+scope, args...); err != nil {
 		return err
@@ -452,7 +452,7 @@ const planSel = `to_jsonb(t) - 'org_id' || jsonb_build_object('due', (SELECT ` +
 // planDue is dueCond for a plan aliased t and its asset aliased a.
 const planDue = `(t.active AND t.deleted_at IS NULL AND (
 	(t.every_hours IS NOT NULL AND a.hour_meter - coalesce(t.last_done_hours, 0) >= t.every_hours - t.lead_hours)
-	OR (t.every_days IS NOT NULL AND CURRENT_DATE >= coalesce(t.last_done_on, a.purchase_on, t.created_at::date) + t.every_days - t.lead_days)))`
+	OR (t.every_days IS NOT NULL AND org_today(t.org_id) >= coalesce(t.last_done_on, a.purchase_on, t.created_at::date) + t.every_days - t.lead_days)))`
 
 const planFrom = ` FROM maintenance_plans t`
 

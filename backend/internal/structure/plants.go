@@ -401,7 +401,7 @@ func replace(c fiber.Ctx, tx pgx.Tx, in bulkIn, plot, org, by uuid.UUID) (int64,
 			variety_id, rootstock_id, planted_on, prev_plant_id, created_by, updated_by, device_time)
 		SELECT org_id, farm_id, block_id, field_id, plot_id, row_no, pos_no, code, $2, $3,
 			CASE WHEN $2='tree' THEN coalesce($4, variety_id) END, CASE WHEN $2='tree' THEN rootstock_id END,
-			CASE WHEN $2='tree' THEN coalesce($5::date, current_date) END, id, $6, $6, $7
+			CASE WHEN $2='tree' THEN coalesce($5::date, org_today(org_id)) END, id, $6, $6, $7
 		FROM plants WHERE id = ANY($1)`, old, kind, status, in.VarietyID, in.PlantedOn, by, in.DeviceTime)
 	return int64(len(old)), err
 }

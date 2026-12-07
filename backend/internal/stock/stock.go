@@ -260,7 +260,7 @@ func (m *Module) listItems(c fiber.Ctx) error {
 		return httpx.Err(400, "invalid_query", "low_stock must be true or false")
 	}
 	if c.Query("expiring") == "true" {
-		cond += " AND s.next_expiry <= current_date + 30 AND coalesce(s.balance,0) > 0"
+		cond += " AND s.next_expiry <= org_today($1) + 30 AND coalesce(s.balance,0) > 0"
 	}
 	return m.page(c, itemSpec, "SELECT ("+itemJSON+")"+moneyless(perm.FromCtx(c), "default_price"), itemFrom, cond, nil)
 }
@@ -540,7 +540,7 @@ func Post(ctx context.Context, tx db.Querier, org, by uuid.UUID, mv Move) (*floa
 		refEntity = &mv.RefEntity
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO stock_moves(org_id, item_id, kind, qty, unit_cost, batch_no, expiry_on, store_id, ref_entity, ref_id, date, notes, created_by)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::date, current_date),$12,$13)`,
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::date, org_today($1)),$12,$13)`,
 		org, mv.ItemID, mv.Kind, qty, cost, mv.BatchNo, mv.ExpiryOn, mv.StoreID, refEntity, mv.RefID, nilIfEmpty(mv.Date), mv.Notes, by)
 	return cost, err
 }

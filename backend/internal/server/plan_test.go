@@ -12,7 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"app/internal/media"
+	"app/internal/platform/refs"
 	"app/internal/sensors"
+	"app/migrations"
 )
 
 func TestPlanExpiryAndStorage(t *testing.T) {
@@ -115,4 +117,74 @@ func TestPlanExpiryAndStorage(t *testing.T) {
 	over, err = media.OrgStorageExceeded(ctx, d.DB, adminID, 1<<40)
 	require.NoError(t, err)
 	require.False(t, over, "no org: no org limit")
+}
+
+// TODO 11/29: migration 0016 gives roles seeded before a module existed that module's template codes, but keeps an
+// owner's choice when the role already has any code of the module.
+func TestLateRoleCodesMigration(t *testing.T) {
+	app, d := setup(t)
+	ctx := context.Background()
+	admin := adminLogin(t, app, "rootadmin", "admin-password-123", createTestAdmin(t, d, "rootadmin", "admin-password-123"))
+	var region string
+	require.NoError(t, d.DB.QueryRow(ctx, `SELECT id::text FROM regions WHERE code='IN-MH'`).Scan(&region))
+	st, out := call(t, app, "POST", "/v1/admin/orgs", admin, map[string]any{"code": "oldfarm", "name": "Old farm", "country_code": "IN",
+		"region_id": region, "owner": map[string]any{"name": "Owner", "login": "own"}, "age_confirmed": true})
+	require.Equal(t, http.StatusCreated, st, out)
+	// simulate an org enrolled before catalog/compliance/automation: strip them; Supervisor keeps one chosen code
+	_, err := d.DB.Exec(ctx, `UPDATE roles r SET permissions = ARRAY(SELECT p FROM unnest(r.permissions) p
+		WHERE p NOT LIKE 'catalog.%' AND p NOT LIKE 'compliance.%' AND p NOT LIKE 'automation.%')
+		FROM orgs o WHERE o.id=r.org_id AND o.code='oldfarm'`)
+	require.NoError(t, err)
+	_, err = d.DB.Exec(ctx, `UPDATE roles r SET permissions = permissions || '{compliance.view}' FROM orgs o
+		WHERE o.id=r.org_id AND o.code='oldfarm' AND r.name='Supervisor'`)
+	require.NoError(t, err)
+	sql, err := migrations.FS.ReadFile("0016_role_codes.sql")
+	require.NoError(t, err)
+	_, err = d.DB.Exec(ctx, string(sql))
+	require.NoError(t, err)
+	codes := func(role string) []string {
+		var c []string
+		require.NoError(t, d.DB.QueryRow(ctx, `SELECT r.permissions FROM roles r JOIN orgs o ON o.id=r.org_id WHERE o.code='oldfarm' AND r.name=$1`, role).Scan(&c))
+		return c
+	}
+	require.Subset(t, codes("Manager"), []string{"automation.create", "catalog.view", "compliance.export"})
+	require.Contains(t, codes("Viewer"), "automation.view")
+	sup := codes("Supervisor")
+	require.Contains(t, sup, "catalog.create")
+	require.Contains(t, sup, "compliance.view")
+	require.NotContains(t, sup, "compliance.edit", "the owner's compliance choice is kept")
+	require.NotContains(t, codes("Field worker"), "automation.view")
+}
+
+// TODO 25: a lookup merge re-points people.skills (uuid[]) and drops the duplicate when a person had both values.
+func TestSkillsRepoint(t *testing.T) {
+	app, d := setup(t)
+	ctx := context.Background()
+	admin := adminLogin(t, app, "rootadmin", "admin-password-123", createTestAdmin(t, d, "rootadmin", "admin-password-123"))
+	var region string
+	require.NoError(t, d.DB.QueryRow(ctx, `SELECT id::text FROM regions WHERE code='IN-MH'`).Scan(&region))
+	st, out := call(t, app, "POST", "/v1/admin/orgs", admin, map[string]any{"code": "skillfarm", "name": "Skill farm", "country_code": "IN",
+		"region_id": region, "owner": map[string]any{"name": "Owner", "login": "own"}, "age_confirmed": true})
+	require.Equal(t, http.StatusCreated, st, out)
+	o := out["owner"].(map[string]any)
+	a := signInFirstTime(t, app, o["username"].(string), o["temporary_password"].(string))
+	skill := func(code string) string {
+		var id string
+		require.NoError(t, d.DB.QueryRow(ctx, `SELECT id::text FROM lookup_values WHERE list_key='skill' AND code=$1`, code).Scan(&id))
+		return id
+	}
+	pruning, grafting, spraying := skill("pruning"), skill("grafting"), skill("spraying")
+	st, both := call(t, app, "POST", "/v1/people", a, map[string]any{"name": "Both", "type": "daily", "skills": []string{pruning, grafting}})
+	require.Equal(t, http.StatusCreated, st, both)
+	st, one := call(t, app, "POST", "/v1/people", a, map[string]any{"name": "One", "type": "daily", "skills": []string{pruning, spraying}})
+	require.Equal(t, http.StatusCreated, st, one)
+	_, err := refs.Repoint(ctx, d.DB, refs.Lookup, uuid.MustParse(pruning), uuid.MustParse(grafting))
+	require.NoError(t, err)
+	skills := func(id any) []string {
+		var s []string
+		require.NoError(t, d.DB.QueryRow(ctx, `SELECT skills::text[] FROM people WHERE id=$1`, id).Scan(&s))
+		return s
+	}
+	require.Equal(t, []string{grafting}, skills(both["id"]), "duplicate dropped")
+	require.Equal(t, []string{grafting, spraying}, skills(one["id"]), "order kept")
 }
