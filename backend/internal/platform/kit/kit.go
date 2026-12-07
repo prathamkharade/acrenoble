@@ -24,7 +24,7 @@ type Deps struct {
 	Log    *slog.Logger
 	Tokens *token.Issuer
 	Keys   *secure.Keyring
-	Store  *storage.Store // nil when object storage is not configured
+	Store  storage.Store // nil when object storage is not configured
 }
 
 // IPHash pseudonymises the client IP (GDPR Recital 26/28) for security logs.

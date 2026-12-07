@@ -41,4 +41,8 @@ class Env {
   static String get firebaseAppId => _get('FIREBASE_APP_ID', '');
   static String get firebaseSenderId => _get('FIREBASE_SENDER_ID', '');
   static String get firebaseProjectId => _get('FIREBASE_PROJECT_ID', '');
+
+  /// Web push: the Firebase project's public VAPID key (Cloud Messaging → Web Push certificates). Empty = no
+  /// web push; Android/iOS do not need it.
+  static String get firebaseVapidKey => _get('FIREBASE_VAPID_KEY', '');
 }

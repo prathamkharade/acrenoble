@@ -186,9 +186,10 @@ func (m *Module) ask(c fiber.Ctx) error {
 		_, _ = m.d.DB.Exec(context.Background(), `UPDATE ask_usage SET input_tokens=input_tokens+$3, output_tokens=output_tokens+$4
 			WHERE org_id=$1 AND day=(now() AT TIME ZONE $2)::date`, org, tz, inTok, outTok)
 	}()
+	model := m.d.Cfg.AskModel
 	for round := 0; round < maxRounds; round++ {
 		resp, err := m.client.Messages.New(ctx, anthropic.MessageNewParams{
-			Model:     anthropic.Model(m.d.Cfg.AskModel),
+			Model:     anthropic.Model(model),
 			MaxTokens: 16000,
 			System:    system,
 			Tools:     toolParams,
@@ -207,6 +208,12 @@ func (m *Module) ask(c fiber.Ctx) error {
 		outTok += resp.Usage.OutputTokens
 		switch resp.StopReason {
 		case anthropic.StopReasonRefusal:
+			// fallback: ask the same conversation once more on the fallback model, then give up
+			if fb := m.d.Cfg.AskFallbackModel; fb != "" && fb != model {
+				m.d.Log.Info("ask: refused, trying the fallback model")
+				model = fb
+				continue
+			}
 			return errRefused
 		case anthropic.StopReasonToolUse:
 		default: // end_turn, max_tokens, stop_sequence
@@ -223,7 +230,7 @@ func (m *Module) ask(c fiber.Ctx) error {
 			if toolsUsed == nil {
 				toolsUsed = []string{}
 			}
-			return c.JSON(fiber.Map{"answer": ans, "tools": toolsUsed, "model": m.d.Cfg.AskModel, "ai": true})
+			return c.JSON(fiber.Map{"answer": ans, "tools": toolsUsed, "model": model, "ai": true})
 		}
 		msgs = append(msgs, resp.ToParam())
 		var results []anthropic.ContentBlockParamUnion

@@ -35,6 +35,7 @@ const (
 	Time
 	UUID
 	TextArray // e.g. tags text[]
+	UUIDArray // a uuid[] expression; eq = the value is one of them (e.g. every place of a multi-place record)
 )
 
 type Field struct {
@@ -186,7 +187,10 @@ func parseValue(t Type, op, raw string) (any, error) {
 			return ts, nil
 		}
 		return time.Parse("2006-01-02", raw)
-	case UUID:
+	case UUID, UUIDArray:
+		if t == UUIDArray && op != "eq" {
+			return nil, fmt.Errorf("unsupported operator")
+		}
 		return uuid.Parse(raw)
 	default:
 		if len(raw) > 200 {
@@ -229,6 +233,10 @@ func (q Query) SQL(selectFrom, baseWhere string, baseArgs ...any) (string, []any
 			conds = append(conds, fmt.Sprintf("%s && %s::text[]", col, ph(f.val)))
 		case f.field.Type == TextArray:
 			conds = append(conds, fmt.Sprintf("%s = ANY(%s)", ph(f.val), col))
+		case f.field.Type == UUIDArray && f.op == "in":
+			conds = append(conds, fmt.Sprintf("%s && %s::uuid[]", col, ph(f.val)))
+		case f.field.Type == UUIDArray:
+			conds = append(conds, fmt.Sprintf("%s::uuid = ANY(%s)", ph(f.val), col))
 		case f.op == "in":
 			conds = append(conds, fmt.Sprintf("%s = ANY(%s::%s[])", col, ph(f.val), cast(f.field.Type)))
 		default:

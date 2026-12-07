@@ -212,7 +212,7 @@ func (m *Module) export(c fiber.Ctx) error {
 		"approvals": `SELECT a.kind, a.entity_type, a.entity_id::text AS entity_id, a.summary, a.status, a.comment, a.created_at, a.decided_at,
 			(a.requested_by=$1) AS requested_by_me, (a.decided_by=$1) AS decided_by_me FROM approvals a WHERE a.requested_by=$1 OR a.decided_by=$1 ORDER BY a.created_at`,
 		// People & money (M5): the worker record linked to this login, its money ledger and attendance.
-		"worker_record": `SELECT p.id::text AS id, p.name, p.type, p.emergency_contact_name, p.wage_type, p.wage_rate, p.joined_on, p.left_on,
+		"worker_record": `SELECT p.id::text AS id, p.name, p.type, (SELECT name FROM farms WHERE id=p.farm_id) AS farm, p.emergency_contact_name, p.wage_type, p.wage_rate, p.joined_on, p.left_on,
 			p.accommodation, p.active, p.notes, p.created_at FROM people p WHERE p.user_id=$1 AND p.deleted_at IS NULL`,
 		"worker_ledger": `SELECT w.date, w.kind, w.amount, w.effect, w.method, w.ref, w.status, w.notes, w.settled_by IS NOT NULL AS settled,
 			w.created_at FROM worker_ledger w JOIN people p ON p.id=w.person_id WHERE p.user_id=$1 ORDER BY w.date, w.created_at`,

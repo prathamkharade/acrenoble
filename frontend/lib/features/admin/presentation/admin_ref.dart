@@ -253,6 +253,62 @@ class _RegionsTabState extends ConsumerState<RegionsTab> {
     ref.invalidate(_regionsProvider((_country, _state?['id'] as String?)));
   }
 
+  /// Rename (name, Hindi name, forecast point) or delete a state/district (M10c-B11). Delete is refused
+  /// (409 region_in_use) while districts, farms, orgs or units use it.
+  Future<void> _edit(Map<String, dynamic> r) async {
+    final names = (r['names'] as Map?) ?? const {};
+    final body = await showRecordForm(
+      context,
+      title: 'Edit ${r['code']}',
+      initial: {'name': r['name'], 'name_hi': names['hi']},
+      fields: const [
+        FieldSpec('name', 'Name', FieldKind.text, required: true),
+        FieldSpec('name_hi', 'Name (Hindi)', FieldKind.text),
+        FieldSpec('forecast_lat', 'Forecast latitude', FieldKind.number, min: -90, max: 90),
+        FieldSpec('forecast_lon', 'Forecast longitude', FieldKind.number, min: -180, max: 180),
+      ],
+      keyPrefix: 'region-edit',
+    );
+    if (body == null || body.isEmpty || !mounted) return;
+    final hi = body.remove('name_hi');
+    try {
+      await ref.read(entityApiProvider).patch('/v1/admin/regions/${r['id']}', 0, {
+        ...body,
+        if (body.containsKey('name') || hi != null)
+          'names': {...names.cast<String, dynamic>(), 'en': body['name'] ?? r['name'], 'hi': ?hi},
+      });
+    } catch (e) {
+      if (mounted) _snack(context, ApiException.from(e).message);
+    }
+    ref.invalidate(_regionsProvider((_country, _state?['id'] as String?)));
+  }
+
+  Future<void> _delete(Map<String, dynamic> r) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dc) => AlertDialog(
+        title: Text('Delete ${r['name']}?'),
+        content: const Text('Only a region nothing uses can be deleted.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dc).pop(false), child: const Text('Cancel')),
+          FilledButton(
+            key: const Key('region-delete-ok'),
+            onPressed: () => Navigator.of(dc).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await ref.read(entityApiProvider).delete('/v1/admin/regions/${r['id']}');
+    } catch (e) {
+      final x = ApiException.from(e);
+      if (mounted) _snack(context, x.code == 'region_in_use' ? 'Districts, farms or units still use this region' : x.message);
+    }
+    ref.invalidate(_regionsProvider((_country, _state?['id'] as String?)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final countries = ref.watch(_countriesProvider).value ?? const [];
@@ -299,7 +355,20 @@ class _RegionsTabState extends ConsumerState<RegionsTab> {
                                 key: Key('region-${r['code']}'),
                                 title: Text('${r['name']}'),
                                 subtitle: Text('${r['code']}'),
-                                trailing: _state == null ? const Icon(Icons.chevron_right) : null,
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    PopupMenuButton<String>(
+                                      key: Key('region-menu-${r['code']}'),
+                                      onSelected: (v) => v == 'edit' ? _edit(r) : _delete(r),
+                                      itemBuilder: (_) => const [
+                                        PopupMenuItem(value: 'edit', child: Text('Rename')),
+                                        PopupMenuItem(value: 'delete', child: Text('Delete')),
+                                      ],
+                                    ),
+                                    if (_state == null) const Icon(Icons.chevron_right),
+                                  ],
+                                ),
                                 onTap: _state == null ? () => setState(() => _state = r) : null,
                               ),
                           ],
@@ -336,6 +405,23 @@ class _CountryPicker extends StatelessWidget {
 }
 
 const _limitKeys = ['max_members', 'max_area_m2', 'max_plants', 'storage_mb', 'max_sensors'];
+const _m2Per = {'acre': 4046.8564224, 'ha': 10000.0};
+
+/// Plan areas are entered and shown in acres or hectares (M10c-B11): a whole number of hectares reads as
+/// hectares, anything else as acres.
+String _planAreaUnit(num? m2) => m2 != null && m2 % 10000 == 0 && m2 % 4046.8564224 != 0 ? 'ha' : 'acre';
+num _planArea(num m2) {
+  final v = m2 / _m2Per[_planAreaUnit(m2)]!;
+  return v == v.roundToDouble() ? v.round() : double.parse(v.toStringAsFixed(2));
+}
+
+/// "40 acres (16.2 ha)" / "50 ha (123.6 acres)" for a plan's area limit.
+String planAreaLabel(num? m2) {
+  if (m2 == null) return 'unlimited';
+  String n(double v) => (v >= 10 ? v.toStringAsFixed(0) : v.toStringAsFixed(1)).replaceAll(RegExp(r'\.0$'), '');
+  final acres = n(m2 / 4046.8564224), ha = n(m2 / 10000);
+  return _planAreaUnit(m2) == 'ha' ? '$ha ha ($acres acres)' : '$acres acres ($ha ha)';
+}
 
 /// Full plan form (create or edit): every limit, an empty limit = unlimited; features as lines; active.
 Future<Map<String, dynamic>?> planForm(BuildContext context, Plan? p) async {
@@ -347,13 +433,15 @@ Future<Map<String, dynamic>?> planForm(BuildContext context, Plan? p) async {
         ? null
         : {
             ...j,
-            'max_area_acres': j['max_area_m2'] == null ? null : ((j['max_area_m2'] as num) / 4046.8564224).round(),
+            'max_area_value': j['max_area_m2'] == null ? null : _planArea(j['max_area_m2'] as num),
+            'max_area_unit': _planAreaUnit(j['max_area_m2'] as num?),
           },
     fields: const [
       FieldSpec('code', 'Code (lowercase, e.g. farm_plus)', FieldKind.text, required: true, createOnly: true),
       FieldSpec('name', 'Name', FieldKind.text, required: true),
       FieldSpec('max_members', 'Max members (empty = unlimited)', FieldKind.integer, min: 1),
-      FieldSpec('max_area_acres', 'Max area, acres (empty = unlimited)', FieldKind.number, min: 0.01),
+      FieldSpec('max_area_value', 'Max area (empty = unlimited)', FieldKind.number, min: 0.01),
+      FieldSpec('max_area_unit', 'Area unit', FieldKind.choice, options: [('acre', 'acres'), ('ha', 'hectares')]),
       FieldSpec('max_plants', 'Max plants (empty = unlimited)', FieldKind.integer, min: 1),
       FieldSpec('storage_mb', 'Storage MB (empty = unlimited)', FieldKind.integer, min: 1),
       FieldSpec('max_sensors', 'Max sensors (empty = unlimited)', FieldKind.integer, min: 0),
@@ -364,9 +452,12 @@ Future<Map<String, dynamic>?> planForm(BuildContext context, Plan? p) async {
   );
   if (body == null || body.isEmpty) return null;
   final out = {...body};
-  if (out.containsKey('max_area_acres')) {
-    final a = out.remove('max_area_acres') as num?;
-    out['max_area_m2'] = a == null ? null : a * 4046.8564224;
+  final unit = out.remove('max_area_unit') as String? ?? _planAreaUnit(j?['max_area_m2'] as num?);
+  if (out.containsKey('max_area_value') || (j != null && unit != _planAreaUnit(j['max_area_m2'] as num?))) {
+    final a = out.containsKey('max_area_value')
+        ? out.remove('max_area_value') as num?
+        : (j?['max_area_m2'] == null ? null : _planArea(j!['max_area_m2'] as num));
+    out['max_area_m2'] = a == null ? null : a * _m2Per[unit]!;
   }
   final unlimited = [
     for (final k in _limitKeys)

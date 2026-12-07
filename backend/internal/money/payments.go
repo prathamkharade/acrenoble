@@ -242,6 +242,9 @@ func (m *Module) updatePayment(c fiber.Ctx) error {
 		if err != nil {
 			return nil, err
 		}
+		if err := refundLocked(c, tx, id); err != nil {
+			return nil, err
+		}
 		if err := tx.QueryRow(c, `SELECT direction, party_id, amount::float8, allocations FROM payments WHERE id=$1`, id).
 			Scan(&direction, &party, &amount, &raw); err != nil {
 			return nil, err
@@ -332,6 +335,9 @@ func applyAllocations(ctx context.Context, tx pgx.Tx, org, id uuid.UUID, sign fl
 // deletePayment takes back a posted payment's allocations.
 func (m *Module) deletePayment(c fiber.Ctx) error {
 	return m.softDelete(c, "payments", func(tx pgx.Tx, id uuid.UUID) error {
+		if err := refundLocked(c, tx, id); err != nil {
+			return err
+		}
 		var status string
 		if err := tx.QueryRow(c, `SELECT status FROM payments WHERE id=$1`, id).Scan(&status); err != nil {
 			return err
@@ -341,6 +347,17 @@ func (m *Module) deletePayment(c fiber.Ctx) error {
 		}
 		return nil
 	})
+}
+
+// refundLocked: a refund belongs to its sale return (the sale's paid was lowered with it); it is not edited
+// or deleted on its own.
+func refundLocked(c fiber.Ctx, tx pgx.Tx, id uuid.UUID) error {
+	if ok, err := exists(c, tx, `SELECT 1 FROM payments WHERE id=$1 AND sale_return_id IS NOT NULL`, id); err != nil {
+		return err
+	} else if ok {
+		return httpx.Err(409, "refund_locked", "This refund belongs to a sale return and cannot be changed")
+	}
+	return nil
 }
 
 // payables: what the farm owes each supplier (approved/ordered/received purchases not fully paid).

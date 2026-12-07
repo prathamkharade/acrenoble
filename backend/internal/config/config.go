@@ -58,6 +58,7 @@ type Config struct {
 	AnthropicKey        string // empty = "Ask your farm" off
 	AnthropicEndpoint   string // Claude API origin (tests use a fake server)
 	AskModel            string
+	AskFallbackModel    string // asked again once when AskModel refuses ("" = no fallback)
 	AskDailyLimit       int  // questions per org per day
 	VendorAllowPrivate  bool // vendor connections may reach private/loopback addresses (dev/tests only)
 	SMSHTTPURL          string
@@ -133,6 +134,7 @@ func Load() (*Config, error) {
 		AnthropicKey:        str("ANTHROPIC_API_KEY", ""),
 		AnthropicEndpoint:   str("ANTHROPIC_ENDPOINT", "https://api.anthropic.com"),
 		AskModel:            str("ASK_MODEL", "claude-opus-5-5"),
+		AskFallbackModel:    str("ASK_FALLBACK_MODEL", "claude-opus-4-8"),
 		AskDailyLimit:       integer("ASK_DAILY_LIMIT", 50),
 		VendorAllowPrivate:  boolean("VENDOR_ALLOW_PRIVATE", false),
 		TwilioSID:           str("TWILIO_ACCOUNT_SID", ""),

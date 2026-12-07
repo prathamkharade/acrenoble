@@ -35,6 +35,7 @@ lawful basis; if you can't name both, drop the field. Keep this file in sync wit
 | Worker phone, emergency contact name and phone (third party) | people.phone_enc, emergency_contact_name, emergency_phone_enc | T2 (name T1) | contract (org is fiduciary) | org lifetime + grace; never in record_history |
 | Worker wage rate (financial) | people.wage_rate | T1 | contract | org lifetime + grace; hidden without see_money |
 | Worker free text (UI: no health, ID or bank details) | people.notes | T1 | contract | org lifetime + grace |
+| Worker's farm (workplace) | people.farm_id | T1 | contract | org lifetime + grace; exported under `worker_record` (`farm`) |
 | Attendance (present/half/absent/leave/off, hours; no leave reason) | attendance | T1 | contract (employment record) | org lifetime + grace; exported under `attendance` |
 | Worker money ledger (advances, wages, repayments; method only, no account numbers) | worker_ledger.amount, effect, method, notes | T1 (financial) | contract (business record) | org lifetime + grace; never deleted (reversing entries); exported under `worker_ledger` |
 | Activity labour lines (who did which work: hours, piece units, agreed pay, frozen cost; piece-rate pay posts `wage_earned` with `worker_ledger.activity_id`) | activity_labour.person_id, hours, units, amount, cost | T1 (employment, financial) | contract (business record) | org lifetime + grace; exported under `activity_labour` |

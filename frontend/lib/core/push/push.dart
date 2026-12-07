@@ -11,9 +11,9 @@ import '../config/env.dart';
 import '../network/api_client.dart';
 
 /// Phone notifications (FCM). The app registers its token with `POST /v1/me/push-devices` after sign-in and
-/// forgets it on sign-out. Off unless the public Firebase client config (FIREBASE_* in env/*.env) is set, and
-/// only on Android/iOS (the web build has no service worker for it). The server sends only when it has
-/// FCM_SERVICE_ACCOUNT; see docs/BACKEND.md "Push".
+/// forgets it on sign-out. Off unless the public Firebase client config (FIREBASE_* in env/*.env) is set. On the
+/// web it also needs FIREBASE_VAPID_KEY (FCM web push; `web/firebase-messaging-sw.js` shows the notifications).
+/// The server sends only when it has FCM_SERVICE_ACCOUNT; see docs/BACKEND.md "Push".
 abstract class PushTransport {
   /// Asks for permission when needed; null = no token (off, denied or unsupported).
   Future<String?> token();
@@ -42,7 +42,7 @@ class FirebasePushTransport implements PushTransport {
   final _opened = StreamController<Map<String, dynamic>>.broadcast();
 
   static PushTransport create() {
-    if (kIsWeb || !(defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS)) {
+    if (!webPushReady(isWeb: kIsWeb, platform: defaultTargetPlatform, vapidKey: Env.firebaseVapidKey)) {
       return const NoPushTransport();
     }
     if (Env.firebaseApiKey.isEmpty || Env.firebaseAppId.isEmpty) return const NoPushTransport();
@@ -77,7 +77,7 @@ class FirebasePushTransport implements PushTransport {
     if (s.authorizationStatus == AuthorizationStatus.denied) return null;
     // The HTTP v1 API's `token` target takes this registration token (the newer FID direct-send is not used).
     // ignore: deprecated_member_use
-    return FirebaseMessaging.instance.getToken();
+    return FirebaseMessaging.instance.getToken(vapidKey: kIsWeb ? Env.firebaseVapidKey : null);
   }
 
   @override
@@ -88,7 +88,18 @@ class FirebasePushTransport implements PushTransport {
   Stream<Map<String, dynamic>> get onOpened => _opened.stream;
 
   @override
-  String get platform => defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android';
+  String get platform => kIsWeb
+      ? 'web'
+      : defaultTargetPlatform == TargetPlatform.iOS
+      ? 'ios'
+      : 'android';
+}
+
+/// Whether this build may register for push: Android/iOS always (with the Firebase config), the web only with
+/// a VAPID key, desktop never.
+bool webPushReady({required bool isWeb, required TargetPlatform platform, required String vapidKey}) {
+  if (isWeb) return vapidKey.isNotEmpty;
+  return platform == TargetPlatform.android || platform == TargetPlatform.iOS;
 }
 
 final pushTransportProvider = Provider<PushTransport>((_) => FirebasePushTransport.create());

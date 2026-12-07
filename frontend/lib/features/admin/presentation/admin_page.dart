@@ -719,7 +719,7 @@ class _PlansTab extends ConsumerWidget {
             ListTile(
               title: Text('${p.name}${p.active ? '' : ' (inactive)'}'),
               subtitle: Text(
-                'Members ${_lim(p.maxMembers)} · Area ${p.maxAreaM2 == null ? 'unlimited' : '${(p.maxAreaM2! / 4046.8564224).toStringAsFixed(0)} acres'}'
+                'Members ${_lim(p.maxMembers)} · Area ${planAreaLabel(p.maxAreaM2)}'
                 ' · Plants ${_lim(p.maxPlants)} · Storage ${_lim(p.storageMb, ' MB')}'
                 ' · Sensors ${_lim(p.json['max_sensors'] as num?)} · ${p.orgs} farms',
               ),

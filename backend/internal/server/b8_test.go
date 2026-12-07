@@ -54,6 +54,9 @@ func newFakeClaude(t *testing.T) *fakeClaude {
 			}
 		}
 		switch {
+		case strings.Contains(text, "refuse") && in["model"] == "fallback-model":
+			_, _ = w.Write([]byte(`{"id":"msg_f","type":"message","role":"assistant","model":"fallback-model","content":[{"type":"text","text":"Answered by the fallback."}],
+				"stop_reason":"end_turn","usage":{"input_tokens":5,"output_tokens":4}}`))
 		case strings.Contains(text, "refuse"):
 			_, _ = w.Write([]byte(`{"id":"msg_r","type":"message","role":"assistant","model":"m","content":[],"stop_reason":"refusal",
 				"usage":{"input_tokens":5,"output_tokens":0}}`))
@@ -84,7 +87,7 @@ func TestIntegrationsAIB8(t *testing.T) {
 	claude := newFakeClaude(t)
 	t.Setenv("ANTHROPIC_API_KEY", "test-claude-key")
 	t.Setenv("ANTHROPIC_ENDPOINT", claude.srv.URL)
-	t.Setenv("ASK_DAILY_LIMIT", "3")
+	t.Setenv("ASK_DAILY_LIMIT", "4")
 	t.Setenv("VENDOR_ALLOW_PRIVATE", "true")
 	app, d := setup(t)
 	ctx := context.Background()
@@ -172,10 +175,16 @@ func TestIntegrationsAIB8(t *testing.T) {
 	out = req(viewer, "POST", "/v1/ask", map[string]any{"question": "What is low on stock?"}, 200)
 	require.Equal(t, "No access.", out["answer"])
 	req(b, "POST", "/v1/ask", map[string]any{"question": "x"}, 403) // the rival never turned it on
+	d.Cfg.AskFallbackModel = ""
 	require.Equal(t, "ask_refused", errCode(req(a, "POST", "/v1/ask", map[string]any{"question": "please refuse"}, 422)))
-	require.Equal(t, "ask_limit", errCode(req(a, "POST", "/v1/ask", map[string]any{"question": "again?"}, 429)), "limit 3 a day")
+	// M10c-B11: with a fallback model the refused question is asked once more there
+	d.Cfg.AskFallbackModel = "fallback-model"
+	fb := req(a, "POST", "/v1/ask", map[string]any{"question": "please refuse"}, 200)
+	require.Equal(t, "Answered by the fallback.", fb["answer"])
+	require.Equal(t, "fallback-model", fb["model"])
+	require.Equal(t, "ask_limit", errCode(req(a, "POST", "/v1/ask", map[string]any{"question": "again?"}, 429)), "limit 4 a day")
 	s = req(a, "GET", "/v1/ask/settings", nil, 200)
-	require.Equal(t, 3.0, s["used_today"])
+	require.Equal(t, 4.0, s["used_today"])
 	var inTok, outTok int64
 	require.NoError(t, d.DB.QueryRow(ctx, `SELECT input_tokens, output_tokens FROM ask_usage u JOIN orgs o ON o.id=u.org_id WHERE o.code='askfarm'`).Scan(&inTok, &outTok))
 	require.Positive(t, inTok)

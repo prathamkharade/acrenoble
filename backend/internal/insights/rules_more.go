@@ -82,17 +82,21 @@ func plantYieldRule(ctx context.Context, q db.Querier, org uuid.UUID, th Thresho
 }
 
 // inputOveruseRule: an input used per acre above InputOverPct of the median use of the same item on the same crop
-// (done activities, last two years; needs ≥ 3 other uses), for activities done in the last 60 days.
+// (done activities, last two years; needs ≥ 3 other uses), or above its catalogue label's maximum dose when the
+// label gives it per area (dose_unit "kg/acre", "ml/ha"…; M10c-B11), for activities done in the last 60 days.
 func inputOveruseRule(ctx context.Context, q db.Querier, org uuid.UUID, th Thresholds) ([]found, error) {
 	rows, err := q.Query(ctx, `WITH use AS (
-			SELECT a.id AS activity_id, ai.item_id, i.name, i.unit, b.crop_id, a.done_at > now() - interval '60 days' AS recent, sum(ai.qty) AS qty,
+			SELECT a.id AS activity_id, ai.item_id, i.name, i.unit, b.crop_id,
+				(SELECT CASE WHEN jsonb_typeof(ci.attrs->'dose_max')='number' THEN (ci.attrs->>'dose_max')::float8 END FROM catalog_items ci WHERE ci.id=i.catalog_id) AS dose_max,
+				(SELECT coalesce(ci.attrs->>'dose_unit', '') FROM catalog_items ci WHERE ci.id=i.catalog_id) AS dose_unit, a.done_at > now() - interval '60 days' AS recent, sum(ai.qty) AS qty,
 				(SELECT sum(coalesce(p.area_m2, CASE WHEN ap.plot_id IS NULL THEN f.area_m2 END)) FROM activity_places ap
 					LEFT JOIN plots p ON p.id=ap.plot_id LEFT JOIN fields f ON f.id=ap.field_id
 					WHERE ap.activity_id=a.id AND ap.field_id IS NOT NULL AND ap.plant_id IS NULL) AS m2
 			FROM activity_inputs ai JOIN activities a ON a.id=ai.activity_id JOIN crop_batches b ON b.id=a.crop_batch_id JOIN items i ON i.id=ai.item_id
 			WHERE ai.org_id=$1 AND ai.deleted_at IS NULL AND a.deleted_at IS NULL AND a.status='done' AND a.done_at > now() - interval '2 years'
-			GROUP BY a.id, ai.item_id, i.name, i.unit, b.crop_id)
-		SELECT activity_id, item_id, name, unit, crop_id, recent, qty / (m2 / 4046.8564224) FROM use WHERE m2 > 0`, org)
+			GROUP BY a.id, ai.item_id, i.name, i.unit, i.catalog_id, b.crop_id)
+		SELECT activity_id, item_id, name, unit, crop_id, recent, qty / (m2 / 4046.8564224), coalesce(dose_max, 0), coalesce(dose_unit, '')
+		FROM use WHERE m2 > 0`, org)
 	if err != nil {
 		return nil, err
 	}
@@ -101,11 +105,17 @@ func inputOveruseRule(ctx context.Context, q db.Querier, org uuid.UUID, th Thres
 		name, unit      string
 		recent          bool
 		perAcre         float64
+		doseMax         float64
+		doseUnit        string
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (u, error) {
 		var x u
-		return x, r.Scan(&x.act, &x.item, &x.name, &x.unit, &x.crop, &x.recent, &x.perAcre)
+		return x, r.Scan(&x.act, &x.item, &x.name, &x.unit, &x.crop, &x.recent, &x.perAcre, &x.doseMax, &x.doseUnit)
 	})
+	if err != nil {
+		return nil, err
+	}
+	units, err := loadUnits(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -125,13 +135,19 @@ func inputOveruseRule(ctx context.Context, q db.Querier, org uuid.UUID, th Thres
 				others = append(others, p.perAcre)
 			}
 		}
-		if !InputOveruse(x.perAcre, others, 0, th.InputOverPct) {
+		label := LabelMaxPerAcre(x.doseMax, x.doseUnit, x.unit, units)
+		if !InputOveruse(x.perAcre, others, label, th.InputOverPct) {
 			continue
 		}
 		act := x.act
+		params := map[string]any{"per_acre": round(x.perAcre), "median": round(Median(others)), "unit": x.unit, "item_id": x.item}
+		title := fmt.Sprintf("%s: %s %s per acre, above usual", x.name, num(round(x.perAcre)), x.unit)
+		if label > 0 && x.perAcre > label {
+			params["label_max_per_acre"] = round(label)
+			title = fmt.Sprintf("%s: %s %s per acre, above the label's %s", x.name, num(round(x.perAcre)), x.unit, num(round(label)))
+		}
 		out = append(out, found{Rule: "input_overuse", Key: x.act.String() + ":" + x.item.String(), Severity: "medium", Entity: "activities",
-			EntityID: &act, Module: "activities", Title: fmt.Sprintf("%s: %s %s per acre, above usual", x.name, num(round(x.perAcre)), x.unit),
-			Params: map[string]any{"per_acre": round(x.perAcre), "median": round(Median(others)), "unit": x.unit, "item_id": x.item}})
+			EntityID: &act, Module: "activities", Title: title, Params: params})
 	}
 	return out, nil
 }
@@ -294,4 +310,90 @@ func solarRule(ctx context.Context, q db.Querier, org uuid.UUID, th Thresholds) 
 // expiryTitle trims a subject name for "<name>: <what> <date>".
 func expiryTitle(name, what string, on time.Time) string {
 	return strings.TrimSpace(trim(name, 140) + ": " + what + " " + on.Format("2006-01-02"))
+}
+
+// loadUnits reads every unit's kind and factor (LabelMaxPerAcre).
+func loadUnits(ctx context.Context, q db.Querier) (map[string]Unit, error) {
+	rows, err := q.Query(ctx, `SELECT code, kind, to_base::float8 FROM units`)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]Unit{}
+	for rows.Next() {
+		var code string
+		var u Unit
+		if err := rows.Scan(&code, &u.Kind, &u.ToBase); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out[code] = u
+	}
+	rows.Close()
+	return out, rows.Err()
+}
+
+// repeatDiseaseRule (M10c-B11): disease observed on the same plant in ≥ 3 different years of the last five, the
+// latest this year or last year (a plant that keeps getting sick: treat the root cause or replace it).
+func repeatDiseaseRule(ctx context.Context, q db.Querier, org uuid.UUID, _ Thresholds) ([]found, error) {
+	return collect(ctx, q, `SELECT o.plant_id, pl.code, count(DISTINCT extract(year FROM o.date))::int, max(extract(year FROM o.date))::int
+		FROM observations o JOIN plants pl ON pl.id=o.plant_id
+		WHERE o.org_id=$1 AND o.kind='disease' AND o.plant_id IS NOT NULL AND o.deleted_at IS NULL AND pl.deleted_at IS NULL
+		  AND extract(year FROM o.date) >= extract(year FROM now()) - 4
+		GROUP BY o.plant_id, pl.code
+		HAVING count(DISTINCT extract(year FROM o.date)) >= 3 AND max(extract(year FROM o.date)) >= extract(year FROM now()) - 1
+		LIMIT 500`, []any{org}, func(r pgx.Rows) (found, error) {
+		var id uuid.UUID
+		var code string
+		var seasons, last int
+		if err := r.Scan(&id, &code, &seasons, &last); err != nil {
+			return found{}, err
+		}
+		return found{Rule: "repeat_disease", Key: id.String(), Severity: "medium", Entity: "plants", EntityID: &id, Module: "plants",
+			Title:  fmt.Sprintf("Plant %s: disease in %d seasons", code, seasons),
+			Params: map[string]any{"seasons": seasons, "last_year": last}}, nil
+	})
+}
+
+// peerYieldRule (M10c-B11): a closed batch of this year or last whose yield per acre is YieldDropPct or more below
+// the median of the same year's other batches of the same crop and variety (≥ 3 of them, any farm of the org).
+func peerYieldRule(ctx context.Context, q db.Querier, org uuid.UUID, th Thresholds) ([]found, error) {
+	rows, err := q.Query(ctx, `SELECT b.id, b.name, b.crop_id, b.variety_id, b.year, f.value::float8 FROM crop_batches b
+		JOIN metric_facts f ON f.org_id=b.org_id AND f.level='batch' AND f.entity_id=b.id AND f.key='yield_per_acre' AND f.period_key=b.year::text
+		WHERE b.org_id=$1 AND b.status='closed' AND b.deleted_at IS NULL AND b.variety_id IS NOT NULL AND f.value IS NOT NULL
+		  AND b.year >= extract(year FROM now())::int - 1`, org)
+	if err != nil {
+		return nil, err
+	}
+	type bt struct {
+		id         uuid.UUID
+		name       string
+		crop, var_ uuid.UUID
+		year       int
+		v          float64
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (bt, error) {
+		var x bt
+		return x, r.Scan(&x.id, &x.name, &x.crop, &x.var_, &x.year, &x.v)
+	})
+	if err != nil {
+		return nil, err
+	}
+	var out []found
+	for _, x := range list {
+		var peers []float64
+		for _, p := range list {
+			if p.id != x.id && p.crop == x.crop && p.var_ == x.var_ && p.year == x.year {
+				peers = append(peers, p.v)
+			}
+		}
+		if !PeerYieldLow(x.v, peers, th.YieldDropPct) {
+			continue
+		}
+		id := x.id
+		m := Median(peers)
+		out = append(out, found{Rule: "yield_below_peers", Key: id.String(), Severity: "low", Entity: "crop_batches", EntityID: &id, Module: "crops",
+			Title:  strings.TrimSpace(fmt.Sprintf("%s: yield per acre %.0f%% below others of the same variety", x.name, (1-x.v/m)*100)),
+			Params: map[string]any{"yield_per_acre": round(x.v), "peer_median": round(m), "peers": len(peers), "year": x.year}})
+	}
+	return out, nil
 }

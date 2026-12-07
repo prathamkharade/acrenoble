@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_theme.dart';
@@ -243,9 +244,7 @@ class _RecordsPageState extends ConsumerState<RecordsPage> with TickerProviderSt
                     subtitle: Text(_subtitle(t, r), maxLines: 2, overflow: TextOverflow.ellipsis),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => t == 'inspections'
-                        ? Navigator.of(context).push(
-                            MaterialPageRoute<void>(builder: (_) => InspectionPage(row: r, onChanged: () => _refreshEntity(t))),
-                          )
+                        ? context.push('/settings/records/inspection/${r.id}').then((_) => _refreshEntity(t))
                         : _edit(t, r),
                   ),
                 ),

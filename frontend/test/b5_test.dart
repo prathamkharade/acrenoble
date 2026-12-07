@@ -383,6 +383,28 @@ void main() {
     expect(find.text('More than is left on lot L1'), findsOneWidget);
   });
 
+  testWidgets('sale: a return with a refund sends refund {ref} (M10c-B11)', (t) async {
+    final harvest = _Harvest();
+    await _pump(t, const SalePage(saleId: 's1'), harvest: harvest);
+    await t.tap(find.byKey(const Key('sale-return-sl1')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('return-qty')), '2');
+    await t.enterText(find.byKey(const Key('return-credit')), '100');
+    expect(find.byKey(const Key('return-refund-ref')), findsNothing);
+    await t.tap(find.byKey(const Key('return-refund')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('return-refund-ref')), 'UPI-77');
+    await t.tap(find.byKey(const Key('return-save')));
+    await t.pumpAndSettle();
+    expect(harvest.sent.last.$3, {
+      'sale_line_id': 'sl1',
+      'qty': 2,
+      'credit': 100,
+      'restock': true,
+      'refund': {'ref': 'UPI-77'},
+    });
+  });
+
   testWidgets('sale: return written off with a credit; complaint added', (t) async {
     final harvest = _Harvest();
     await _pump(t, const SalePage(saleId: 's1'), harvest: harvest);

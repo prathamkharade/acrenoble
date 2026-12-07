@@ -84,9 +84,11 @@ func run(cmd string) error {
 	d := &kit.Deps{Cfg: cfg, DB: pool, Log: log, Keys: keys,
 		Tokens: token.NewIssuer(cfg.JWTSecret, cfg.JWTIssuer, cfg.AccessTTL)}
 	if cfg.S3AccessKey != "" {
-		if d.Store, err = storage.New(cfg); err != nil {
+		s3, err := storage.New(cfg)
+		if err != nil {
 			return err
 		}
+		d.Store = s3
 		if !cfg.IsProd() {
 			if err := d.Store.EnsureBucket(ctx); err != nil {
 				log.Warn("object storage unreachable; media endpoints will fail", "err", err)

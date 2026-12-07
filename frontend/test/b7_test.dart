@@ -294,12 +294,22 @@ void main() {
     });
   });
 
+  testWidgets('inspection page opened by id (router route) loads the inspection', (t) async {
+    final api = _Api({
+      '/v1/inspections/i9': {'id': 'i9', 'date': '2026-11-30', 'authority': 'FSSAI', 'version': 2},
+    });
+    await t.pumpWidget(_app(api, const InspectionPage(id: 'i9')));
+    await t.pumpAndSettle();
+    expect(find.text('2026-11-30 · FSSAI'), findsOneWidget);
+  });
+
   testWidgets('inspection page: a finding is created under its inspection', (t) async {
     final api = _Api({});
     await t.pumpWidget(
       _app(
         api,
         InspectionPage(
+          id: 'i1',
           row: ApiRow({'id': 'i1', 'date': '2026-12-01', 'authority': 'APEDA', 'version': 1}),
           onChanged: () {},
         ),
@@ -337,7 +347,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('10'), findsWidgets); // acres shown
     await t.enterText(find.byKey(const Key('plan-max_members')), '');
-    await t.enterText(find.byKey(const Key('plan-max_area_acres')), '20');
+    await t.enterText(find.byKey(const Key('plan-max_area_value')), '20');
     await t.tap(find.byKey(const Key('plan-save')));
     await t.pumpAndSettle();
     expect(out.single!['unlimited'], ['max_members']);

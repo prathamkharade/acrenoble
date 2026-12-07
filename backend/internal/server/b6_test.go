@@ -88,6 +88,9 @@ func TestFarmWorkB6(t *testing.T) {
 	}
 
 	// ---- absence first, tasks after: new tasks inside the absence go to the cover (TODO 29)
+	// the cover has a phone: trigger-moved tasks queue one push per absence (M10c-B11)
+	_, err = d.DB.Exec(ctx, `INSERT INTO push_devices(user_id, token, platform) VALUES ($1, 'cover-phone-token-0123456789', 'android')`, mohan)
+	require.NoError(t, err)
 	abs := post(a, "/v1/absences", map[string]any{"user_id": ravi, "from_date": date(3), "to_date": date(5), "cover_user_id": mohan})
 	inside := post(a, "/v1/activities", map[string]any{"field_id": field["id"], "type": lookup("activity_type", "weeding"), "title": "Weed",
 		"assignee_id": ravi, "due_at": day(4).Format(time.RFC3339)})
@@ -110,6 +113,16 @@ func TestFarmWorkB6(t *testing.T) {
 	var sched string
 	require.NoError(t, d.DB.QueryRow(ctx, `SELECT assignee_id::text FROM activities WHERE title='Scheduled'`).Scan(&sched))
 	require.Equal(t, mohan, sched)
+	// three tasks moved by the trigger: counted on the absence; one queued push for the cover (no names)
+	var moved, pushes int
+	require.NoError(t, d.DB.QueryRow(ctx, `SELECT reassigned FROM absences WHERE id=$1`, abs["id"]).Scan(&moved))
+	require.Equal(t, 3, moved)
+	require.NoError(t, d.DB.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind='push.send' AND status='queued'
+		AND payload->'msg'->'data'->>'absence_id'=$1 AND payload->'users'->>0=$2 AND payload->>'kind'='tasks'`, abs["id"], mohan).Scan(&pushes))
+	require.Equal(t, 1, pushes)
+	st, got := call(t, app, "GET", "/v1/absences/"+abs["id"].(string), a, nil)
+	require.Equal(t, http.StatusOK, st)
+	require.Equal(t, 3.0, got["reassigned"])
 	// deleting the absence gives every covered open task back
 	st, _ = call(t, app, "DELETE", "/v1/absences/"+abs["id"].(string), a, nil)
 	require.Equal(t, http.StatusNoContent, st)

@@ -67,6 +67,19 @@ func TestAnomalyRules(t *testing.T) {
 	require.False(t, InputOveruse(9, []float64{2, 2}, 0, 150)) // too few peers
 	require.True(t, InputOveruse(2.1, nil, 2, 150))            // label max
 
+	require.True(t, PeerYieldLow(70, []float64{100, 110, 90}, 25))
+	require.False(t, PeerYieldLow(80, []float64{100, 110, 90}, 25))
+	require.False(t, PeerYieldLow(10, []float64{100, 110}, 25), "too few peers")
+
+	units := map[string]Unit{"kg": {"weight", 1}, "g": {"weight", 0.001}, "l": {"volume", 1}, "ml": {"volume", 0.001},
+		"acre": {"area", 4046.8564224}, "ha": {"area", 10000}}
+	require.InDelta(t, 50, LabelMaxPerAcre(50, "kg/acre", "kg", units), 1e-9)
+	require.InDelta(t, 0.2, LabelMaxPerAcre(200, "g / acre", "kg", units), 1e-9)
+	require.InDelta(t, 404.68564224, LabelMaxPerAcre(1000, "ml/ha", "ml", units), 1e-6) // 1 l/ha = 0.405 l/acre
+	require.Zero(t, LabelMaxPerAcre(2, "ml/l", "ml", units), "per litre of spray: not an area dose")
+	require.Zero(t, LabelMaxPerAcre(2, "kg/acre", "l", units), "weight label, volume item")
+	require.Zero(t, LabelMaxPerAcre(2, "bags/acre", "kg", units))
+
 	require.Equal(t, "", BudgetLevel(89, 100, 90))
 	require.Equal(t, "warn", BudgetLevel(90, 100, 90))
 	require.Equal(t, "warn", BudgetLevel(100, 100, 90))

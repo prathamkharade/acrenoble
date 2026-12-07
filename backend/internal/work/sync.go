@@ -49,8 +49,12 @@ func (m *Module) sync(c fiber.Ctx) error {
 			}
 		}
 		sc, sargs := where(a, e, true, 5)
+		row := rowJSON
+		if t == "activities" { // extra places and cost lines ride along, so the task page works offline (M10c-B11)
+			row = "(" + rowJSON + ") || jsonb_build_object('lines', " + linesExpr(a, "t.id", "t.org_id") + ")"
+		}
 		var rows json.RawMessage
-		if err := m.d.DB.QueryRow(c, `SELECT coalesce(jsonb_agg(`+rowJSON+` ORDER BY t.updated_at), '[]') FROM `+t+
+		if err := m.d.DB.QueryRow(c, `SELECT coalesce(jsonb_agg(`+row+` ORDER BY t.updated_at), '[]') FROM `+t+
 			` t WHERE t.org_id=$1 AND t.updated_at > $2 AND (t.deleted_at IS NULL OR NOT $3) AND `+extra+` AND `+sc,
 			append([]any{httpx.OrgID(c), since, since.IsZero(), now.Add(-syncWindow)}, sargs...)...).Scan(&rows); err != nil {
 			return err

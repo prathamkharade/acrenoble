@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/access/org_access.dart';
 import '../../../l10n/gen/app_localizations.dart';
+import '../../../shared/data/entity_api.dart';
 import '../data/money_repository.dart';
 import 'money_widgets.dart';
 
@@ -35,14 +36,16 @@ String _ymd(DateTime d) =>
 Future<MoneyRow?> showWorkerForm(BuildContext context, WidgetRef ref, {MoneyRow? person}) async {
   final lang = Localizations.localeOf(context).languageCode;
   List<MoneyLookup> jobs = const [], skills = const [];
+  List<(String, String)> farms = const [];
   try {
     jobs = await ref.read(_jobsProvider(lang).future);
     skills = await ref.read(_skillsProvider(lang).future);
+    farms = await ref.read(entityApiProvider).options('/v1/farms', (x) => x['name'] as String? ?? '');
   } catch (_) {} // offline without a copy: the pickers stay empty
   if (!context.mounted) return null;
   final body = await showDialog<Map<String, dynamic>>(
     context: context,
-    builder: (_) => _WorkerForm(person: person, jobs: jobs, skills: skills, seeMoney: ref.read(seeMoneyProvider)),
+    builder: (_) => _WorkerForm(person: person, jobs: jobs, skills: skills, farms: farms, seeMoney: ref.read(seeMoneyProvider)),
   );
   if (body == null || body.isEmpty || !context.mounted) return null;
   final repo = ref.read(moneyRepositoryProvider);
@@ -57,9 +60,18 @@ Future<MoneyRow?> showWorkerForm(BuildContext context, WidgetRef ref, {MoneyRow?
 }
 
 class _WorkerForm extends StatefulWidget {
-  const _WorkerForm({required this.person, required this.jobs, required this.skills, required this.seeMoney});
+  const _WorkerForm({
+    required this.person,
+    required this.jobs,
+    required this.skills,
+    this.farms = const [],
+    required this.seeMoney,
+  });
   final MoneyRow? person;
   final List<MoneyLookup> jobs, skills;
+
+  /// (id, name) of the farms the member may see: the worker's farm keeps them in farm-scoped lists.
+  final List<(String, String)> farms;
   final bool seeMoney;
 
   @override
@@ -76,6 +88,7 @@ class _WorkerFormState extends State<_WorkerForm> {
   late final _notes = TextEditingController(text: _j['notes'] as String? ?? '');
   late String _type = _j['type'] as String? ?? 'daily';
   late String? _job = _j['job'] as String?;
+  late String? _farm = _j['farm_id'] as String?;
   late final Set<String> _skills = {for (final s in (_j['skills'] as List? ?? const [])) s as String};
   late String _wageType = _j['wage_type'] as String? ?? 'daily';
   late String? _joined = _j['joined_on'] as String?;
@@ -109,6 +122,7 @@ class _WorkerFormState extends State<_WorkerForm> {
     text('notes', _notes);
     if (!_editing || _type != _j['type']) out['type'] = _type;
     if (_job != _j['job']) out['job'] = _job;
+    if (_farm != _j['farm_id']) out['farm_id'] = _farm;
     final oldSkills = {for (final s in (_j['skills'] as List? ?? const [])) s as String};
     if (_skills.length != oldSkills.length || !_skills.containsAll(oldSkills)) out['skills'] = _skills.toList();
     if (widget.seeMoney) {
@@ -152,6 +166,22 @@ class _WorkerFormState extends State<_WorkerForm> {
             keyboardType: TextInputType.phone,
             decoration: InputDecoration(labelText: l.phoneOptional),
           ),
+          if (widget.farms.isNotEmpty)
+            DropdownButtonFormField<String?>(
+              key: const Key('worker-farm'),
+              initialValue: widget.farms.any((f) => f.$1 == _farm) ? _farm : null,
+              isExpanded: true,
+              decoration: InputDecoration(labelText: l.farm, helperText: l.workerFarmHelp),
+              items: [
+                DropdownMenuItem(value: null, child: Text(l.allFarms)),
+                for (final f in widget.farms)
+                  DropdownMenuItem(
+                    value: f.$1,
+                    child: Text(f.$2, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (v) => setState(() => _farm = v),
+            ),
           if (widget.jobs.isNotEmpty)
             DropdownButtonFormField<String?>(
               key: const Key('worker-job'),

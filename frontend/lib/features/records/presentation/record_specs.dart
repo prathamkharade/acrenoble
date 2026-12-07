@@ -143,6 +143,15 @@ class RecordSpecs {
     FieldSpec('kind', l.ecologyKind, FieldKind.choice, required: true, options: [
       for (final k in ecologyKinds) (k, ecologyLabel(k)),
     ]),
+    FieldSpec(
+      'subject_id',
+      l.ecologySubject,
+      FieldKind.ref,
+      load: () => _api.options(
+        '/v1/catalog?filter[kind][in]=pollinator,pest&sort=name&limit=100',
+        (x) => x['name'] as String? ?? '',
+      ),
+    ),
     FieldSpec('date', l.date, FieldKind.date, required: true),
     FieldSpec('count', l.countLabel, FieldKind.integer, min: 0),
     FieldSpec(

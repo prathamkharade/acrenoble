@@ -484,7 +484,8 @@ class MapPainter extends CustomPainter {
       final area = sh.node.areaM2;
       _label(
         canvas,
-        sh.node.name + (area == null ? '' : '\n${(area / 4046.8564224).toStringAsFixed(2)} ac'),
+        sh.node.name +
+            (area == null ? '' : '\n${areaLabel?.call(area) ?? '${(area / 4046.8564224).toStringAsFixed(2)} ac'}'),
         r.center,
         center: true,
         maxWidth: r.width - 8,

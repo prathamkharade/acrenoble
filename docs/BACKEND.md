@@ -75,17 +75,22 @@ per-IP limits. For SMS also restrict destination countries in your provider cons
   alert's `<module>.view`, owners always), `push.EventAlert` (opens an event alert, e.g. `interlock_stop`, then
   pushes; event rules in `push.EventRules` are never auto-resolved by the rules run — people resolve them).
 - Senders today: alert rules (`insights.run`), interlock stops (`sensors.afterIngest`), absence cover
-  (`records.absenceAfter`: "N tasks while a teammate is away", no names). Morning digest: `push.digest` every 15 min,
+  (`records.absenceAfter`: "N tasks while a teammate is away", no names), and tasks the `activities_cover` trigger
+  moves later (migration 0025: bumps `absences.reassigned`, queues one `push.send` per absence while one is queued). Morning digest: `push.digest` every 15 min,
   from 07:00 org time, once per member per org day (`memberships.digest_sent_on`); nothing to say = nothing sent.
 - Per-person switches `users.notify_prefs` {alerts, digest, tasks} (absent = on). Dead tokens (404/UNREGISTERED) are
   deleted; other failures retry that device twice, a minute apart. Devices unused 270 days are deleted.
 - Payloads carry titles + ids only (no phone/email); alert titles may name a party or task (see COMPLIANCE.md).
 - Flutter: `lib/core/push/push.dart` registers after sign-in (not platform admins / before the forced password
-  change), deletes on sign-out; needs `FIREBASE_*` in `env/*.env` (public client values) — Android/iOS only.
+  change), deletes on sign-out; needs `FIREBASE_*` in `env/*.env` (public client values). Web push (M10c-B11) is
+  FCM web push too: on the web the app registers only when `FIREBASE_VAPID_KEY` (the project's *public* Web Push
+  key) is set, platform `web`; `web/firebase-messaging-sw.js` shows the notification and opens the app on a tap. The
+  VAPID private key stays in Firebase, so the server has no new secret (no prod guard needed beyond FCM's).
 
 ## Ask your farm (M10c-B8, `internal/ask`)
 - Claude API through the official Go SDK (`anthropic-sdk-go`, MIT), manual tool loop (≤ 8 rounds, 3 min), model
-  `ASK_MODEL` (default `claude-opus-5-5`), system prompt cached. Off when `ANTHROPIC_API_KEY` is empty; each org turns
+  `ASK_MODEL` (default `claude-opus-5-5`), system prompt cached. A `refusal` stop is asked once more, whole, on
+  `ASK_FALLBACK_MODEL` (default `claude-opus-4-8`; empty = answer 422 `ask_refused`); the answer's `model` says which. Off when `ANTHROPIC_API_KEY` is empty; each org turns
   it on (`orgs.ask_enabled`, Settings → Ask your farm, after a notice of what is sent where).
 - Tools = the `tools` table in `ask.go`: whitelisted GET paths + allowed query keys (`BuildPath`; ids must be uuids).
   They run through `app.Test` with the asker's own `Authorization` and a per-process `X-Internal-Call` secret that

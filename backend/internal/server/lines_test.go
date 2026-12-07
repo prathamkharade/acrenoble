@@ -118,6 +118,28 @@ func TestActivityLinesFlow(t *testing.T) {
 	require.Equal(t, 1650.0, lines["machine"].([]any)[0].(map[string]any)["cost"]) // 2 h × 600 + 5 l × 90
 	require.Equal(t, -200.0, balance(ravi["id"].(string)))
 	require.Equal(t, 102.0, get(a, "/v1/assets/"+tractor["id"].(string))["hour_meter"])
+	// M10c-B11: a place filter matches any place of the record (P2 is its second place) …
+	byP2 := get(a, "/v1/activities?filter[plot_id]="+p2["id"].(string))["items"].([]any)
+	require.Contains(t, func() []any {
+		var ids []any
+		for _, x := range byP2 {
+			ids = append(ids, x.(map[string]any)["id"])
+		}
+		return ids
+	}(), aid)
+	// … and /v1/work-sync carries the record's targets and lines (offline task page)
+	var synced map[string]any
+	for _, x := range get(a, "/v1/work-sync")["activities"].([]any) {
+		if x.(map[string]any)["id"] == aid {
+			synced = x.(map[string]any)
+		}
+	}
+	require.NotNil(t, synced)
+	sl := synced["lines"].(map[string]any)
+	require.Len(t, sl["targets"], 1)
+	require.Len(t, sl["labour"], 2)
+	require.Len(t, sl["machine"], 1)
+	require.Len(t, sl["resources"], 1)
 
 	// ---- bad lines are refused whole (nothing written)
 	st, out = call(t, app, "POST", "/v1/activities", a, map[string]any{"plot_id": p1["id"], "type": weed,

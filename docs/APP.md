@@ -567,9 +567,28 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   PATCH/DELETE replay, batch weeks + other org 404) on PG 18, route coverage meter green, vet; Flutter 2759/2759 incl.
   b10_test (9) and Recall in the screen matrix (+54); analyze clean. Android e2e not re-run this batch (B11 ends with
   full regression ×3).
-- Next: **M10c-B11** (scope, rules & platform), then M11.
-- Push not verified live: needs the user's Firebase project (service-account key for the server, client values in
-  `env/*.env`); web push not built (needs a service worker + VAPID key).
+- **M10c-B11 done (2026-12-07)**, except lot label printing and the in-app QR scanner (see below). Migration 0025
+  (people.farm_id; sale_returns.refund + payments.sale_return_id; activities_cover counts and pushes). API: farm scope
+  for people / attendance / sale complaints (money/scope.go; out of scope = 404); activity place filters match any
+  place (listquery `UUIDArray` over activity_places); /v1/work-sync activities carry `lines` (line changes bump
+  updated_at); rules `repeat_disease`, `yield_below_peers`, input_overuse also vs the catalogue label's per-area
+  `dose_max` (LabelMaxPerAcre); admin PATCH/DELETE /v1/admin/regions/:id (409 region_in_use); readings monthly
+  partitions were already made by `sensors.rollup` (stale TODO); refund linked to its return (refund_locked); refresh
+  with a signed-out/revoked session → 401 (409 only for a token rotated by another tab); `storage.Store` interface +
+  in-memory fake, every media route tested (incl. DELETE 409 in_use); Ask: a refusal is asked once more on
+  `ASK_FALLBACK_MODEL` (default claude-opus-4-8). Flutter: worker farm picker, refund switch + reference in the sale
+  return dialog, inspection page as route `/settings/records/inspection/:id` (loads by id), ecology species picker
+  (catalogue pollinator/pest), admin region rename/delete, plan area in acres or hectares, farm map area label in the
+  org unit, web push (FCM web + `FIREBASE_VAPID_KEY`, `web/firebase-messaging-sw.js`).
+  Checks: full regression ×3 — Go all incl. API e2e on PG 18 (new TestMediaStorageB11, TestScopeRefundB11,
+  TestRulesB11; route meter green) 3/3, Flutter 2763/2763 3/3, Android e2e 2/3 then 1/1 after fixing a flaky Back
+  tap during a route transition (sales step); vet + flutter analyze clean.
+- **Blocked, needs the user**: `printing` (Apache-2.0) and `mobile_scanner` (BSD-3) are approved, but adding them
+  (`flutter pub add printing mobile_scanner pdf`) was refused by this session's permission settings. Run it (or allow
+  it) and the next session builds the lot label PDF/print and the scanner on Harvest/lot search.
+- Next: M11 once the two packages are in.
+- Push not verified live: needs the user's Firebase project (service-account key for the server, client values and
+  the web push VAPID public key in `env/*.env`).
 - Open TODOs: (31) M10b scope cuts: interlock editor and command history done in M10c-B7 (device page); per-device
   downlink key, vendor-cloud pump starter commands and timed stop interlocks done in M10c-B8. Still open: real
   hardware payloads and real vendor-cloud APIs must be checked against the seeded generic command spec / a
@@ -582,42 +601,36 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   folded into reading_daily since M10c-B7 (on delete min/max/first/last of that day stay as they were); Android UI
   e2e covers the device page, ingest keys and vendor clouds since M10c-B9.
   (29) M9 scope cuts: document upload/open/edit, certification, inspection (+ findings), risk, ecology, training and
-  cover-plan screens done in M10c-B7 (offline through the Outbox since M10c-B10; the inspection page is pushed inside
-  the records chunk, not a router route; ecology has no catalogue subject picker; knowledge `doc_ids` and inspection
-  `corrective_ids` in the app since M10c-B10); media DELETE 409 not covered by an
-  API test (media routes need object storage). Done in M10c-B6: tasks created/re-assigned into an absence go to the
-  cover (DB trigger; no push to the cover for those, and the absence's `reassigned` count is not bumped); weather →
+  cover-plan screens done in M10c-B7 (offline through the Outbox since M10c-B10; inspection page a router route and ecology species picker since M10c-B11; knowledge `doc_ids` and inspection
+  `corrective_ids` in the app since M10c-B10); media DELETE 409 tested against the in-memory store since M10c-B11. Done in M10c-B6: tasks created/re-assigned into an absence go to the
+  cover (DB trigger; since M10c-B11 it also pushes the cover and bumps `reassigned`); weather →
   incident suggestions (Records → Incidents card); structured findings (`/v1/inspection-findings`, API only until
   the B7 inspection screens — done).
-  (28) M8 scope cuts: push + daily digest done in M10c-B3 (live FCM unverified, no web push); "Ask your farm" done in M10c-B8 (no live Claude call made: needs the
+  (28) M8 scope cuts: push + daily digest done in M10c-B3 (live FCM unverified; web push built in M10c-B11); "Ask your farm" done in M10c-B8 (no live Claude call made: needs the
   user's `ANTHROPIC_API_KEY`; online only; no streaming, the answer comes whole; English/Hindi answers follow the org
   language or the question's); charts done in M10c-B7
   (Insights → Months: one figure by month with last year; meter charts; plant page in B6; per-batch weekly harvest + direct cost chart on the batch page since M10c-B10); rules, costs, season/month facts, threshold editor and lot dates done
-  in M10c-B4. Still open: "repeated disease on the same plant (≥ 3 seasons)" and "yield below peers of the same crop
-  and variety" rules; input overuse compares with peers only (catalogue max dose is per litre, not per acre);
+  in M10c-B4. Both rules and the label dose per area done in M10c-B11 (a dose per litre of spray stays peer-only);
   maintenance due stays a generated task (task_overdue covers it); readings in CSV export since M10c-B7; search_index table replaced by per-source name search.
   (27) M7 scope cuts: asset page (details, edit, delete, valuation), plan editor + mark done, breakdown list/edit,
   meter create/edit, irrigation form + log, lab tests, water sources done in M10c-B7; asset/breakdown/plan/lab-test
   writes, hour logs and irrigation go through the Outbox since M10c-B10; irrigation has a plot picker (M10c-B10);
-  machine and energy/fuel lines done in M10c-B4 (energy/fuel in "+ Record" and the task page since M10c-B10); readings partitions are
-  DEFAULT only (add the monthly partition job with TODO 7); asset_purchase creates the assets on receive (M10c-B5;
+  machine and energy/fuel lines done in M10c-B4 (energy/fuel in "+ Record" and the task page since M10c-B10); readings monthly partitions are made hourly by `sensors.rollup`; asset_purchase creates the assets on receive (M10c-B5;
   first farm, type tool/other — edit them after); valuation = straight line without salvage value (M10c-B7; no
   revaluation or disposal entry); warranty/insurance expiry alerts done in B4; weather events → incidents (M9); OWM One Call 3.0 needs a paid-by-call subscription (1,000 free/day)
   — the worker logs the key's plan check at start since M10c-B8 (`weather.CheckPlan`); a live test runs with a key
   (`go test -run OWMLive ./internal/weather`) but no live OWM call has been made yet (no key here).
   (26) Mostly done in M10c-B5. The lot label shows a QR code of the lot code (`qr`, BSD-3, pure Dart, drawn by
-  `shared/widgets/qr_view.dart`; added with the user's OK). Still open: no print (the label is a screen to show
-  or photograph; printing needs a printing package); no in-app QR scanner (scan with any phone camera, then search). Recall screen (Harvest → recall icon:
+  `shared/widgets/qr_view.dart`; added with the user's OK). Still open (blocked on adding the approved packages, see above): print the label; in-app QR scanner. Recall screen (Harvest → recall icon:
   by product + dates; lot trace → recall icon: by lot) and the record-lot stock-item picker done in M10c-B10. A
   return credit cannot exceed what the buyer still owes
-  (refund of a paid sale = an outgoing payment, not linked to the return); complaints are not scope-filtered by
-  farm; one grade per lot (regrade = split); plant yield (Σ lot_sources) shows in M8 insights.
+  unless `refund` (M10c-B11: an outgoing payment linked to the return); complaints scope-filtered by farm since B11; one grade per lot (regrade = split); plant yield (Σ lot_sources) shows in M8 insights.
   (1) Done in M5: a role without money modules gets 404 on /v1/expenses, payments, budgets, worker-ledger,
   payables (TestMoneyFlow).
   (25) M5 scope cuts (payments/budgets/dues screens and mixed, editable payments done in M10c-B5; payments stay
   online-only); wages: only daily wage is computed
   from attendance (monthly/piece by hand as `wage_earned`); `activity_labour` → wage_earned
-  done in M10c-B4 (piece rate / agreed pay; daily and monthly workers stay on attendance); attendance and people are not scope-filtered by farm (org-wide); `finance_records` table not built (do with M9 documents
+  done in M10c-B4 (piece rate / agreed pay; daily and monthly workers stay on attendance); attendance and people scope-filtered by the worker's farm since M10c-B11; `finance_records` table not built (do with M9 documents
   or M8 reminders); worker-balance alert ("owed > N days' wage") and "no attendance by 6 pm" nudge wait for M8 alerts; TestMoneyFlow mints member
   tokens directly (auth limit 10/min/IP); the sign-in flow itself stays covered by TestTenancyFlow.
   (3) Done in M4 (approval engine). M5 done: payment/expense/worker_advance call `approvals.Request` and register appliers.
@@ -649,23 +662,20 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   command but has not run on GitHub yet.
   (12) Done in M10c-B7: admin Countries, Units, Regions (states → districts, add) tabs, full plan editor (every
   limit, unlimited when empty, features, active, new plan), catalogue item edit (name/brand/manufacturer; attrs as
-  `key = value` lines and the parent crop since M10c-B10). Admin stays English-only and outside the screen matrix (desktop-first); regions cannot be
-  renamed or deleted (no API).
+  `key = value` lines and the parent crop since M10c-B10). Admin stays English-only and outside the screen matrix (desktop-first); regions renamed/deleted since M10c-B11.
   (13) M2 check deviation: the "≥ 50 fps on a mid-range device profile" check is a unit benchmark of the grid
   painter's CPU work per pan frame (50k plants, 3 zoom levels, ~1.2 ms/frame on the dev PC vs a 20 ms budget,
   test/farm_test.dart). M10c-B9: on-device profile run `integration_test/perf_grid_test.dart` (50k plants, pan +
   pinch, `flutter drive --profile`, docs/TESTING.md) on the Android 11 emulator: UI thread build p90 2.45 ms, p99
   6.2 ms, 1 of 656 frames over 16 ms; raster p90 30 ms, but the emulator draws with a software GPU (swiftshader),
   so raster says nothing about a phone. Still open: the same run on a physical mid-range phone (none here).
-  (14) Area unit done in M10c-B2 (Settings picker; farm screens use the org's unit). Still acres: the admin plan
-  limits line (desktop admin) and the server's `yield_per_acre` insight. Map shapes: move, vertex drag, add/remove a corner and
+  (14) Area unit done in M10c-B2 (Settings picker; farm screens use the org's unit). Admin plan limits in acres or hectares and the map label in the org unit since M10c-B11; the server's `yield_per_acre` stays per acre (a stored metric). Map shapes: move, vertex drag, add/remove a corner and
   free-hand outline done in M10c-B6 (the outline replaces the selected shape; no new shape from a drawing — add the
   area first). Plant page done in M10c-B6 (long-press a plant on the grid → Open plant page).
   (15) Done in M10c-B6: select by variety, colour by yield this year (fifths by rank) and by last done task
   (`/v1/plots/:id/plant-stats`, loaded when picked; online only). Variety names: first 100 catalogue varieties.
   (16) Done in M10c-B2. Role editor names modules by their API key ("Tasks assign"), not translated.
-  (17) M3 scope cuts: multi-place records and activity lines done in M10c-B4, but list filters by place match only a
-  record's first place, `/v1/work-sync` does not carry targets or lines; `sop_id` for M9. Done in M10c-B6: task page
+  (17) M3 scope cuts: multi-place records and activity lines done in M10c-B4, list filters match any place and `/v1/work-sync` carries targets + lines since M10c-B11; `sop_id` for M9. Done in M10c-B6: task page
   (edit title/type/status/priority/due/assignee/notes, delete, line list with remove; adding inputs/labour/machine/
   energy-fuel lines since M10c-B10), board + month calendar views, crop-batch create/edit + stage log (offline),
   schedules list + form, observation page with photos (field workers attach with observations.create; photos need

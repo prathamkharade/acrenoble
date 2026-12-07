@@ -69,11 +69,18 @@ type returnIn struct {
 	Restock    *bool       `json:"restock"`
 	Reason     opt[string] `json:"reason"`
 	Date       opt[string] `json:"date"`
+	// Refund pays back, as an outgoing payment linked to the return, the part of the credit the buyer
+	// already paid. Without it a credit cannot be more than the buyer still owes.
+	Refund *struct {
+		Method opt[string] `json:"method"`
+		Ref    opt[string] `json:"ref"`
+	} `json:"refund"`
 }
 
 // createReturn records goods a buyer sent back on a confirmed or paid sale. Restocked goods go
 // back on the lot (and the item's stock); the rest are written off. The credit lowers the sale's
-// total; it cannot be more than the buyer still owes (refund a paid sale as an outgoing payment).
+// total; past what the buyer still owes it needs `refund`, which posts the outgoing payment (linked
+// to the return by payments.sale_return_id) and lowers the sale's paid.
 func (m *Module) createReturn(c fiber.Ctx) error {
 	id, err := idParam(c, "id")
 	if err != nil {
@@ -100,6 +107,14 @@ func (m *Module) createReturn(c fiber.Ctx) error {
 		return err
 	}
 	text(in.Reason, "reason", 500, f, v)
+	if in.Refund != nil {
+		if in.Refund.Method.Set && !in.Refund.Method.Null && !slices.Contains(payMethods, in.Refund.Method.V) {
+			f["refund.method"] = "invalid"
+		}
+		if len([]rune(in.Refund.Ref.V)) > 120 {
+			f["refund.ref"] = "too_long"
+		}
+	}
 	if len(f) > 0 {
 		return validation(f)
 	}
@@ -113,12 +128,13 @@ func (m *Module) createReturn(c fiber.Ctx) error {
 			return nil, httpx.Err(409, "not_returnable", "Only a confirmed or paid sale can take a return")
 		}
 		var lot uuid.UUID
+		var party *uuid.UUID
 		var lineQty, lineAmount, total, paid, doneQty, doneCredit float64
-		err := tx.QueryRow(c, `SELECT sl.lot_id, sl.qty::float8, sl.amount::float8, s.total::float8, s.paid::float8,
+		err := tx.QueryRow(c, `SELECT sl.lot_id, s.party_id, sl.qty::float8, sl.amount::float8, s.total::float8, s.paid::float8,
 			coalesce((SELECT sum(qty) FROM sale_returns WHERE sale_line_id=sl.id), 0)::float8,
 			coalesce((SELECT sum(credit) FROM sale_returns WHERE sale_line_id=sl.id), 0)::float8
 			FROM sale_lines sl JOIN sales s ON s.id=sl.sale_id WHERE sl.id=$1 AND sl.sale_id=$2 AND sl.org_id=$3`,
-			in.SaleLineID, id, org).Scan(&lot, &lineQty, &lineAmount, &total, &paid, &doneQty, &doneCredit)
+			in.SaleLineID, id, org).Scan(&lot, &party, &lineQty, &lineAmount, &total, &paid, &doneQty, &doneCredit)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, validation(map[string]string{"sale_line_id": "invalid"})
 		}
@@ -131,13 +147,39 @@ func (m *Module) createReturn(c fiber.Ctx) error {
 		if credit > lineAmount-doneCredit+0.005 {
 			return nil, validation(map[string]string{"credit": "over_line"})
 		}
-		if credit > total-paid+0.005 {
-			return nil, validation(map[string]string{"credit": "over_owed"})
+		refund := 0.0
+		if owed := math.Max(total-paid, 0); credit > owed+0.005 {
+			if in.Refund == nil {
+				return nil, validation(map[string]string{"credit": "over_owed"})
+			}
+			if party == nil {
+				return nil, validation(map[string]string{"refund": "no_party"}) // a walk-in sale has no one to pay back
+			}
+			refund = math.Round((credit-owed)*100) / 100
 		}
 		var rid uuid.UUID
-		if err := tx.QueryRow(c, `INSERT INTO sale_returns(org_id, sale_id, sale_line_id, date, qty, credit, restock, reason, created_by)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,coalesce($8,''),$9) RETURNING id`, org, id, in.SaleLineID, v["date"], in.Qty, credit, restock, v["reason"], by).Scan(&rid); err != nil {
+		if err := tx.QueryRow(c, `INSERT INTO sale_returns(org_id, sale_id, sale_line_id, date, qty, credit, refund, restock, reason, created_by)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,coalesce($9,''),$10) RETURNING id`, org, id, in.SaleLineID, v["date"], in.Qty, credit, refund, restock, v["reason"], by).Scan(&rid); err != nil {
 			return nil, err
+		}
+		if refund > 0 {
+			var method any
+			if in.Refund.Method.Set && !in.Refund.Method.Null {
+				method = in.Refund.Method.V
+			}
+			var pid uuid.UUID
+			if err := tx.QueryRow(c, `INSERT INTO payments(org_id, party_id, direction, amount, date, method, ref, notes, sale_return_id, created_by, updated_by)
+				VALUES ($1,$2,'out',$3,$4,$5,$6,'refund for a sale return',$7,$8,$8) RETURNING id`,
+				org, *party, refund, v["date"], method, in.Refund.Ref.V, rid, by).Scan(&pid); err != nil {
+				return nil, err
+			}
+			if _, err := tx.Exec(c, `UPDATE sales SET paid=paid-$2 WHERE id=$1`, id, refund); err != nil {
+				return nil, err
+			}
+			if err := history.Record(c, tx, history.Entry{OrgID: org, Entity: "payments", EntityID: pid, Op: "create", By: by,
+				Diff: map[string]any{"direction": "out", "amount": refund, "sale_return_id": rid}}); err != nil {
+				return nil, err
+			}
 		}
 		notes := "written off"
 		if restock {
@@ -159,7 +201,7 @@ func (m *Module) createReturn(c fiber.Ctx) error {
 			return nil, err
 		}
 		if err := history.Record(c, tx, history.Entry{OrgID: org, Entity: "sales", EntityID: id, Op: "update", By: by,
-			Diff: map[string]any{"return": rid, "qty": in.Qty, "credit": credit, "restock": restock}}); err != nil {
+			Diff: map[string]any{"return": rid, "qty": in.Qty, "credit": credit, "refund": refund, "restock": restock}}); err != nil {
 			return nil, err
 		}
 		return m.fetchSale(c, tx, id)
@@ -195,11 +237,15 @@ var complaintSpec = listquery.Spec{
 }
 
 func (m *Module) fetchComplaint(c fiber.Ctx, q db.Querier, id uuid.UUID) (json.RawMessage, error) {
+	if err := scoped404(c, q, "sale_complaints", id); err != nil {
+		return nil, err
+	}
 	return fetch(c, q, complaintSel, complaintFrom, "t.deleted_at IS NULL", id, nil)
 }
 
 func (m *Module) listComplaints(c fiber.Ctx) error {
-	return m.page(c, complaintSpec, complaintSel, complaintFrom, "t.org_id = $1 AND t.deleted_at IS NULL", nil)
+	sc, args := scopeCond(c, "sale_complaints", 2)
+	return m.page(c, complaintSpec, complaintSel, complaintFrom, "t.org_id = $1 AND t.deleted_at IS NULL"+sc, nil, args...)
 }
 
 func (m *Module) checkComplaint(c fiber.Ctx, in *complaintIn, creating bool) (map[string]any, error) {
@@ -208,7 +254,9 @@ func (m *Module) checkComplaint(c fiber.Ctx, in *complaintIn, creating bool) (ma
 	if creating {
 		if ok, err := inOrg(c, q, "sales", in.SaleID); err != nil {
 			return nil, err
-		} else if !ok {
+		} else if ok2, err := inScope(c, q, "sales", in.SaleID); err != nil {
+			return nil, err
+		} else if !ok || !ok2 {
 			f["sale_id"] = "invalid"
 		}
 		v["sale_id"] = in.SaleID
@@ -305,7 +353,9 @@ func (m *Module) updateComplaint(c fiber.Ctx) error {
 	}))
 }
 
-func (m *Module) deleteComplaint(c fiber.Ctx) error { return m.softDelete(c, "sale_complaints", nil) }
+func (m *Module) deleteComplaint(c fiber.Ctx) error {
+	return m.softDelete(c, "sale_complaints", func(tx pgx.Tx, id uuid.UUID) error { return scoped404(c, tx, "sale_complaints", id) })
+}
 
 // ---- lot merge --------------------------------------------------------------------
 

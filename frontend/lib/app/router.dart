@@ -27,6 +27,7 @@ import '../features/media/media_page.dart' deferred as media;
 import '../features/money/presentation/money_page.dart' deferred as money;
 import '../features/money/presentation/payment_form_page.dart' deferred as payment_form;
 import '../features/money/presentation/worker_page.dart' deferred as worker;
+import '../features/records/presentation/documents.dart' deferred as inspection;
 import '../features/records/presentation/records_page.dart' deferred as records;
 import '../features/settings/alert_settings_page.dart' deferred as alert_settings;
 import '../features/settings/notifications_page.dart' deferred as notifications;
@@ -262,6 +263,15 @@ final routerProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'records',
                     builder: (_, _) => DeferredPage(records.loadLibrary, () => records.RecordsPage()),
+                    routes: [
+                      GoRoute(
+                        path: 'inspection/:id',
+                        builder: (_, s) => DeferredPage(
+                          inspection.loadLibrary,
+                          () => inspection.InspectionPage(id: s.pathParameters['id']!),
+                        ),
+                      ),
+                    ],
                   ),
                   GoRoute(
                     path: 'insights',

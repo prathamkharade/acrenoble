@@ -70,12 +70,12 @@ func TestEndpointSweepB9(t *testing.T) {
 	req("", "POST", "/v1/auth/password/forgot", map[string]any{"email": "nobody@example.com"}, 202)
 	st, out := call(t, app, "POST", "/v1/auth/password/reset", "", map[string]any{"email": "nobody@example.com", "code": "123456", "new_password": "another-password-1"})
 	require.Equal(t, http.StatusBadRequest, st, out)
-	// A refresh token whose session was revoked gets no new tokens: 409 refresh_race inside 20 s of the
-	// revoke (two tabs racing), 401 after that.
+	// A refresh token whose session was revoked (logout, session list) gets 401; 409 refresh_race is only for
+	// a token rotated by another tab in the last 20 s.
 	refused := func(refresh any, why string) {
 		t.Helper()
 		st, out := call(t, app, "POST", "/v1/auth/refresh", "", map[string]any{"refresh_token": refresh})
-		require.Contains(t, []int{http.StatusUnauthorized, http.StatusConflict}, st, "%s: %v", why, out)
+		require.Equal(t, http.StatusUnauthorized, st, "%s: %v", why, out)
 		require.NotContains(t, out, "access_token")
 	}
 	second := login()
@@ -249,8 +249,8 @@ func TestEndpointSweepB9(t *testing.T) {
 	req(a, "DELETE", "/v1/farms/"+farmID, nil, 204)
 	req(a, "GET", "/v1/farms/"+farmID, nil, 404)
 
-	// ---- media: object storage is a concrete S3 client (no fake), so here every media route answers 503
-	// storage_not_configured; uploads with storage run in the device e2e only when S3 is set (see docs/TESTING.md)
+	// ---- media: no store configured here, so every media route answers 503
+	// storage_not_configured; the routes with a store are in TestMediaStorageB11 (in-memory fake)
 	for _, x := range [][2]string{{"GET", "/v1/media"}, {"GET", "/v1/media/" + media}, {"POST", "/v1/media/uploads"},
 		{"POST", "/v1/media/" + media + "/complete"}, {"DELETE", "/v1/media/" + media}} {
 		st, out = call(t, app, x[0], x[1], a, map[string]any{})
@@ -286,7 +286,19 @@ func TestEndpointSweepB9(t *testing.T) {
 	// ---- admin reference data: lookup list, country, region, unit, plan, sensor model
 	made2("/v1/admin/lookups", map[string]any{"key": "b9_list", "names": map[string]any{"en": "B9 list"}})
 	made2("/v1/admin/countries", map[string]any{"code": "NP", "name": "Nepal", "currency": "NPR", "locale": "ne-NP"})
-	made2("/v1/admin/regions", map[string]any{"country_code": "NP", "level": "state", "code": "NP-P3", "name": "Bagmati"})
+	np := made2("/v1/admin/regions", map[string]any{"country_code": "NP", "level": "state", "code": "NP-P3", "name": "Bagmati"})
+	// M10c-B11: rename a region, refuse to delete one in use, delete an unused one
+	first := func(out map[string]any) map[string]any { return out["items"].([]any)[0].(map[string]any) }
+	npID := first(np)["id"].(string)
+	dist := first(made2("/v1/admin/regions", map[string]any{"country_code": "NP", "level": "district", "parent_id": npID, "code": "NP-KTM", "name": "Kathmandu"}))
+	renamed := first(req(admin, "PATCH", "/v1/admin/regions/"+npID, map[string]any{"name": "Bagmati Province", "names": map[string]any{"ne": "बागमती"}}, 200))
+	require.Equal(t, "Bagmati Province", renamed["name"])
+	require.Equal(t, "NP-P3", renamed["code"], "code stays")
+	req(a, "PATCH", "/v1/admin/regions/"+npID, map[string]any{"name": "Mine"}, 403)
+	require.Equal(t, "region_in_use", errCode(req(admin, "DELETE", "/v1/admin/regions/"+npID, nil, 409)))
+	req(admin, "DELETE", "/v1/admin/regions/"+dist["id"].(string), nil, 204)
+	req(admin, "DELETE", "/v1/admin/regions/"+dist["id"].(string), nil, 404)
+	req(admin, "DELETE", "/v1/admin/regions/"+npID, nil, 204)
 	made2("/v1/admin/units", map[string]any{"code": "bigha_np", "kind": "area", "names": map[string]any{"en": "Bigha (Nepal)"}, "to_base": 6772.63})
 	req(admin, "PATCH", "/v1/admin/units/bigha_np", map[string]any{"active": false}, 200)
 	var unitActive bool

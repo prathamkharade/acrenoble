@@ -3,6 +3,7 @@ package insights
 import (
 	"math"
 	"slices"
+	"strings"
 )
 
 // Pure formulas and anomaly rules (RULES.md §5–§6). No database here: metrics.go and alerts.go gather
@@ -171,6 +172,39 @@ func InputOveruse(perAcre float64, peers []float64, labelMax, overPct float64) b
 	}
 	m := Median(peers)
 	return m > 0 && perAcre > m*overPct/100
+}
+
+// PeerYieldLow: a batch's yield per acre is at least dropPct below the median of ≥ 3 peers (same crop and variety).
+func PeerYieldLow(cur float64, peers []float64, dropPct float64) bool {
+	if len(peers) < 3 {
+		return false
+	}
+	m := Median(peers)
+	return m > 0 && cur <= m*(1-dropPct/100)
+}
+
+// Unit is a units row: its kind (weight, volume, area…) and factor to the kind's base unit (kg, l, m²).
+type Unit struct {
+	Kind   string
+	ToBase float64
+}
+
+// LabelMaxPerAcre turns a catalogue label's maximum dose (dose_max in dose_unit, written "<qty unit>/<area unit>",
+// e.g. "kg/acre", "ml/ha") into the item's own unit per acre. 0 = not comparable: no per-area unit (a dose per
+// litre of spray), an unknown unit, or a quantity of another kind than the item's.
+func LabelMaxPerAcre(doseMax float64, doseUnit, itemUnit string, units map[string]Unit) float64 {
+	q, a, ok := strings.Cut(strings.ToLower(strings.ReplaceAll(doseUnit, " ", "")), "/")
+	if !ok || doseMax <= 0 {
+		return 0
+	}
+	qu, okQ := units[q]
+	au, okA := units[a]
+	iu, okI := units[itemUnit]
+	if !okQ || !okA || !okI || au.Kind != "area" || qu.Kind != iu.Kind || iu.ToBase <= 0 || au.ToBase <= 0 {
+		return 0
+	}
+	const acreM2 = 4046.8564224
+	return doseMax * qu.ToBase / iu.ToBase * acreM2 / au.ToBase
 }
 
 // OverheadShare spreads a farm's unallocated expenses over a batch by area: expenses × batch m² ÷ farm m².

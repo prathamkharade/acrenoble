@@ -140,20 +140,43 @@ Future<void> openDocument(BuildContext context, WidgetRef ref, Map<String, dynam
 }
 
 /// An inspection: its details (edit) and structured findings (TODO 29), each with severity, due date,
-/// corrective task and closed state.
+/// corrective task and closed state. A router route (`/settings/records/inspection/:id`, M10c-B11): opened by id
+/// (a link, a notification) it loads the inspection itself; [row] skips that first load.
 class InspectionPage extends ConsumerStatefulWidget {
-  const InspectionPage({super.key, required this.row, required this.onChanged});
-  final ApiRow row;
-  final VoidCallback onChanged;
+  const InspectionPage({super.key, required this.id, this.row, this.onChanged});
+  final String id;
+  final ApiRow? row;
+  final VoidCallback? onChanged;
 
   @override
   ConsumerState<InspectionPage> createState() => _InspectionPageState();
 }
 
 class _InspectionPageState extends ConsumerState<InspectionPage> {
-  late ApiRow _row = widget.row;
+  late ApiRow? _loaded = widget.row;
+  Object? _error;
+  ApiRow get _row => _loaded!;
 
-  String get _findings => '/v1/inspection-findings?filter[inspection_id]=${_row.id}';
+  String get _findings => '/v1/inspection-findings?filter[inspection_id]=${widget.id}';
+
+  @override
+  void initState() {
+    super.initState();
+    if (_loaded == null) _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = ApiRow(await ref.read(entityApiProvider).get('/v1/inspections/${widget.id}'));
+      if (!mounted) return;
+      setState(() {
+        _loaded = r;
+        _error = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
 
   Future<void> _editInspection() async {
     final l = AppLocalizations.of(context);
@@ -169,9 +192,9 @@ class _InspectionPageState extends ConsumerState<InspectionPage> {
       offline: true,
     );
     if (!ok || !mounted) return;
-    widget.onChanged();
+    widget.onChanged?.call();
     try {
-      _row = ApiRow(await ref.read(entityApiProvider).get('/v1/inspections/${_row.id}'));
+      _loaded = ApiRow(await ref.read(entityApiProvider).get('/v1/inspections/${_row.id}'));
       setState(() {});
     } catch (e) {
       if (ApiException.from(e).status == 404 && mounted) Navigator.of(context).pop(); // deleted
@@ -200,6 +223,19 @@ class _InspectionPageState extends ConsumerState<InspectionPage> {
     final l = AppLocalizations.of(context);
     final sp = _specs(context, ref);
     final canEdit = ref.watch(canProvider('compliance.edit'));
+    if (_loaded == null) {
+      return Scaffold(
+        appBar: AppBar(title: Text(l.inspection)),
+        body: Center(
+          child: _error == null
+              ? const CircularProgressIndicator()
+              : Padding(
+                  padding: const EdgeInsets.all(Tokens.lg),
+                  child: Text(ApiException.from(_error!).message, textAlign: TextAlign.center),
+                ),
+        ),
+      );
+    }
     return Scaffold(
       appBar: AppBar(
         title: Text(l.inspection),

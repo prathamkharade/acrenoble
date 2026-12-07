@@ -136,7 +136,7 @@ func (m *Module) list(e *entity) fiber.Handler {
 	}
 	for k, f := range e.filters {
 		spec.Filters[k] = listquery.Field{Column: f.col,
-			Type: []listquery.Type{listquery.Text, listquery.UUID, listquery.Time, listquery.Bool, listquery.Int}[f.kind]}
+			Type: []listquery.Type{listquery.Text, listquery.UUID, listquery.Time, listquery.Bool, listquery.Int, listquery.UUIDArray}[f.kind]}
 	}
 	type row struct {
 		J    json.RawMessage

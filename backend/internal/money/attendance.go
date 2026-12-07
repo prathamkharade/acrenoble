@@ -38,7 +38,8 @@ const attFrom = ` FROM attendance t JOIN people p ON p.id=t.person_id`
 
 var attSpec = listquery.Spec{
 	Filters: map[string]listquery.Field{"person_id": {Column: "t.person_id", Type: listquery.UUID}, "date": {Column: "t.date", Type: listquery.Time},
-		"status": {Column: "t.status", Type: listquery.Text}, "field_id": {Column: "t.field_id", Type: listquery.UUID}},
+		"status": {Column: "t.status", Type: listquery.Text}, "field_id": {Column: "t.field_id", Type: listquery.UUID},
+		"farm_id": {Column: "p.farm_id", Type: listquery.UUID}},
 	Sorts:       map[string]listquery.Field{"date": {Column: "t.date", Type: listquery.Time}, "updated_at": {Column: "t.updated_at", Type: listquery.Time}},
 	DefaultSort: "-date", IDColumn: "t.id",
 }
@@ -46,6 +47,8 @@ var attSpec = listquery.Spec{
 func (m *Module) listAttendance(c fiber.Ctx) error {
 	cond, args := "t.org_id = $1 AND t.deleted_at IS NULL", []any{}
 	cond, args = assignedOnly(c, cond, args)
+	sc, sargs := scopeCond(c, "attendance", len(args)+2)
+	cond, args = cond+sc, append(args, sargs...)
 	return m.page(c, attSpec, attSel, attFrom, cond, nil, args...)
 }
 
@@ -76,7 +79,9 @@ func (m *Module) upsertAtt(c fiber.Ctx, tx pgx.Tx, in attIn, date string) (uuid.
 	org, by := httpx.OrgID(c), httpx.UserID(c)
 	if ok, err := inOrg(c, tx, "people", in.PersonID); err != nil {
 		return uuid.Nil, err
-	} else if !ok {
+	} else if ok2, err := inScope(c, tx, "people", in.PersonID); err != nil {
+		return uuid.Nil, err
+	} else if !ok || !ok2 {
 		f["person_id"] = "invalid"
 	}
 	var field any
@@ -178,4 +183,6 @@ func (m *Module) markDay(c fiber.Ctx) error {
 	})
 }
 
-func (m *Module) deleteAttendance(c fiber.Ctx) error { return m.softDelete(c, "attendance", nil) }
+func (m *Module) deleteAttendance(c fiber.Ctx) error {
+	return m.softDelete(c, "attendance", func(tx pgx.Tx, id uuid.UUID) error { return scoped404(c, tx, "attendance", id) })
+}

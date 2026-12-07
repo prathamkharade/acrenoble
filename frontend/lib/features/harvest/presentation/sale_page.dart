@@ -171,6 +171,7 @@ class SalePage extends ConsumerWidget {
                       subtitle: Text(
                         [
                           if (seeMoney && (r['credit'] as num? ?? 0) > 0) '${l.credit}: ${fmtQty(r['credit'] as num?)}',
+                          if (seeMoney && (r['refund'] as num? ?? 0) > 0) l.refundAmount(fmtQty(r['refund'] as num?)),
                           if ((r['reason'] as String? ?? '').isNotEmpty) r['reason'],
                         ].join(' · '),
                       ),
@@ -232,7 +233,9 @@ class SalePage extends ConsumerWidget {
     final qty = TextEditingController();
     final credit = TextEditingController();
     final reason = TextEditingController();
+    final refundRef = TextEditingController();
     var restock = true;
+    var refund = false;
     String? err;
     final ok = await showDialog<bool>(
       context: context,
@@ -255,6 +258,21 @@ class SalePage extends ConsumerWidget {
                   controller: credit,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: InputDecoration(labelText: l.credit, helperText: l.creditHint, helperMaxLines: 3),
+                ),
+              if (seeMoney)
+                SwitchListTile(
+                  key: const Key('return-refund'),
+                  contentPadding: EdgeInsets.zero,
+                  value: refund,
+                  title: Text(l.refundPaid),
+                  onChanged: (v) => set(() => refund = v),
+                ),
+              if (seeMoney && refund)
+                TextField(
+                  key: const Key('return-refund-ref'),
+                  controller: refundRef,
+                  maxLength: 120,
+                  decoration: InputDecoration(labelText: l.refundRef),
                 ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -296,6 +314,8 @@ class SalePage extends ConsumerWidget {
         'credit': _num(credit.text) ?? 0,
         'restock': restock,
         if (reason.text.trim().isNotEmpty) 'reason': reason.text.trim(),
+        // past what the buyer owes, the server pays the rest back as an outgoing payment linked to this return
+        if (refund) 'refund': {if (refundRef.text.trim().isNotEmpty) 'ref': refundRef.text.trim()},
       });
       return true;
     } catch (e) {

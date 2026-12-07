@@ -43,6 +43,7 @@ type personIn struct {
 	Accommodation        opt[bool]        `json:"accommodation"`
 	UserID               opt[uuid.UUID]   `json:"user_id"`
 	PartyID              opt[uuid.UUID]   `json:"party_id"`
+	FarmID               opt[uuid.UUID]   `json:"farm_id"`
 	Active               opt[bool]        `json:"active"`
 	Notes                opt[string]      `json:"notes"`
 	Version              int              `json:"version"`
@@ -140,6 +141,22 @@ func (m *Module) checkPerson(c fiber.Ctx, in *personIn, creating bool) (map[stri
 		}
 		v["party_id"] = in.PartyID.val()
 	}
+	if in.FarmID.Set && !in.FarmID.Null {
+		if ok, err := inScope(c, q, "farms", in.FarmID.V); err != nil {
+			return nil, err
+		} else if ok2, err := inOrg(c, q, "farms", in.FarmID.V); err != nil {
+			return nil, err
+		} else if !ok || !ok2 {
+			f["farm_id"] = "invalid"
+		}
+	}
+	if in.FarmID.Set {
+		v["farm_id"] = in.FarmID.val()
+	}
+	// a scoped member keeps people on their own farms (an org-wide person would vanish from their list)
+	if a := perm.FromCtx(c); a != nil && !a.IsOwner && a.Scope != nil && (creating || in.FarmID.Set) && (!in.FarmID.Set || in.FarmID.Null) {
+		f["farm_id"] = "required"
+	}
 	if len(f) > 0 {
 		return nil, validation(f)
 	}
@@ -148,7 +165,7 @@ func (m *Module) checkPerson(c fiber.Ctx, in *personIn, creating bool) (map[stri
 
 const personSel = `to_jsonb(t) - 'search' - 'org_id' - 'phone_enc' - 'emergency_phone_enc' || jsonb_build_object(
 	'phone_enc', encode(t.phone_enc, 'base64'), 'emergency_phone_enc', encode(t.emergency_phone_enc, 'base64'),
-	'balance', coalesce(b.balance, 0))`
+	'balance', coalesce(b.balance, 0), 'farm_name', (SELECT name FROM farms WHERE id=t.farm_id))`
 const personFrom = ` FROM people t LEFT JOIN worker_balance b ON b.person_id=t.id`
 
 func (m *Module) personPost(c fiber.Ctx) func(json.RawMessage) (json.RawMessage, error) {
@@ -164,18 +181,24 @@ func (m *Module) personPost(c fiber.Ctx) func(json.RawMessage) (json.RawMessage,
 }
 
 func (m *Module) fetchPerson(c fiber.Ctx, q db.Querier, id uuid.UUID) (json.RawMessage, error) {
+	if err := scoped404(c, q, "people", id); err != nil {
+		return nil, err
+	}
 	return fetch(c, q, personSel, personFrom, "t.deleted_at IS NULL", id, m.personPost(c))
 }
 
 var personSpec = listquery.Spec{
 	Filters: map[string]listquery.Field{"type": {Column: "t.type", Type: listquery.Text}, "active": {Column: "t.active", Type: listquery.Bool},
-		"job": {Column: "t.job", Type: listquery.UUID}},
+		"job":     {Column: "t.job", Type: listquery.UUID},
+		"farm_id": {Column: "t.farm_id", Type: listquery.UUID}},
 	Sorts:       map[string]listquery.Field{"name": {Column: "t.name", Type: listquery.Text}, "updated_at": {Column: "t.updated_at", Type: listquery.Time}},
 	DefaultSort: "name", IDColumn: "t.id", SearchColumn: "t.search", FuzzyColumn: "t.name",
 }
 
 func (m *Module) listPeople(c fiber.Ctx) error {
 	cond := "t.org_id = $1 AND t.deleted_at IS NULL"
+	sc, args := scopeCond(c, "people", 2)
+	cond += sc
 	if c.Query("owing") == "true" { // balance ≠ 0 (DATA_MODEL filter); money roles only
 		a := perm.FromCtx(c)
 		if !a.SeeMoney || !a.Can("worker_money.view") {
@@ -183,7 +206,7 @@ func (m *Module) listPeople(c fiber.Ctx) error {
 		}
 		cond += " AND coalesce(b.balance,0) <> 0"
 	}
-	return m.page(c, personSpec, personSel, personFrom, cond, m.personPost(c))
+	return m.page(c, personSpec, personSel, personFrom, cond, m.personPost(c), args...)
 }
 
 func (m *Module) getPerson(c fiber.Ctx) error {
@@ -240,6 +263,9 @@ func (m *Module) updatePerson(c fiber.Ctx) error {
 		if err != nil {
 			return nil, err
 		}
+		if err := scoped404(c, tx, "people", id); err != nil {
+			return nil, err
+		}
 		if err := updateRow(c, tx, "people", id, in.Version, cur, v, func(q db.Querier, id uuid.UUID) (json.RawMessage, error) { return m.fetchPerson(c, q, id) }); err != nil {
 			return nil, err
 		}
@@ -250,6 +276,9 @@ func (m *Module) updatePerson(c fiber.Ctx) error {
 // deletePerson: a worker with money history is kept (set active=false instead).
 func (m *Module) deletePerson(c fiber.Ctx) error {
 	return m.softDelete(c, "people", func(tx pgx.Tx, id uuid.UUID) error {
+		if err := scoped404(c, tx, "people", id); err != nil {
+			return err
+		}
 		if used, err := exists(c, tx, `SELECT 1 FROM worker_ledger WHERE person_id=$1`, id); err != nil {
 			return err
 		} else if used {
@@ -284,6 +313,9 @@ func (m *Module) computeWages(c fiber.Ctx) error {
 	}
 	org := httpx.OrgID(c)
 	return m.tx(c, 201, func(tx pgx.Tx) (json.RawMessage, error) {
+		if err := scoped404(c, tx, "people", id); err != nil {
+			return nil, err
+		}
 		var wageType *string
 		var rate *float64
 		err := tx.QueryRow(c, `SELECT wage_type, wage_rate FROM people WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL FOR UPDATE`, id, org).Scan(&wageType, &rate)

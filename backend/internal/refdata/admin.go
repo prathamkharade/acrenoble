@@ -3,6 +3,7 @@ package refdata
 import (
 	"errors"
 	"regexp"
+	"strings"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -38,7 +39,10 @@ func RegisterAdmin(r fiber.Router, d *kit.Deps) {
 	k := r.Group("/countries", role)
 	k.Post("/", m.createCountry)
 	k.Patch("/:code", m.updateCountry)
-	r.Group("/regions", role).Post("/", m.createRegion)
+	g := r.Group("/regions", role)
+	g.Post("/", m.createRegion)
+	g.Patch("/:id", m.updateRegion)
+	g.Delete("/:id", m.deleteRegion)
 	u := r.Group("/units", role)
 	u.Post("/", m.createUnit)
 	u.Patch("/:code", m.updateUnit)
@@ -409,6 +413,62 @@ func (m *adminModule) createRegion(c fiber.Ctx) error {
 	m.changed(c, "region", map[string]any{"id": id})
 	c.Status(201)
 	return m.send(c, `SELECT id::text AS id, parent_id::text AS parent_id, level, code, name, names FROM regions WHERE id=$1`, id)
+}
+
+// updateRegion renames a state/district (name, names) or moves its forecast point; code, level and parent stay.
+func (m *adminModule) updateRegion(c fiber.Ctx) error {
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return httpx.ErrNotFound
+	}
+	var in struct {
+		Name        *string           `json:"name" validate:"omitempty,min=1,max=80"`
+		Names       map[string]string `json:"names"`
+		ForecastLat *float64          `json:"forecast_lat" validate:"omitempty,min=-90,max=90"`
+		ForecastLon *float64          `json:"forecast_lon" validate:"omitempty,min=-180,max=180"`
+	}
+	if err := httpx.Bind(c, &in); err != nil {
+		return err
+	}
+	if in.Name != nil && strings.TrimSpace(*in.Name) == "" {
+		return invalid("name", "required", "Name is required")
+	}
+	for k, v := range in.Names {
+		if len(k) > 5 || len([]rune(v)) > 80 {
+			return invalid("names", "invalid", "Names are a language code and up to 80 characters")
+		}
+	}
+	tag, err := m.d.DB.Exec(c, `UPDATE regions SET name=coalesce($2, name), names=coalesce($3, names),
+		forecast_lat=coalesce(round($4::numeric,3), forecast_lat), forecast_lon=coalesce(round($5::numeric,3), forecast_lon) WHERE id=$1`,
+		id, in.Name, in.Names, in.ForecastLat, in.ForecastLon)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return httpx.ErrNotFound
+	}
+	m.changed(c, "region", map[string]any{"id": id})
+	return m.send(c, `SELECT id::text AS id, parent_id::text AS parent_id, level, code, name, names FROM regions WHERE id=$1`, id)
+}
+
+// deleteRegion removes a region nothing points at (no districts, farms, orgs or local units); else 409 region_in_use.
+func (m *adminModule) deleteRegion(c fiber.Ctx) error {
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return httpx.ErrNotFound
+	}
+	tag, err := m.d.DB.Exec(c, `DELETE FROM regions WHERE id=$1`, id)
+	if pgCode(err) == "23503" {
+		return httpx.Err(409, "region_in_use", "Districts, farms or units still use this region")
+	}
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return httpx.ErrNotFound
+	}
+	m.changed(c, "region", map[string]any{"id": id, "deleted": true})
+	return c.SendStatus(204)
 }
 
 type unitInput struct {

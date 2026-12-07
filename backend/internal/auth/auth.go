@@ -402,6 +402,15 @@ func (m *Module) refresh(c fiber.Ctx) error {
 		return err
 	}
 	if revoked != nil {
+		// Rotated (a successor was made in the same transaction) or revoked by hand (logout, session list)?
+		var rotated bool
+		if err := tx.QueryRow(c, `SELECT EXISTS(SELECT 1 FROM sessions WHERE family_id=$1 AND id<>$2 AND created_at >= $3)`,
+			family, sid, *revoked).Scan(&rotated); err != nil {
+			return err
+		}
+		if !rotated {
+			return errSession // signed out: 401, never a retry hint
+		}
 		if time.Since(*revoked) < 20*time.Second {
 			// Two tabs refreshed at once; the other one won. Client retries once with the new cookie.
 			return httpx.Err(409, "refresh_race", "Refresh already in progress, retry")

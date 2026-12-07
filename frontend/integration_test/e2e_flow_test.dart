@@ -910,7 +910,8 @@ Future<void> _flow(WidgetTester t) async {
     expect(find.textContaining('E2E-phi $run'), findsNothing, reason: 'P1 spray is on another field');
 
     step('sales UI: sell 20 from the lot');
-    await t.tap(find.byTooltip('Back'));
+    await settle(t); // the lot page's route transition can still show two Back buttons
+    await t.tap(find.byTooltip('Back').last);
     await pumpUntil(t, find.text('Sales'));
     await settle(t);
     await t.tap(find.text('Sales'));

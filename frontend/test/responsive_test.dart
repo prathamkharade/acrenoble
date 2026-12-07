@@ -711,7 +711,7 @@ void main() {
     'B7 tab: water': () => const AssetsPage(),
     'B7 tab: lab tests': () => const AssetsPage(),
     'B7 tab: months': () => const InsightsPage(),
-    'Inspection page': () => InspectionPage(row: ApiRow(_b7Inspection), onChanged: () {}),
+    'Inspection page': () => InspectionPage(id: '${_b7Inspection['id']}', row: ApiRow(_b7Inspection), onChanged: () {}),
     'Asset page': () => const AssetPage(assetId: 'a1'),
     'Meter page': () => const MeterPage(meterId: 'm1'),
     'Device page (controller)': () => const DevicePage(deviceId: 'd1'),

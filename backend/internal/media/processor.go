@@ -238,7 +238,7 @@ func run(ctx context.Context, name string, args ...string) error {
 	return nil
 }
 
-func upload(ctx context.Context, s *storage.Store, key, path, ct string) (int64, error) {
+func upload(ctx context.Context, s storage.Store, key, path, ct string) (int64, error) {
 	return s.UploadFile(ctx, key, path, storage.PutOpts{ContentType: ct, CacheControl: "private, max-age=31536000, immutable"})
 }
 

@@ -32,3 +32,10 @@ download originals, metadata stripping, and dropping originals. Extra levers whe
 4. Public media (avatars, product photos): a second public bucket or custom domain → `S3_PUBLIC_BASE_URL`.
 5. Add the storage origin to CSP `connect-src`/`img-src` in `infra/Caddyfile` if you tighten it.
 Optional malware scanning: add a ClamAV container and scan in `media.process` before marking `ready`.
+
+## Code and tests (M10c-B11)
+`internal/platform/storage` defines `storage.Store` (presign, URL, stat, download, upload, delete); `storage.S3` is
+the real client (any S3-compatible store), `storage.NewMemory()` an in-process fake whose presigned URLs are
+`memory://<key>`. `TestMediaStorageB11` runs every media route against the fake (upload → PUT → complete → worker →
+ready, list, other user 404, too large 413, missing upload 400, filed in a document → DELETE 409 `in_use`, DELETE
+removes every stored object). Without a store the routes answer 503 `storage_not_configured` (TestEndpointSweepB9).

@@ -149,6 +149,9 @@ func (m *Module) applyLines(c fiber.Ctx, tx pgx.Tx, org, by, id uuid.UUID, farm 
 			}
 		}
 	}
+	if err := touch(c, tx, id); err != nil {
+		return err
+	}
 	return history.Record(c, tx, history.Entry{OrgID: org, Entity: "activities", EntityID: id, Op: "update", By: by,
 		Diff: map[string]any{"lines": slices.Sorted(func(yield func(string) bool) {
 			for k := range lines {
@@ -442,7 +445,14 @@ func reverseWage(ctx context.Context, tx pgx.Tx, org, by, ledger uuid.UUID) erro
 // ---------------------------------------------------------------- /v1/activity-lines/:id
 
 func (m *Module) linesJSON(c fiber.Ctx, q db.Querier, id uuid.UUID) (json.RawMessage, error) {
-	a := perm.FromCtx(c)
+	var j json.RawMessage
+	err := q.QueryRow(c, `SELECT `+linesExpr(perm.FromCtx(c), "$1::uuid", "$2::uuid"), id, httpx.OrgID(c)).Scan(&j)
+	return j, err
+}
+
+// linesExpr is the {targets, labour, machine, resources} object of activity id in org (SQL expressions), with
+// money and people's names hidden as the caller's access says. Used by GET /v1/activity-lines and /v1/work-sync.
+func linesExpr(a *perm.Access, id, org string) string {
 	money := func(cols ...string) string {
 		if a.SeeMoney {
 			return ""
@@ -457,18 +467,16 @@ func (m *Module) linesJSON(c fiber.Ctx, q db.Querier, id uuid.UUID) (json.RawMes
 	if a.Can("people.view") {
 		person = "p.name"
 	}
-	var j json.RawMessage
-	err := q.QueryRow(c, `SELECT jsonb_build_object(
+	return `jsonb_build_object(
 		'targets', coalesce((SELECT jsonb_agg(jsonb_build_object('farm_id', x.farm_id, 'block_id', x.block_id, 'field_id', x.field_id,
 			'plot_id', x.plot_id, 'plant_id', x.plant_id) ORDER BY x.created_at) FROM activity_targets x
-			WHERE x.activity_id=$1 AND x.org_id=$2 AND x.deleted_at IS NULL), '[]'),
-		'labour', coalesce((SELECT jsonb_agg((to_jsonb(l) - 'org_id' - 'deleted_at'`+money("amount", "cost")+`) || jsonb_build_object('person_name', `+person+`) ORDER BY l.created_at)
-			FROM activity_labour l JOIN people p ON p.id=l.person_id WHERE l.activity_id=$1 AND l.org_id=$2 AND l.deleted_at IS NULL), '[]'),
-		'machine', coalesce((SELECT jsonb_agg((to_jsonb(x) - 'org_id' - 'deleted_at'`+money("cost")+`) || jsonb_build_object('asset_name', s.name) ORDER BY x.created_at)
-			FROM activity_machine x JOIN assets s ON s.id=x.asset_id WHERE x.activity_id=$1 AND x.org_id=$2 AND x.deleted_at IS NULL), '[]'),
-		'resources', coalesce((SELECT jsonb_agg((to_jsonb(r) - 'org_id' - 'deleted_at'`+money("cost")+`) ORDER BY r.created_at)
-			FROM activity_resources r WHERE r.activity_id=$1 AND r.org_id=$2 AND r.deleted_at IS NULL), '[]'))`, id, httpx.OrgID(c)).Scan(&j)
-	return j, err
+			WHERE x.activity_id=` + id + ` AND x.org_id=` + org + ` AND x.deleted_at IS NULL), '[]'),
+		'labour', coalesce((SELECT jsonb_agg((to_jsonb(l) - 'org_id' - 'deleted_at'` + money("amount", "cost") + `) || jsonb_build_object('person_name', ` + person + `) ORDER BY l.created_at)
+			FROM activity_labour l JOIN people p ON p.id=l.person_id WHERE l.activity_id=` + id + ` AND l.org_id=` + org + ` AND l.deleted_at IS NULL), '[]'),
+		'machine', coalesce((SELECT jsonb_agg((to_jsonb(x) - 'org_id' - 'deleted_at'` + money("cost") + `) || jsonb_build_object('asset_name', s.name) ORDER BY x.created_at)
+			FROM activity_machine x JOIN assets s ON s.id=x.asset_id WHERE x.activity_id=` + id + ` AND x.org_id=` + org + ` AND x.deleted_at IS NULL), '[]'),
+		'resources', coalesce((SELECT jsonb_agg((to_jsonb(r) - 'org_id' - 'deleted_at'` + money("cost") + `) ORDER BY r.created_at)
+			FROM activity_resources r WHERE r.activity_id=` + id + ` AND r.org_id=` + org + ` AND r.deleted_at IS NULL), '[]'))`
 }
 
 func (m *Module) getLines(c fiber.Ctx) error {
@@ -575,6 +583,9 @@ func (m *Module) deleteLine(c fiber.Ctx) error {
 	if tag.RowsAffected() == 0 {
 		return httpx.ErrNotFound
 	}
+	if err := touch(c, tx, id); err != nil {
+		return err
+	}
 	if err := history.Record(c, tx, history.Entry{OrgID: org, Entity: "activities", EntityID: id, Op: "update", By: by,
 		Diff: map[string]any{"line_removed": c.Params("kind")}}); err != nil {
 		return err
@@ -583,4 +594,10 @@ func (m *Module) deleteLine(c fiber.Ctx) error {
 		return err
 	}
 	return c.SendStatus(204)
+}
+
+// touch bumps an activity's updated_at (not its version) after its lines changed, so /v1/work-sync sends it again.
+func touch(c fiber.Ctx, tx pgx.Tx, id uuid.UUID) error {
+	_, err := tx.Exec(c, `UPDATE activities SET updated_at=now() WHERE id=$1`, id)
+	return err
 }

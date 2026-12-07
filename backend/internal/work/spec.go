@@ -84,6 +84,19 @@ var (
 		"plot_id": {"t.plot_id", 1}, "plant_id": {"t.plant_id", 1}}
 )
 
+// anyPlace is withPlace for activities: a place filter matches any place of a multi-place record
+// (activity_places = the row's own place + activity_targets), not only the first.
+func anyPlace(m map[string]filterDef) map[string]filterDef {
+	out := map[string]filterDef{}
+	for k := range placeFilt {
+		out[k] = filterDef{"ARRAY(SELECT ap." + k + " FROM activity_places ap WHERE ap.activity_id = t.id)", 5}
+	}
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
 func withPlace(m map[string]filterDef) map[string]filterDef {
 	out := map[string]filterDef{}
 	for k, v := range placeFilt {
@@ -164,7 +177,7 @@ var entities = map[string]*entity{
 		sorts: map[string]sortDef{"due_at": {dueSort, 1}, "priority": {priorityRank, 2}, "updated_at": {"t.updated_at", 1},
 			"created_at": {"t.created_at", 1}},
 		defSort: "due_at",
-		filters: withPlace(map[string]filterDef{"status": {"t.status", 0}, "type": {"t.type", 1}, "assignee_id": {"t.assignee_id", 1},
+		filters: anyPlace(map[string]filterDef{"status": {"t.status", 0}, "type": {"t.type", 1}, "assignee_id": {"t.assignee_id", 1},
 			"priority": {"t.priority", 0}, "due_at": {"t.due_at", 2}, "crop_batch_id": {"t.crop_batch_id", 1},
 			"schedule_id": {"t.schedule_id", 1}, "done_at": {"t.done_at", 2}}),
 		search: true,
