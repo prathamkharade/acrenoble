@@ -456,10 +456,12 @@ class _MergePickerState extends ConsumerState<_MergePicker> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: Text('Merge "${widget.item.name}" into', maxLines: 2, overflow: TextOverflow.ellipsis),
+    // the dialog scrolls: on a 320 px-tall phone with large text even a third of the screen is less than the field
+    scrollable: true,
     content: SizedBox(
       width: 420,
-      // a third of the screen, at most 360 px: a fixed 360 px did not fit landscape phones or large text
-      height: (MediaQuery.sizeOf(context).height * 0.33).clamp(100, 360),
+      // a third of the screen, 200..360 px (search field + a few results); the dialog scrolls when that is too tall
+      height: (MediaQuery.sizeOf(context).height * 0.33).clamp(200, 360),
       child: Column(
         children: [
           TextField(

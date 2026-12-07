@@ -1,4 +1,4 @@
-// End-to-end test for milestones M0–M9: the real app (Android emulator locally, Chrome in CI) against the real API.
+// End-to-end test for milestones M0–M10: the real app (Android emulator locally, Chrome in CI) against the real API.
 //
 // UI steps drive screens that exist; steps whose screens are not built yet (role/member editor,
 // farmer catalogue picker) call the API with the user's own login and are marked [API].
@@ -162,6 +162,29 @@ class Api {
     }
   }
 
+  /// Platform admin sign-in for API calls (password + a fresh TOTP code).
+  static Future<Api> loginAdmin() async {
+    final code = await freshTotp();
+    final r = await _patient(
+      () => _dio.post<Map<String, dynamic>>(
+        '/v1/auth/login',
+        data: {'username': _adminUser, 'password': _adminPassword, 'totp_code': code},
+      ),
+    );
+    expect(r.statusCode, 200, reason: 'admin login: ${r.data}');
+    return Api._(r.data!['access_token'] as String);
+  }
+
+  /// A sensor posting with its device token (no user session).
+  static Future<(int, Map<String, dynamic>)> ingest(String deviceToken, Object body) async {
+    final r = await _dio.post<Map<String, dynamic>>(
+      '/v1/ingest',
+      data: body,
+      options: Options(headers: {'Authorization': 'Bearer $deviceToken'}),
+    );
+    return (r.statusCode!, r.data ?? const <String, dynamic>{});
+  }
+
   static Future<Api> login(String username, String password) async {
     final r = await _patient(
       () => _dio.post<Map<String, dynamic>>('/v1/auth/login', data: {'username': username, 'password': password}),
@@ -263,7 +286,7 @@ Future<(String, String)> enrolViaUi(WidgetTester t, String code) async {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('M0–M9: enrol, permissions, farm, tasks, stock, spray, money, harvest, sales, trace, machines, weather, insights, cover', (t) async {
+  testWidgets('M0–M10: enrol, permissions, farm, tasks, stock, spray, money, harvest, sales, trace, machines, weather, insights, cover, sensors', (t) async {
     try {
       await _flow(t);
     } on _Stop {
@@ -649,7 +672,14 @@ Future<void> _flow(WidgetTester t) async {
       await t.tap(find.text('Today').last);
       await pumpUntil(t, find.byKey(const Key('record')));
       await settle(t);
-      await t.tap(find.byKey(const Key('record')));
+      await noSnackBar(t);
+      // A tap during a closing dialog's animation (e.g. the PPE prompt) can be swallowed: retry a few times.
+      for (var i = 0; i < 4 && find.byKey(const Key('record-activity')).evaluate().isEmpty; i++) {
+        await t.tap(find.byKey(const Key('record')));
+        for (var j = 0; j < 15 && find.byKey(const Key('record-activity')).evaluate().isEmpty; j++) {
+          await t.pump(const Duration(milliseconds: 200));
+        }
+      }
       await pumpUntil(t, find.byKey(const Key('record-activity')));
       await t.tap(find.byKey(const Key('record-activity')));
       await pumpUntil(t, find.byKey(const Key('record-place')));
@@ -1154,6 +1184,113 @@ Future<void> _flow(WidgetTester t) async {
     expect(stD, 204);
     final (_, back) = await a.call('GET', '/v1/activities/${coverTask['id']}');
     expect(back['assignee_id'], raviId);
+
+    // ===== M10: admin moves the farm to a plan with sensors (API) -> add a soil sensor in the UI, read its one-time
+    // token from the dialog -> the "device" posts dry soil with that token -> the API's worker opens an alert ->
+    // the sensor sheet shows 9.5 % and the alert inbox shows it
+    step('API admin plan with sensors');
+    final admin = await Api.loginAdmin();
+    final (_, orgs) = await admin.call('GET', '/v1/admin/orgs?q=$codeA');
+    final orgA = (orgs['items'] as List).cast<Map<String, dynamic>>().singleWhere((o) => o['code'] == codeA);
+    final (_, plans) = await admin.call('GET', '/v1/admin/plans');
+    final large = (plans['items'] as List).cast<Map<String, dynamic>>().singleWhere((p) => p['code'] == 'large');
+    final (stPl, pl) = await admin.call('PATCH', '/v1/admin/orgs/${orgA['id']}', {'plan_id': large['id'], 'version': orgA['version']});
+    expect(stPl, 200, reason: '$pl');
+
+    Future<void> openMore(String key, Key ready) async {
+      await t.tap(find.text('Settings').last);
+      await settle(t);
+      while (find.byTooltip('Back').evaluate().isNotEmpty) {
+        await t.tap(find.byTooltip('Back').last);
+        await settle(t);
+      }
+      // the More list is lazy and keeps its scroll position (M9 left it at Records): back to the top first
+      await pumpUntil(t, find.byType(ListView));
+      await t.fling(find.byType(ListView).first, const Offset(0, 2000), 3000);
+      await settle(t);
+      for (var i = 0; i < 20 && find.byKey(Key(key)).evaluate().isEmpty; i++) {
+        await t.drag(find.byType(ListView).first, const Offset(0, -200));
+        await settle(t);
+      }
+      await t.ensureVisible(find.byKey(Key(key)));
+      await settle(t);
+      await t.tap(find.byKey(Key(key)));
+      await pumpUntil(t, find.byKey(ready));
+      await settle(t);
+      await noSnackBar(t);
+    }
+
+    step('sensors UI: add a soil sensor, token shown once');
+    await openMore('more-assets', const Key('assets-add'));
+    await t.tap(find.text('Sensors'));
+    await pumpUntil(t, find.byKey(const Key('sensor-add')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('sensor-add')));
+    await pumpUntil(t, find.byKey(const Key('sensor-model')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('sensor-model')));
+    await settle(t);
+    await t.tap(find.textContaining('Soil moisture + temperature').last);
+    await settle(t);
+    final devEui = '70b3d5${run.toString().padLeft(10, '0')}';
+    await typeInto(t, find.byKey(const Key('sensor-ext')), devEui);
+    await typeInto(t, find.byKey(const Key('sensor-name')), 'Soil $run');
+    await t.tap(find.byKey(const Key('sensor-save')));
+    await pumpUntil(t, find.byKey(const Key('sensor-token')));
+    final token = (find.byKey(const Key('sensor-token')).evaluate().single.widget as SelectableText).data!;
+    expect(token, startsWith('dv_'));
+    await t.tap(find.byKey(const Key('sensor-token-done')));
+    await pumpUntil(t, find.byKey(Key('sensor-Soil $run')));
+    final (_, devs) = await a.call('GET', '/v1/devices');
+    final dev = (devs['items'] as List).cast<Map<String, dynamic>>().single;
+    expect(dev['ext_id'], devEui);
+    expect(dev.containsKey('token'), isFalse, reason: 'the token is never listed');
+
+    step('device posts dry soil -> reading + alert');
+    final ts = DateTime.now().toUtc();
+    final (stIng, ing) = await Api.ingest(token, {
+      'battery': 87,
+      'readings': [
+        for (var i = 2; i >= 0; i--)
+          {
+            'ts': ts.subtract(Duration(minutes: i)).toIso8601String(),
+            'values': {'moisture_15': 9.5, 'moisture_45': 28, 'temp_15': 24.5, 'ec_15': 0.6},
+          },
+      ],
+    });
+    expect(stIng, 202, reason: '$ing');
+    expect(ing['accepted'], 12, reason: '$ing');
+    await () async {
+      for (var i = 0; i < 75; i++) {
+        await t.pump(const Duration(milliseconds: 200));
+        final (_, al) = await a.call('GET', '/v1/alerts?rule=reading_out_of_range');
+        if ((al['items'] as List).isNotEmpty) return;
+      }
+      throw TestFailure('no reading_out_of_range alert (worker job sensors.alerts)');
+    }();
+
+    step('sensors UI: sheet shows the dry reading');
+    await openMore('more-assets', const Key('assets-add'));
+    await t.tap(find.text('Sensors'));
+    await pumpUntil(t, find.byKey(Key('sensor-Soil $run')));
+    await settle(t);
+    expect(find.descendant(of: find.byKey(Key('sensor-Soil $run')), matching: find.text('Battery 87%')), findsOneWidget);
+    await t.tap(find.byKey(Key('sensor-Soil $run')));
+    await pumpUntil(t, find.byKey(const Key('sensor-metric-moisture_15')));
+    await settle(t);
+    expect(
+      find.descendant(of: find.byKey(const Key('sensor-metric-moisture_15')), matching: find.text('9.5 %')),
+      findsOneWidget,
+    );
+    expect(find.text('Alert below 15'), findsOneWidget);
+    await t.tapAt(const Offset(10, 10)); // close the sheet
+    await settle(t);
+
+    step('alerts UI: dry soil alert');
+    await openMore('more-insights', const Key('insights-recompute'));
+    await t.tap(find.text('Alerts'));
+    await pumpUntil(t, find.textContaining('Soil $run'));
+    expect(find.textContaining('9.5 %, below 15'), findsOneWidget);
     step('ALL DONE');
   }
 }

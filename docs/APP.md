@@ -323,8 +323,14 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
   value + bounds per metric, add sensor → token shown once). Milestone check `TestSensorsFlow`: simulator posts dry soil
   (9.5 % < 15) → 3 readings on the meter + queued job opens reading_out_of_range; wet soil resolves it; every catalogue
   model simulated end to end (5 readings × each metric accepted, none rejected); passed 3 runs in a row. Go: all tests
-  incl. e2e pass on PG 18, go vet clean; Flutter 832/832 (36 new screen-size cases), analyze clean. Not run: Android
-  e2e for the Sensors tab, govulncheck (same reason as M9); no new dependencies.
+  incl. e2e pass on PG 18, go vet clean; Flutter 832/832 (36 new screen-size cases), analyze clean. Follow-up 2026-12-07: govulncheck (`go run …@latest`, Go 1.27.4): no vulnerabilities. Android UI e2e now
+  covers M10 (M0–M10, ~5.5 min): admin moves the org to a plan with sensors (API) → Machines & water → Sensors → add a
+  soil sensor (UI) → token read from the one-time dialog → the "device" posts dry soil with it → the API worker opens
+  reading_out_of_range → the sensor sheet shows 9.5 % with "Alert below 15" and Alerts lists it. Fixed: the e2e
+  Record button tap could be swallowed by a closing dialog (retry). Screen matrix grew to 9 sizes (+ 568×320,
+  1280×800, 1920×1080), which found the admin merge dialog overflowing on a 568×320 phone at 1.5× text (dialog
+  now scrolls, list ≥ 200 px). Flutter 1231/1231, analyze clean, web release build OK, Android e2e passed 3 runs
+  in a row. iOS not run (no macOS).
 - Next: **M10b** (automation after sensors run in the field) or **M11** (demo account, hosting) — pick at session start.
 - Open TODOs: (30) M10 scope cuts: no vendor-cloud pollers (solar inverter, pump starter models exist with the `json`
   decoder; data must be pushed to `/v1/ingest` for now); solar < 70 % of the 7-day median rule not built; readings and

@@ -314,7 +314,10 @@ const _sizes = <String, Size>{
   'large phone 412×915': Size(412, 915),
   'phone landscape 800×360': Size(800, 360),
   'tablet 800×1280': Size(800, 1280),
+  'small phone landscape 568×320': Size(568, 320),
+  'tablet landscape 1280×800': Size(1280, 800),
   'laptop 1366×768': Size(1366, 768),
+  'desktop 1920×1080': Size(1920, 1080),
 };
 
 Future<void> _pump(WidgetTester t, Size size, Widget page, {double scale = 1, String lang = 'en'}) async {
@@ -416,6 +419,9 @@ void main() {
             await t.tap(find.text(lang == 'hi' ? 'छिड़काव' : 'Spray').last);
             await t.pumpAndSettle();
             expect(find.byKey(const Key('record-product')), findsOneWidget);
+            await t.ensureVisible(find.byKey(const Key('record-product')));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('record-product')).hitTestable(), findsOneWidget, reason: 'product reachable');
             await t.tap(find.byKey(const Key('record-product')));
             await t.pumpAndSettle();
             await t.tap(find.textContaining('Imidacloprid').last);

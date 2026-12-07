@@ -67,7 +67,10 @@ const _sizes = {
   'phone 412×915': Size(412, 915),
   'phone landscape 800×360': Size(800, 360),
   'tablet 800×1280': Size(800, 1280),
+  'small phone landscape 568×320': Size(568, 320),
+  'tablet landscape 1280×800': Size(1280, 800),
   'laptop 1366×768': Size(1366, 768),
+  'desktop 1920×1080': Size(1920, 1080),
 };
 
 Future<void> _pump(WidgetTester t, Size size, double scale) async {
@@ -133,6 +136,9 @@ void main() {
     },
     'Catalogue: merge dialog': (t) async {
       await _tab(t, 'Catalogue');
+      await t.ensureVisible(find.byType(PopupMenuButton<String>).first);
+      await t.pumpAndSettle();
+      expect(find.byType(PopupMenuButton<String>).first.hitTestable(), findsOneWidget, reason: 'row menu reachable');
       await t.tap(find.byType(PopupMenuButton<String>).first);
       await t.pumpAndSettle();
       await t.tap(find.text('Merge into…'));
