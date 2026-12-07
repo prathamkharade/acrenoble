@@ -103,6 +103,7 @@ func TestStructureFlow(t *testing.T) {
 	require.Equal(t, float64(1), plants["items"].([]any)[0].(map[string]any)["pos_no"], "snake numbering: row 2 counts right to left")
 
 	etag := func(tok string, match string) (int, string) {
+		hit(app, "GET", "/v1/plots/"+plotID+"/plants")
 		req := httptest.NewRequest("GET", "/v1/plots/"+plotID+"/plants", nil)
 		req.Header.Set("Authorization", "Bearer "+tok)
 		if match != "" {

@@ -15,6 +15,7 @@ class MoneyListController extends PagedNotifier<MoneyRow> {
   ListQuery get initialQuery => switch (key.path) {
     '/v1/people' => const ListQuery(sort: 'name', filters: {'active': 'true'}),
     '/v1/worker-ledger' => ListQuery(sort: '-date', filters: {'person_id': ?key.person}),
+    '/v1/budgets' => const ListQuery(sort: '-period_from'), // budgets have no date (API sorts: period_from, updated_at)
     _ => const ListQuery(sort: '-date'),
   };
 

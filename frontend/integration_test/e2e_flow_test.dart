@@ -9,6 +9,7 @@
 //     -d chrome --web-port 5000 --web-browser-flag=--headless=new \
 //     --dart-define=E2E_ADMIN_USER=e2eadmin --dart-define=E2E_ADMIN_PASSWORD=... --dart-define=E2E_TOTP_SECRET=...
 // CI runs exactly this (.github/workflows/ci.yml, job e2e-web).
+import 'dart:async';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:app/app/app.dart';
@@ -17,6 +18,7 @@ import 'package:app/core/config/env.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -1241,7 +1243,8 @@ Future<void> _flow(WidgetTester t) async {
     });
     expect(stPl, 200, reason: '$pl');
 
-    Future<void> openMore(String key, Key ready) async {
+    /// [ready] is the Key (or a Finder) that shows the page is open.
+    Future<void> openMore(String key, Object ready) async {
       await t.tap(find.text('Settings').last);
       await settle(t);
       while (find.byTooltip('Back').evaluate().isNotEmpty) {
@@ -1259,7 +1262,7 @@ Future<void> _flow(WidgetTester t) async {
       await t.ensureVisible(find.byKey(Key(key)));
       await settle(t);
       await t.tap(find.byKey(Key(key)));
-      await pumpUntil(t, find.byKey(ready));
+      await pumpUntil(t, ready is Finder ? ready : find.byKey(ready as Key));
       await settle(t);
       await noSnackBar(t);
     }
@@ -1468,6 +1471,202 @@ Future<void> _flow(WidgetTester t) async {
     expect(find.text('start · blocked'), findsOneWidget);
     await t.tapAt(const Offset(10, 10));
     await settle(t);
+
+    // ===== M10c-B9: the screens built in M10c-B2…B8, each opened on the phone, with one write checked via the API
+    Future<void> goTab(String tab) async {
+      while (find.byTooltip('Back').evaluate().isNotEmpty) {
+        await t.tap(find.byTooltip('Back').last);
+        await settle(t);
+      }
+      await noSnackBar(t); // a snackbar sits over the bottom bar
+      FocusManager.instance.primaryFocus?.unfocus(); // and so does the keyboard left by the last form
+      await t.pump(const Duration(seconds: 1));
+      await settle(t);
+      await t.tap(find.text(tab).last);
+      await settle(t);
+      // each tab keeps its own page stack: an earlier step may have left a page open there
+      while (find.byTooltip('Back').evaluate().isNotEmpty) {
+        await t.tap(find.byTooltip('Back').last);
+        await settle(t);
+      }
+    }
+
+    // the lists are lazy: scroll the page's vertical list until the row is built and on screen
+    Future<void> scrollTo(Finder f) async {
+      final vertical = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down);
+      if (f.evaluate().isEmpty) {
+        await t.scrollUntilVisible(f, 200, scrollable: vertical.last);
+      }
+      await t.ensureVisible(f);
+      await settle(t);
+    }
+
+    Future<Map<String, dynamic>> pollApi(String path, bool Function(Map<String, dynamic>) ok, String what) async {
+      for (var i = 0; i < 50; i++) {
+        await t.pump(const Duration(milliseconds: 200));
+        final (_, out) = await a.call('GET', path);
+        if (ok(out)) return out;
+      }
+      throw TestFailure('$what never reached the API ($path)');
+    }
+
+    step('team UI: members list + role editor rename');
+    await openMore('more-team', const Key('team-add-member'));
+    await pumpUntil(t, find.byKey(const Key('member-Ravi')));
+    await t.tap(find.text('Roles').last);
+    await pumpUntil(t, find.byType(ListTile));
+    await settle(t);
+    await scrollTo(find.byKey(const Key('role-Helper')));
+    await t.tap(find.byKey(const Key('role-Helper')));
+    await pumpUntil(t, find.byKey(const Key('role-name')));
+    await settle(t);
+    await typeInto(t, find.byKey(const Key('role-name')), 'Helper $run');
+    await scrollTo(find.byKey(const Key('role-save')));
+    await t.tap(find.byKey(const Key('role-save')));
+    await pollApi(
+      '/v1/org/roles',
+      (o) => (o['items'] as List).any((r) => (r as Map)['name'] == 'Helper $run'),
+      'role rename',
+    );
+
+    step('notifications UI: morning summary off');
+    await openMore('more-notifications', const Key('notify-digest'));
+    await t.tap(find.byKey(const Key('notify-digest')));
+    await pollApi('/v1/me/notifications', (o) => o['digest'] == false, 'digest off');
+
+    step('alerts & costs UI: yield drop threshold 35 %');
+    await openMore('more-alert-settings', const Key('setting-yield_drop_pct'));
+    await scrollTo(find.byKey(const Key('setting-yield_drop_pct')));
+    await typeInto(t, find.byKey(const Key('setting-yield_drop_pct')), '35');
+    await scrollTo(find.byKey(const Key('settings-save')));
+    await t.tap(find.byKey(const Key('settings-save')));
+    await pollApi(
+      '/v1/insights/settings',
+      (o) => ((o['thresholds'] as Map?)?['yield_drop_pct'] as num?) == 35,
+      'threshold',
+    );
+
+    step('money UI: add a budget');
+    await goTab('Money');
+    await t.ensureVisible(find.text('Budgets').last);
+    await settle(t);
+    await t.tap(find.text('Budgets').last);
+    await pumpUntil(t, find.byKey(const Key('money-add-budget')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('money-add-budget')));
+    await pumpUntil(t, find.byKey(const Key('budget-name')));
+    await settle(t);
+    await typeInto(t, find.byKey(const Key('budget-name')), 'Spray budget $run');
+    await typeInto(t, find.byKey(const Key('budget-amount')), '25000');
+    await t.ensureVisible(find.byKey(const Key('budget-save')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('budget-save')));
+    await pollApi(
+      '/v1/budgets',
+      (o) => (o['items'] as List).any((b) => (b as Map)['name'] == 'Spray budget $run' && b['amount'] == 25000),
+      'budget',
+    );
+
+    step('work UI: board view, task page rename');
+    await goTab('Work');
+    await t.pump(const Duration(seconds: 2));
+    if (find.byKey(const Key('task-view')).evaluate().isEmpty) {
+      debugPrint('E2E SCREEN: ${find.byType(Text).evaluate().map((e) => (e.widget as Text).data).whereType<String>().take(40).join(' | ')}');
+    }
+    await pumpUntil(t, find.byKey(const Key('task-view')));
+    await t.tap(find.byIcon(Icons.view_kanban_outlined)); // the Board segment
+    await pumpUntil(t, find.byKey(const Key('board-todo')));
+    await settle(t);
+    // open the task page by its route (row → page navigation is covered by widget tests; the list is long here)
+    unawaited(GoRouter.of(t.element(find.byKey(const Key('task-view')))).push('/work/task/${coverTask['id']}'));
+    await pumpUntil(t, find.byKey(const Key('task-title')));
+    await settle(t);
+    await typeInto(t, find.byKey(const Key('task-title')), 'Cover renamed $run');
+    await t.tap(find.byKey(const Key('task-save')));
+    await pollApi('/v1/activities/${coverTask['id']}', (o) => o['title'] == 'Cover renamed $run', 'task rename');
+
+    step('work UI: crop batch page');
+    await goTab('Work');
+    await t.tap(find.text('Crop batches').last);
+    await pumpUntil(t, find.byType(ListTile));
+    await settle(t);
+    await scrollTo(find.byKey(Key('batch-${batch['id']}')));
+    await t.tap(find.byKey(Key('batch-${batch['id']}')));
+    await pumpUntil(t, find.byKey(const Key('batch-detail')));
+    expect(find.byKey(const Key('batch-log-stage')), findsOneWidget);
+    expect(find.textContaining('Batch $run'), findsWidgets);
+
+    step('records UI: add a risk');
+    await openMore('more-records', const Key('records-away'));
+    await t.ensureVisible(find.text('Risks'));
+    await settle(t);
+    await t.tap(find.text('Risks'));
+    await pumpUntil(t, find.byKey(const Key('records-add-risks')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('records-add-risks')));
+    await pumpUntil(t, find.byKey(const Key('risks-description')));
+    await settle(t);
+    await typeInto(t, find.byKey(const Key('risks-description')), 'Pump house flooding $run');
+    await t.ensureVisible(find.byKey(const Key('risks-save')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('risks-save')));
+    await pumpUntil(t, find.text('Pump house flooding $run'));
+    await pollApi(
+      '/v1/risks',
+      (o) => (o['items'] as List).any((r) => (r as Map)['description'] == 'Pump house flooding $run'),
+      'risk',
+    );
+
+    step('machines UI: asset page with its plan');
+    await openMore('more-assets', const Key('assets-add'));
+    await t.tap(find.byKey(Key('asset-Tractor $run')));
+    await pumpUntil(t, find.byKey(const Key('asset-open')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('asset-open')));
+    await pumpUntil(t, find.byKey(const Key('asset-edit')));
+    await settle(t);
+    await scrollTo(find.text('Oil change'));
+    expect(find.text('Oil change'), findsWidgets);
+
+    step('meters UI: meter page chart');
+    await openMore('more-assets', const Key('assets-add'));
+    await t.tap(find.text('Meters'));
+    await pumpUntil(t, find.byKey(Key('meter-Hours $run')));
+    await settle(t);
+    await t.tap(find.byKey(Key('meter-Hours $run')));
+    await pumpUntil(t, find.byKey(const Key('meter-bucket')));
+    await pumpUntil(t, find.byWidgetPredicate((w) => w.key == const Key('meter-chart') || w.key == const Key('meter-no-data')));
+
+    step('sensors UI: device page, ingest keys, vendor clouds');
+    await openMore('more-assets', const Key('assets-add'));
+    await t.ensureVisible(find.text('Sensors'));
+    await settle(t);
+    await t.tap(find.text('Sensors'));
+    await pumpUntil(t, find.byKey(Key('sensor-Soil $run')));
+    await settle(t);
+    await t.tap(find.byKey(Key('sensor-Soil $run')));
+    await pumpUntil(t, find.byKey(const Key('sensor-open')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('sensor-open')));
+    await pumpUntil(t, find.byKey(const Key('device-metric-moisture_15')));
+    await settle(t);
+    await t.tap(find.byTooltip('Back').last);
+    await settle(t);
+    await t.tap(find.byTooltip('Ingest keys'));
+    await pumpUntil(t, find.byKey(const Key('key-add')));
+    await settle(t);
+    await t.tap(find.byTooltip('Back').last);
+    await settle(t);
+    await t.tap(find.byTooltip('Vendor clouds'));
+    await pumpUntil(t, find.byKey(const Key('vendor-add')));
+    await settle(t);
+
+    // The e2e API runs without ANTHROPIC_API_KEY (no live Claude calls here): the page says so instead of a chat.
+    step('ask UI: server without a Claude key says so');
+    await openMore('more-ask', find.text('Ask your farm is not set up on this server.'));
+    expect(find.byKey(const Key('ask-input')), findsNothing);
+    await goTab('Today');
+
     step('ALL DONE');
   }
 }

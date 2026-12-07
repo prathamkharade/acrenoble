@@ -50,9 +50,11 @@ jobs:
       - run: dart pub global run very_good_cli:very_good packages check licenses --allowed="MIT,BSD-2-Clause,BSD-3-Clause,Apache-2.0,ISC,Zlib,MPL-2.0,OFL-1.1"
       - run: flutter build web --release --wasm --no-web-resources-cdn --dart-define=ENV=prod
 
-  # Browser end-to-end (M0 + M1): real app in Chrome against the real API and Postgres.
+  # Browser end-to-end (M0–M10c, same flow as the Android e2e): real app in Chrome against the real API and Postgres.
+  # Hard limit per docs/TESTING.md: a hung Chrome run is stopped instead of eating the 6 h default.
   e2e-web:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:18-alpine

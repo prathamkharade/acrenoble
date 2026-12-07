@@ -448,8 +448,12 @@ func (m *Module) revokeSession(c fiber.Ctx) error {
 	if err != nil {
 		return httpx.ErrNotFound
 	}
-	if _, err := m.d.DB.Exec(c, `UPDATE sessions SET revoked_at=now() WHERE id=$1 AND user_id=$2`, id, httpx.UserID(c)); err != nil {
+	tag, err := m.d.DB.Exec(c, `UPDATE sessions SET revoked_at=coalesce(revoked_at, now()) WHERE id=$1 AND user_id=$2`, id, httpx.UserID(c))
+	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return httpx.ErrNotFound // someone else's session (or none): 404, as for any other org's id
 	}
 	return c.SendStatus(204)
 }

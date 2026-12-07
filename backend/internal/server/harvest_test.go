@@ -118,6 +118,14 @@ func TestHarvestFlow(t *testing.T) {
 	require.Equal(t, p1["id"], lot["sources"].([]any)[0].(map[string]any)["plot_id"], "ancestors derived")
 	st, _ = call(t, app, "GET", "/v1/lots/"+lotID, b, nil)
 	require.Equal(t, http.StatusNotFound, st)
+	// B9: lot list + a note on the lot
+	st, out = call(t, app, "GET", "/v1/lots", a, nil)
+	require.Equal(t, http.StatusOK, st, out)
+	require.Len(t, out["items"], 1)
+	st, out = call(t, app, "PATCH", "/v1/lots/"+lotID, a, map[string]any{"notes": "Cold store shelf 3", "version": lot["version"]})
+	require.Equal(t, http.StatusOK, st, out)
+	require.Equal(t, "Cold store shelf 3", out["notes"])
+	lot = out
 
 	// ---- sale: 40 kg @ 50 to a buyer
 	buyer := post(a, "/v1/parties", map[string]any{"kind": "buyer", "name": "Mandi Traders"})

@@ -59,6 +59,7 @@ func call(t *testing.T, app *fiber.App, method, path, bearer string, body any) (
 		b, _ := json.Marshal(body)
 		r = bytes.NewReader(b)
 	}
+	hit(app, method, path)
 	req := httptest.NewRequest(method, path, r)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Client", "mobile")
@@ -136,6 +137,7 @@ func TestAuthNotesPrivacyFlow(t *testing.T) {
 	// privacy
 	st, _ = call(t, app, "PUT", "/v1/me/consents", access, map[string]any{"purpose": "marketing", "granted": true})
 	require.Equal(t, http.StatusOK, st)
+	hit(app, "GET", "/v1/me/export")
 	req := httptest.NewRequest("GET", "/v1/me/export", nil)
 	req.Header.Set("Authorization", "Bearer "+access)
 	resp, err := app.Test(req)

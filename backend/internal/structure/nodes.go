@@ -427,7 +427,12 @@ func (m *Module) delete(e *entity) fiber.Handler {
 			}
 		}
 		if slices.Contains(e.children, "plants") || e.table == "plots" {
-			if _, err := tx.Exec(c, `UPDATE plots SET plants_version=plants_version+1 WHERE org_id=$2 AND (id=$1 OR `+childCol[e.table]+`=$1)`, id, org); err != nil {
+			// a plot bumps itself; a parent (field) bumps its plots. plots has no plot_id column (that was a 500 until B9).
+			where := `id=$1`
+			if e.table != "plots" {
+				where = childCol[e.table] + `=$1`
+			}
+			if _, err := tx.Exec(c, `UPDATE plots SET plants_version=plants_version+1 WHERE org_id=$2 AND `+where, id, org); err != nil {
 				return err
 			}
 		}

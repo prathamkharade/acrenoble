@@ -112,6 +112,31 @@ func TestStockFlow(t *testing.T) {
 		"lines": []any{map[string]any{"item_id": itemID, "qty": 2, "price": 100}}})
 	require.Equal(t, "approved", small["status"])
 	require.NotContains(t, small, "total") // storekeeper has no see_money
+
+	// B9: a draft is edited, submitted and cancelled; a cancelled purchase can be deleted; the list shows them
+	draftBody := map[string]any{"party_id": party["id"], "lines": []any{map[string]any{"item_id": itemID, "qty": 1, "price": 10}}}
+	draft := post(a, "/v1/purchases", draftBody)
+	require.Equal(t, "draft", draft["status"])
+	draftID := draft["id"].(string)
+	st, out = call(t, app, "PATCH", "/v1/purchases/"+draftID, a, map[string]any{"party_id": party["id"], "invoice_no": "D-1",
+		"lines": []any{map[string]any{"item_id": itemID, "qty": 2, "price": 10}}, "version": draft["version"]})
+	require.Equal(t, http.StatusOK, st, out)
+	require.Equal(t, 20.0, out["total"])
+	st, out = call(t, app, "POST", "/v1/purchases/"+draftID+"/submit", a, map[string]any{})
+	require.Equal(t, http.StatusOK, st, out)
+	require.Equal(t, "approved", out["status"], "under the rule's amount")
+	st, out = call(t, app, "POST", "/v1/purchases/"+draftID+"/cancel", a, map[string]any{})
+	require.Equal(t, http.StatusOK, st, out)
+	require.Equal(t, "cancelled", out["status"])
+	st, out = call(t, app, "GET", "/v1/purchases?filter[status]=cancelled", a, nil)
+	require.Equal(t, http.StatusOK, st, out)
+	require.Len(t, out["items"], 1)
+	st, _ = call(t, app, "DELETE", "/v1/purchases/"+draftID, b, nil)
+	require.Equal(t, http.StatusNotFound, st, "another org's purchase")
+	st, _ = call(t, app, "DELETE", "/v1/purchases/"+small["id"].(string), a, nil)
+	require.Equal(t, http.StatusConflict, st, "an approved purchase stays")
+	st, _ = call(t, app, "DELETE", "/v1/purchases/"+draftID, a, nil)
+	require.Equal(t, http.StatusNoContent, st)
 	big := post(keeper, "/v1/purchases", map[string]any{"party_id": party["id"], "submit": true,
 		"lines": []any{map[string]any{"item_id": itemID, "qty": 100, "price": 150}}})
 	require.Equal(t, "pending", big["status"])
@@ -174,6 +199,22 @@ func TestStockFlow(t *testing.T) {
 	require.Equal(t, 24.0, chem["rei_hours"])
 	st, out = call(t, app, "POST", "/v1/activity-inputs/"+sprayID, a, map[string]any{"item_id": itemID, "qty": 10})
 	require.Equal(t, http.StatusCreated, st, out)
+	// B9: an input added by mistake is removed before the work is done
+	st, extra := call(t, app, "POST", "/v1/activity-inputs/"+sprayID, a, map[string]any{"item_id": itemID, "qty": 3})
+	require.Equal(t, http.StatusCreated, st, extra)
+	var extraID string
+	for _, x := range extra["items"].([]any) { // the answer is the activity's input list
+		if x.(map[string]any)["qty"] == 3.0 {
+			extraID = x.(map[string]any)["id"].(string)
+		}
+	}
+	require.NotEmpty(t, extraID, extra)
+	st, _ = call(t, app, "DELETE", "/v1/activity-inputs/"+sprayID+"/"+extraID, b, nil)
+	require.Equal(t, http.StatusNotFound, st)
+	st, out = call(t, app, "DELETE", "/v1/activity-inputs/"+sprayID+"/"+extraID, a, nil)
+	require.Contains(t, []int{http.StatusOK, http.StatusNoContent}, st, out)
+	_, out = call(t, app, "GET", "/v1/activity-inputs/"+sprayID, a, nil)
+	require.Len(t, out["items"], 1)
 	require.Equal(t, 102.0, balance(a, itemID)) // not issued until done
 	st, out = call(t, app, "PATCH", "/v1/activities/"+sprayID, a, map[string]any{"status": "done", "version": spray["version"]})
 	require.Equal(t, http.StatusUnprocessableEntity, st)

@@ -23,6 +23,7 @@ import (
 func callIdem(t *testing.T, app *fiber.App, path, bearer, key string, body any) (int, map[string]any, bool) {
 	t.Helper()
 	b, _ := json.Marshal(body)
+	hit(app, "POST", path)
 	req := httptest.NewRequest("POST", path, bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Client", "mobile")

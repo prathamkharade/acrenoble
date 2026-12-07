@@ -519,7 +519,23 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   affecting), go-licenses clean; Flutter 2641/2641 incl. b8_test (7) and screen matrix (+2 screens ×27; it caught the
   Ask empty states overflowing at 320 dp / large text); analyze clean; Android e2e (M0–M10b) regression passed after
   updating helpers for the longer More list (`revealMore`, sign-out row under the bottom bar).
-- Next: **M10c-B9** (battle test).
+- **M10c-B9 done (2026-12-07)**: battle test. No migration. API: route-coverage meter (`internal/server/
+  coverage_test.go`: the full package fails if any route is never called by an API e2e test); 139 of 385 routes had
+  no test → new `TestEndpointSweepB9` (list/read/edit/delete of every generic record, other org → 404, sessions,
+  logout, password reset, admin catalogue/org/owner/reference/plan/sensor-model edits, media 503 without storage)
+  + additions in stock/b5/harvest/automation tests; now 385/385. Bugs found and fixed: `DELETE /v1/plots/:id` was
+  always 500 (SQL used a `plot_id` column on plots); Money → Budgets showed "cannot sort by date" (client sort
+  `-period_from` now; test/b9_test.dart); `DELETE /v1/me/sessions/:id` answered 204 for someone else's session (now
+  404; it never revoked it). Android e2e extended to the B2–B8 screens (team + role editor, notifications, alerts &
+  costs, budgets, board + task page edit, crop batch page, risk form, asset/meter/device pages, ingest keys, vendor
+  clouds, Ask "not set up"); time limit 15 min (~8 min run). Screen matrix + Settings and Files (2457 cases). On-device
+  frame timing (TODO 13, numbers there). CI browser e2e job gets a 30 min limit.
+  Checks: full regression ×3 — Go all incl. API e2e on PG 18 3/3, Flutter 2696/2696 3/3, Android e2e 3/3; vet,
+  govulncheck (0 affecting), flutter analyze clean.
+  Not possible here (stays open): iOS (no macOS); real LoRaWAN/valve/pump hardware; a physical mid-range phone;
+  live FCM/OWM/Claude calls (need the user's keys); the CI browser e2e has never run on GitHub (nothing pushed);
+  media upload routes only tested as 503 (no object storage in tests; storage is a concrete S3 client).
+- Next: **M11** (demo org, seed, store readiness, Hindi pass, perf/cost audit, deploy).
 - Push not verified live: needs the user's Firebase project (service-account key for the server, client values in
   `env/*.env`); web push not built (needs a service worker + VAPID key).
 - Open TODOs: (31) M10b scope cuts: interlock editor and command history done in M10c-B7 (device page); per-device
@@ -532,7 +548,7 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   M10c-B7: readings + reading_daily in `/v1/export/*.csv` (CSV only, no JSON), meter/sensor charts (day/week/month,
   last year outline), device edit/new token/disable/delete, ingest-key screen, alert-bound editor; manual readings added for days older than 89 days after that day was rolled up are
   folded into reading_daily since M10c-B7 (on delete min/max/first/last of that day stay as they were); Android UI
-  e2e not extended to sensors (B9).
+  e2e covers the device page, ingest keys and vendor clouds since M10c-B9.
   (29) M9 scope cuts: document upload/open/edit, certification, inspection (+ findings), risk, ecology, training and
   cover-plan screens done in M10c-B7 (online only; the inspection page is pushed inside the records chunk, not a
   router route; ecology has no catalogue subject picker; knowledge `doc_ids`/inspection `corrective_ids` stay API-only); media DELETE 409 not covered by an
@@ -604,8 +620,10 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   renamed or deleted (no API).
   (13) M2 check deviation: the "≥ 50 fps on a mid-range device profile" check is a unit benchmark of the grid
   painter's CPU work per pan frame (50k plants, 3 zoom levels, ~1.2 ms/frame on the dev PC vs a 20 ms budget,
-  test/farm_test.dart); no on-device profile run yet — do one with `flutter run --profile` on a mid-range Android
-  before M11.
+  test/farm_test.dart). M10c-B9: on-device profile run `integration_test/perf_grid_test.dart` (50k plants, pan +
+  pinch, `flutter drive --profile`, docs/TESTING.md) on the Android 11 emulator: UI thread build p90 2.45 ms, p99
+  6.2 ms, 1 of 656 frames over 16 ms; raster p90 30 ms, but the emulator draws with a software GPU (swiftshader),
+  so raster says nothing about a phone. Still open: the same run on a physical mid-range phone (none here).
   (14) Area unit done in M10c-B2 (Settings picker; farm screens use the org's unit). Still acres: the admin plan
   limits line (desktop admin) and the server's `yield_per_acre` insight. Map shapes: move, vertex drag, add/remove a corner and
   free-hand outline done in M10c-B6 (the outline replaces the selected shape; no new shape from a drawing — add the

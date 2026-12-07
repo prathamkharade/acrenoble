@@ -12,7 +12,9 @@
 | Security headers | securityheaders.com, SSL Labs | prod URL | manual, per release |
 | Accessibility | TalkBack/VoiceOver, keyboard on web, `meetsGuideline` in widget tests | – | per feature |
 
-Rules: every bug fix gets a failing test first; every new endpoint gets a line in the e2e flow; CI must be green
+Rules: every bug fix gets a failing test first; every new endpoint gets a line in the e2e flow — enforced: when the whole `internal/server` package runs
+against a database, `coverage_test.go` fails if any API route was never called (list deliberate gaps in its
+`notCovered` map with a reason; full report with `ROUTE_COVERAGE_OUT=<file>`); CI must be green
 to deploy. Mock HTTP in Flutter tests by overriding `dioProvider` in `ProviderScope(overrides: [...])`.
 
 ## Which test to run, and how long it may take
@@ -25,7 +27,8 @@ Every run has a hard time limit. If a run is not finished inside its limit, stop
 | Screen sizes | any UI change | `flutter test test/responsive_test.dart` (every farmer screen and its dialogs, incl. farm map edit mode and Records, × 9 sizes 320×568 → 1920×1080 incl. 568×320 and 1280×800 landscape × text 1.0/1.5/Hindi 1.3; fails on overflow or a hidden key control) + `test/admin_responsive_test.dart` (admin panel: tabs, farm detail, enrol, merge, lookups with 25 lists × 9 sizes × text 1.0/1.5) | 90 s | 3 min |
 | Flutter unit/widget | every Flutter change | `flutter test test/<file>` · all: `flutter test` | < 1 min | 3 min |
 | API end-to-end (all milestones) | backend changes, end of milestone | `TEST_DATABASE_URL=… go test -count=1 -p 1 ./...` (DB: Postgres 18; M10 sensors: `-run TestSensorsFlow ./internal/server/`, ~6 s; M10b automation: `-run TestAutomationFlow`, ~5 s; M10c-B8 Ask your farm / vendor clouds / timed stops: `-run TestIntegrationsAIB8`, ~4 s, fake Claude + vendor servers; live OWM: `OPENWEATHER_API_KEY=… go test -run OWMLive ./internal/weather`) | ~65 s | 5 min |
-| Device end-to-end (M0–M10) | end of milestone, UI flows changed | `bash frontend/tool/e2e_android.sh` | ~5.5 min | 10 min (built into the script) |
+| Device end-to-end (M0–M10c) | end of milestone, UI flows changed | `bash frontend/tool/e2e_android.sh` | ~8 min | 15 min (built into the script) |
+| Frame timing on a device (profile mode) | grid/map rendering changed, before a release | `flutter drive --profile -d emulator-5554 --driver=test_driver/perf_driver.dart --target=integration_test/perf_grid_test.dart` (emulator must be running) | ~3 min | 8 min |
 | Browser end-to-end | CI | (CI) | 6+ min, slow | don't run locally by default |
 
 ### Device end-to-end on the Android emulator (the main UI check)

@@ -170,6 +170,12 @@ func TestStockMoneyHarvestB5(t *testing.T) {
 	require.Equal(t, "resolved", out["status"])
 	st, _ = call(t, app, "PATCH", "/v1/sale-complaints/"+cmp["id"].(string), b, map[string]any{"status": "open", "version": 2})
 	require.Equal(t, http.StatusNotFound, st, "another org's complaint")
+	// B9: list by sale, then delete
+	st, out = call(t, app, "GET", "/v1/sale-complaints?filter[sale_id]="+saleID, a, nil)
+	require.Equal(t, http.StatusOK, st, out)
+	require.Len(t, out["items"], 1)
+	st, _ = call(t, app, "DELETE", "/v1/sale-complaints/"+cmp["id"].(string), a, nil)
+	require.Equal(t, http.StatusNoContent, st)
 	st, out = call(t, app, "POST", "/v1/sale-complaints", b, map[string]any{"sale_id": saleID, "kind": "quality"})
 	require.Equal(t, http.StatusUnprocessableEntity, st, "another org's sale")
 

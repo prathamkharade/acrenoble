@@ -25,6 +25,7 @@ import (
 
 func rawGet(t *testing.T, app *fiber.App, path, tok string) (int, string) {
 	t.Helper()
+	hit(app, "GET", path)
 	req := httptest.NewRequest("GET", path, nil)
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("X-Client", "mobile")

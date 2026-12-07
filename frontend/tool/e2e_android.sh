@@ -12,7 +12,7 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 AVD=${E2E_AVD:-acre_api30}
-TEST_TIMEOUT=${E2E_TIMEOUT:-600}   # seconds for build + test; the run is killed after this
+TEST_TIMEOUT=${E2E_TIMEOUT:-900}   # seconds for build + test; the run is killed after this
 BOOT_TIMEOUT=180
 LOG_DIR=${E2E_LOG_DIR:-$ROOT/frontend/build/e2e}
 mkdir -p "$LOG_DIR"
@@ -79,7 +79,7 @@ set +e
 timeout "$TEST_TIMEOUT" flutter test integration_test/e2e_flow_test.dart -d emulator-5554 \
   --dart-define=ENV=dev --dart-define=API_BASE_URL=http://10.0.2.2:8080 \
   --dart-define=E2E_ADMIN_USER=e2eadmin --dart-define=E2E_ADMIN_PASSWORD="$ADMIN_PW" \
-  --dart-define=E2E_TOTP_SECRET="$SECRET" "$@" 2>&1 | tee "$LOG" | grep --line-buffered -E "E2E STEP|E2E failed|Built |All tests passed|Some tests failed"
+  --dart-define=E2E_TOTP_SECRET="$SECRET" "$@" 2>&1 | tee "$LOG" | grep --line-buffered -E "E2E STEP|E2E SCREEN|E2E failed|Built |All tests passed|Some tests failed"
 rc=${PIPESTATUS[0]}
 set -e
 if [ "$rc" = 124 ]; then echo "TIMED OUT after ${TEST_TIMEOUT}s (last step above). Log: $LOG" >&2

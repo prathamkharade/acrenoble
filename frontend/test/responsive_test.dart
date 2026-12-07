@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:app/core/access/org_access.dart';
 import 'package:app/core/format/area_units.dart';
 import 'package:app/core/format/org_format.dart';
+import 'package:app/core/network/api_client.dart';
 import 'package:app/core/offline/outbox.dart';
 import 'package:app/core/pagination/paged.dart';
 import 'package:app/core/push/push.dart';
@@ -17,6 +18,7 @@ import 'package:app/features/assets/presentation/device_page.dart';
 import 'package:app/features/assets/presentation/ingest_keys_page.dart';
 import 'package:app/features/assets/presentation/meter_page.dart';
 import 'package:app/features/assets/presentation/vendor_connections_page.dart';
+import 'package:app/features/auth/application/auth_controller.dart';
 import 'package:app/features/auth/presentation/change_password_page.dart';
 import 'package:app/features/auth/presentation/sign_in_page.dart';
 import 'package:app/features/farm/data/farm_repository.dart';
@@ -33,6 +35,7 @@ import 'package:app/features/harvest/presentation/sale_page.dart';
 import 'package:app/features/insights/data/insights_repository.dart';
 import 'package:app/features/insights/presentation/ask_page.dart';
 import 'package:app/features/insights/presentation/insights_page.dart';
+import 'package:app/features/media/media_page.dart';
 import 'package:app/features/money/data/money_repository.dart';
 import 'package:app/features/money/presentation/money_page.dart';
 import 'package:app/features/money/presentation/payment_form_page.dart';
@@ -42,6 +45,7 @@ import 'package:app/features/records/presentation/documents.dart' show Inspectio
 import 'package:app/features/records/presentation/records_page.dart';
 import 'package:app/features/settings/alert_settings_page.dart';
 import 'package:app/features/settings/notifications_page.dart';
+import 'package:app/features/settings/settings_page.dart';
 import 'package:app/features/stock/data/stock_repository.dart';
 import 'package:app/features/stock/presentation/approval_rules_page.dart';
 import 'package:app/features/stock/presentation/approvals_page.dart';
@@ -506,6 +510,29 @@ class _Prefs extends NotifyPrefsNotifier {
   Future<NotifyPrefs> build() async => const NotifyPrefs(alerts: true, digest: false, tasks: true, serverOn: false);
 }
 
+class _SignedInOwner extends AuthController {
+  @override
+  AuthState build() => const AuthSignedIn(User(id: 'u1', username: 'ramachandran.subramanian', name: 'Ramachandran Subramanian', orgId: 'o1'));
+}
+
+/// Answers the few pages that call the API directly (Settings consents, Files).
+Dio _fakeDio() {
+  final d = Dio(BaseOptions(baseUrl: 'http://test'));
+  d.interceptors.add(InterceptorsWrapper(onRequest: (o, h) {
+    final data = switch (o.path) {
+      '/v1/me/consents' => {'consents': {'marketing': true, 'analytics': false, 'crash_reports': true}},
+      '/v1/media' => {'items': [
+        {'id': 'md1', 'original_name': 'Soil test report north orchard $_long.pdf', 'kind': 'document', 'status': 'ready',
+          'size_bytes': 12345678, 'stored_bytes': 2345678},
+        {'id': 'md2', 'original_name': 'leaf.jpg', 'kind': 'image', 'status': 'processing'},
+      ], 'next_cursor': null, 'has_more': false},
+      _ => <String, dynamic>{},
+    };
+    h.resolve(Response(requestOptions: o, statusCode: 200, data: data));
+  }));
+  return d;
+}
+
 class _NoPush extends PushController {
   @override
   String? build() => null;
@@ -551,6 +578,8 @@ Future<void> _pump(WidgetTester t, Size size, Widget page, {double scale = 1, St
         notifyPrefsProvider.overrideWith(_Prefs.new),
         alertSettingsProvider.overrideWith(_AlertSettings.new),
         pushControllerProvider.overrideWith(_NoPush.new),
+        dioProvider.overrideWithValue(_fakeDio()),
+        authControllerProvider.overrideWith(_SignedInOwner.new),
         areaUnitsProvider.overrideWith((_) async => const [
           AreaUnit.acre,
           AreaUnit('guntha', {'en': 'Guntha', 'hi': 'गुंठा'}, 101.17141056),
@@ -678,6 +707,9 @@ void main() {
     // M10c-B8
     'Ask your farm': () => const AskPage(),
     'Vendor clouds': () => const VendorConnectionsPage(),
+    // M10c-B9: the last two pages outside the matrix
+    'Settings': () => const SettingsPage(),
+    'Files': () => const MediaPage(),
   };
   for (final s in _sizes.entries) {
     for (final p in pages.entries) {

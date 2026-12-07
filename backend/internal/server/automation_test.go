@@ -301,4 +301,10 @@ func TestAutomationFlow(t *testing.T) {
 	var n int
 	require.NoError(t, d.DB.QueryRow(ctx, `SELECT count(*) FROM record_history WHERE entity='device_commands' AND entity_id=$1`, startID).Scan(&n))
 	require.Equal(t, 2, n, "request + confirm")
+
+	// B9: an interlock is removed; another org cannot; the watcher (view only) cannot
+	req(b, "DELETE", "/v1/interlocks/"+il["id"].(string), nil, 404)
+	req(watcher, "DELETE", "/v1/interlocks/"+il["id"].(string), nil, 403)
+	req(a, "DELETE", "/v1/interlocks/"+il["id"].(string), nil, 204)
+	req(a, "PATCH", "/v1/interlocks/"+il["id"].(string), map[string]any{"value": 1, "version": 3}, 404)
 }
