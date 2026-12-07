@@ -52,7 +52,9 @@ func (m *orgModule) orgInfo(c fiber.Ctx) error {
 		Format      Format     `json:"format"`
 		Approval    bool       `json:"approval_enabled"`
 		Version     int        `json:"version"`
-		Plan        struct {
+		// DeletionPurgeAt: the owner asked to delete the farm; everything is erased at this time unless cancelled.
+		DeletionPurgeAt *time.Time `json:"deletion_purge_at"`
+		Plan            struct {
 			Name       *string    `json:"name"`
 			MaxMembers *int       `json:"max_members"`
 			Members    int        `json:"members"`
@@ -61,7 +63,7 @@ func (m *orgModule) orgInfo(c fiber.Ctx) error {
 	}
 	f := &o.Format
 	err := m.d.DB.QueryRow(c, `SELECT o.id, o.code, o.name, o.country_code, o.region_id, o.district_id, o.language, o.overrides,
-			o.approval_enabled, o.version,
+			o.approval_enabled, o.version, o.deletion_requested_at + make_interval(secs => $2),
 			coalesce(o.overrides->>'currency', k.currency), coalesce(o.overrides->>'currency_symbol', k.currency_symbol),
 			k.locale, coalesce(o.overrides->>'date_format', k.date_format),
 			coalesce((o.overrides->>'time_format')::int, k.time_format), coalesce((o.overrides->>'week_start')::int, k.week_start),
@@ -69,8 +71,8 @@ func (m *orgModule) orgInfo(c fiber.Ctx) error {
 			p.name, p.max_members, o.plan_expires_at,
 			(SELECT count(*) FROM memberships ms WHERE ms.org_id=o.id AND ms.deleted_at IS NULL)::int
 		FROM orgs o JOIN countries k ON k.code=o.country_code LEFT JOIN plans p ON p.id=o.plan_id
-		WHERE o.id=$1`, httpx.OrgID(c)).Scan(&o.ID, &o.Code, &o.Name, &o.CountryCode, &o.RegionID, &o.DistrictID,
-		&o.Language, &o.Overrides, &o.Approval, &o.Version,
+		WHERE o.id=$1`, httpx.OrgID(c), m.d.Cfg.DeletionGrace.Seconds()).Scan(&o.ID, &o.Code, &o.Name, &o.CountryCode, &o.RegionID, &o.DistrictID,
+		&o.Language, &o.Overrides, &o.Approval, &o.Version, &o.DeletionPurgeAt,
 		&f.Currency, &f.CurrencySymbol, &f.Locale, &f.DateFormat, &f.TimeFormat, &f.WeekStart, &f.AreaUnit,
 		&f.WeightUnit, &f.VolumeUnit, &f.TaxName, &o.Plan.Name, &o.Plan.MaxMembers, &o.Plan.ExpiresAt, &o.Plan.Members)
 	if err != nil {

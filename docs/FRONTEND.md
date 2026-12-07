@@ -69,8 +69,9 @@ enforces it. Staff-only screens are English-only (farmer-facing strings stay in 
 5. **Pre-compressed** brotli + gzip at build (`infra/web.Dockerfile`), served by Caddy; HTTP/3; Cloudflare CDN.
 6. **Caching**: engine files immutable; app files `no-cache` + ETag (Flutter doesn't fingerprint file names).
 7. **Service worker** (`web/sw.js`): network-first, offline fallback for the app shell.
-8. Tree-shaken icons (default in release). Every package adds download weight: after adding one, compare
-   the sizes of `build/web/main.dart.js` / `main.dart.wasm` and the deferred `*.part.js` chunks.
+8. Tree-shaken icons (default in release). Every package adds download weight: CI runs
+   `bash tool/size_budget.sh` after the web build (gzip sizes of `main.dart.js`, `main.dart.wasm`, the largest
+   deferred `*.part.js` and all code vs. limits set in M11); raise a limit only on purpose.
 9. SEO/marketing pages: keep them as static HTML (any static site) at `/`, and mount the Flutter app at `/app`
    (`flutter build web --base-href /app/`) — Flutter web is not crawl-friendly.
 Fonts: bundle your font in `assets/fonts` (pubspec) — never fetch Google Fonts at runtime.

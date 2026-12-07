@@ -37,6 +37,8 @@ func Register(r fiber.Router, d *kit.Deps) {
 	r.Patch("/settings", perm.Require("settings.edit"), m.updateSettings)
 	r.Get("/access", m.access)
 	r.Get("/permissions", m.permissions)
+	r.Post("/deletion", m.requestDeletion) // owner only (checked inside)
+	r.Delete("/deletion", m.cancelDeletion)
 
 	r.Get("/roles", perm.Require("roles.view"), m.listRoles)
 	r.Post("/roles", perm.Require("roles.create"), m.createRole)

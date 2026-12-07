@@ -5,6 +5,7 @@
 //	app migrate      apply database migrations and exit
 //	app secrets      print fresh secrets for .env
 //	app purge-user <uuid>   immediately erase a user (support / DSAR tooling)
+//	app demo-reset   rebuild the demo org now (DEMO_PASSWORD; see internal/demo)
 //	app create-admin <username> <super_admin|support|catalog_editor>
 //	                 create a platform admin; password is read from stdin, TOTP secret is printed once
 package main
@@ -113,6 +114,11 @@ func run(cmd string) error {
 			return err
 		}
 		return users.Purge(ctx, d, id, true)
+	case "demo-reset":
+		if len(cfg.DemoPassword) < 12 {
+			return fmt.Errorf("set DEMO_PASSWORD (12+ characters) first")
+		}
+		return server.DemoReset(ctx, d)
 	case "worker":
 		w, err := buildWorker(d)
 		if err != nil {

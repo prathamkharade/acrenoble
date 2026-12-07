@@ -20,7 +20,7 @@ class PagedListView<T> extends StatefulWidget {
     required this.itemBuilder,
     required this.onRefresh,
     required this.onLoadMore,
-    this.empty = const EmptyState(icon: Icons.inbox_outlined, title: 'Nothing here yet'),
+    this.empty,
     this.header,
   });
 
@@ -28,7 +28,7 @@ class PagedListView<T> extends StatefulWidget {
   final Widget Function(BuildContext, T) itemBuilder;
   final Future<void> Function() onRefresh;
   final Future<void> Function() onLoadMore;
-  final Widget empty;
+  final Widget? empty; // default: inbox icon + "Nothing here yet"
   final Widget? header;
 
   @override
@@ -63,7 +63,7 @@ class _PagedListViewState<T> extends State<PagedListView<T>> {
         child: ErrorState(message: s.error!.message, onRetry: widget.onRefresh),
       );
     } else if (s.items.isEmpty) {
-      content = SliverFillRemaining(hasScrollBody: false, child: widget.empty);
+      content = SliverFillRemaining(hasScrollBody: false, child: widget.empty ?? EmptyState(icon: Icons.inbox_outlined, title: AppLocalizations.of(context).nothingYet));
     } else {
       content = SliverList.builder(
         itemCount: s.items.length + 1,
@@ -73,7 +73,7 @@ class _PagedListViewState<T> extends State<PagedListView<T>> {
             return const Padding(padding: EdgeInsets.all(Tokens.md), child: Center(child: CircularProgressIndicator()));
           }
           if (s.error != null) {
-            return TextButton(onPressed: widget.onLoadMore, child: const Text('Could not load more — retry'));
+            return TextButton(onPressed: widget.onLoadMore, child: Text(AppLocalizations.of(context).loadMoreFailed));
           }
           return const SizedBox(height: fabClearance); // room under the floating button
         },
@@ -87,8 +87,8 @@ class _PagedListViewState<T> extends State<PagedListView<T>> {
         slivers: [
           if (widget.header != null) SliverToBoxAdapter(child: widget.header),
           if (s.stale)
-            const SliverToBoxAdapter(
-              child: ListTile(dense: true, leading: Icon(Icons.history), title: Text('Showing saved data (offline)')),
+            SliverToBoxAdapter(
+              child: ListTile(dense: true, leading: const Icon(Icons.history), title: Text(AppLocalizations.of(context).offlineSaved)),
             ),
           content,
         ],
@@ -130,9 +130,9 @@ class ErrorState extends StatelessWidget {
   @override
   Widget build(BuildContext context) => EmptyState(
         icon: Icons.error_outline,
-        title: 'Something went wrong',
+        title: AppLocalizations.of(context).somethingWrong,
         message: message,
-        action: OutlinedButton(onPressed: onRetry, child: const Text('Try again')),
+        action: OutlinedButton(onPressed: onRetry, child: Text(AppLocalizations.of(context).retry)),
       );
 }
 
@@ -174,7 +174,7 @@ class _SearchFilterBarState extends State<SearchFilterBar> {
               builder: (_, v, _) => v.text.isEmpty
                   ? const SizedBox.shrink()
                   : IconButton(
-                      tooltip: 'Clear',
+                      tooltip: AppLocalizations.of(context).clear,
                       icon: const Icon(Icons.close),
                       onPressed: () {
                         _c.clear();

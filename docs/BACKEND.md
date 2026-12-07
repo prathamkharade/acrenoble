@@ -104,7 +104,17 @@ per-IP limits. For SMS also restrict destination countries in your provider cons
   `OPENWEATHER_API_KEY=… go test -run OWMLive ./internal/weather` (skipped without a key).
 
 ## Commands
-`go run ./cmd/app secrets` (fresh keys) · `migrate` · `worker` · `purge-user <uuid>` (immediate erasure for support).
+`go run ./cmd/app secrets` (fresh keys) · `migrate` · `worker` · `purge-user <uuid>` (immediate erasure for support) ·
+`demo-reset` (rebuild the demo org now; needs `DEMO_PASSWORD`).
+
+**Demo org** (`internal/demo`, M11): with `DEMO_ENABLED=true` the worker's hourly `demo.reset` rebuilds org `demo`
+once a day after 03:00 IST (`demo.Due`). `demo.Reset` purges the old one with `orgs.Purge` and writes three
+seasons through the real API in-process (`server.InProcess`: same validation, history and stock moves as a
+user; fixed random seed, dates relative to today), then recomputes insights. Change the farm in `demo.farm`;
+`TestDemoSeedM11` checks login, three seasons of yield, determinism and a clean purge.
+**Org purge** (`orgs.Purge`): deletes every row of an org in one transaction — tables with `org_id`, tables reached
+from them by a foreign key without ON DELETE, the org's users — reading the table list from the catalogue (new
+tables need no code); cycles are broken by clearing nullable links. Returns media keys for the caller to delete.
 
 ## Testing
 Unit tests next to code. `internal/server/server_test.go` is an end-to-end flow against a real DB

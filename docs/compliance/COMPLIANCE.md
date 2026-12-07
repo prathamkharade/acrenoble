@@ -38,6 +38,8 @@ California CCPA/CPRA and similar laws, with the deltas noted below.
 | Right of access/portability | `GET /v1/me/export` (JSON) |
 | Rectification | `PATCH /v1/me` (+ entity edits) |
 | Erasure | `DELETE /v1/me` → 30-day grace → `Purge` deletes objects then rows (cascade); `app purge-user` for support |
+| Org erasure | `orgs.Purge(org)` deletes every row of an org (all `org_id` tables, their child rows, its user accounts) in one transaction and returns its media keys; used nightly for the demo org and by the hourly `orgs.purge` job for farms whose owner asked for deletion (`POST /v1/org/deletion`, typed farm code, export first, `ACCOUNT_DELETION_GRACE` = 30 days, cancellable) |
+| Demo org | `internal/demo`: fictional farm, invented first names only, no phones or places below district; shared reviewer accounts (`demo.reviewer`, `demo.worker`) cannot change the password; rebuilt nightly, so anything a reviewer types is erased within a day |
 | Withdraw consent | Settings toggles → `PUT /v1/me/consents` |
 | Accountability | `audit_log`; machine-readable data map via column comments → `task db:pii-report` |
 | Privacy by default | analytics/crash/marketing off; no third-party SDKs; no Google Fonts/CDN calls on web |

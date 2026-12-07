@@ -149,6 +149,9 @@ func (m *adminModule) enrol(c fiber.Ctx) error {
 		return &httpx.APIError{Status: 422, Code: "age_confirmation_required", Message: "Confirm the owner is 18 or older",
 			Fields: map[string]string{"age_confirmed": "required"}}
 	}
+	if in.Code == DemoCode && httpx.UserID(c) != uuid.Nil { // reserved for the demo seed (internal/demo)
+		return &httpx.APIError{Status: 409, Code: "org_code_taken", Message: "This farm code is already in use", Fields: map[string]string{"code": "unique"}}
+	}
 	username, err := Username(in.Code, in.Owner.Login)
 	if err != nil {
 		return err

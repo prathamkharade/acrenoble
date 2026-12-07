@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/gen/app_localizations.dart';
+
 /// Loads a `deferred as` library before building its page. On web each
 /// deferred library becomes a separate JS/Wasm chunk, so the first load only
 /// downloads the code for the first screen ("code splitting").
@@ -28,7 +30,7 @@ class _DeferredPageState extends State<DeferredPage> {
             return Center(
               child: TextButton(
                 onPressed: () => setState(() => _future = widget.loader()),
-                child: const Text('Could not load this page. Check your connection.'),
+                child: Text(AppLocalizations.of(context).pageLoadFailed),
               ),
             );
           }

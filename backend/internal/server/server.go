@@ -3,6 +3,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -24,6 +25,7 @@ import (
 	"app/internal/assets"
 	"app/internal/auth"
 	"app/internal/catalog"
+	"app/internal/demo"
 	"app/internal/insights"
 	"app/internal/media"
 	"app/internal/money"
@@ -63,10 +65,6 @@ func New(d *kit.Deps) *fiber.App {
 		fc.TrustProxyConfig = fiber.TrustProxyConfig{Proxies: cfg.Proxies, Loopback: true, Private: true}
 	}
 	app := fiber.New(fc)
-	// "Ask your farm" reads through the API itself; its in-process calls skip the per-IP limiter (they all
-	// come from one fake address) and carry this per-process secret instead.
-	internal := randHex()
-
 	app.Use(
 		recoverer.New(),
 		requestid.New(),
@@ -178,6 +176,44 @@ func New(d *kit.Deps) *fiber.App {
 
 const internalHeader = "X-Internal-Call"
 
+// "Ask your farm" and the demo seed call the API in-process; those calls skip the per-IP limiter (they all
+// come from one fake address) and carry this per-process secret instead.
+var internal = randHex()
+
+// InProcess returns a demo.Call that runs JSON requests against app without a network.
+func InProcess(app *fiber.App) demo.Call {
+	return func(ctx context.Context, method, path, bearer string, body any) (int, []byte, error) {
+		var r io.Reader
+		if body != nil {
+			b, err := json.Marshal(body)
+			if err != nil {
+				return 0, nil, err
+			}
+			r = bytes.NewReader(b)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, path, r)
+		if err != nil {
+			return 0, nil, err
+		}
+		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+		req.Header.Set("X-Client", "mobile")
+		req.Header.Set(fiber.HeaderAuthorization, "Bearer "+bearer)
+		req.Header.Set(internalHeader, internal)
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 60 * time.Second, FailOnTimeout: true})
+		if err != nil {
+			return 0, nil, err
+		}
+		defer resp.Body.Close()
+		b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+		return resp.StatusCode, b, err
+	}
+}
+
+// DemoReset rebuilds the demo org (internal/demo) through the API in-process.
+func DemoReset(ctx context.Context, d *kit.Deps) error {
+	return demo.Reset(ctx, d, InProcess(New(d)), d.Cfg.DemoPassword, time.Now())
+}
+
 func randHex() string {
 	b := make([]byte, 24)
 	if _, err := rand.Read(b); err != nil {
@@ -255,6 +291,15 @@ func NewWorker(d *kit.Deps, email notify.EmailSender, sms notify.SMSSender) *job
 	w.Handle(push.JobSend, push.Job(d.DB, sender, d.Log))
 	w.Every(15*time.Minute, "push.digest", push.Digest(d.DB, sender != nil))
 	w.Every(10*time.Minute, "jobs.maintenance", jobs.Maintenance(d.DB))
+	w.Every(time.Hour, "orgs.purge", orgs.PurgeDue(d)) // farms whose owner asked for deletion, after the grace period
+	if d.Cfg.DemoEnabled { // once a day after 03:00 India time (demo.Due)
+		w.Every(time.Hour, "demo.reset", func(ctx context.Context) error {
+			if due, err := demo.Due(ctx, d, time.Now()); err != nil || !due {
+				return err
+			}
+			return DemoReset(ctx, d)
+		})
+	}
 	w.Every(time.Hour, "history.partitions", func(ctx context.Context) error {
 		return partition.Ensure(ctx, d.DB, partition.History, time.Now())
 	})

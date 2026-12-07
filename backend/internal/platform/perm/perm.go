@@ -46,7 +46,7 @@ func writeAllowedWhenExpired(c fiber.Ctx) bool {
 	case fiber.MethodGet, fiber.MethodHead, fiber.MethodOptions:
 		return true
 	}
-	return false
+	return c.Path() == "/v1/org/deletion" // an expired farm can still be deleted (or the request cancelled)
 }
 
 // Scope limits a member to some farms/blocks/fields. nil Scope = everything.

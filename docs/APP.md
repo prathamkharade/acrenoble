@@ -592,7 +592,28 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   no data leaves the phone) — the plugin itself is BSD-3. The Android e2e grants CAMERA and types the code (no label
   in front of the emulator camera); the label dialog's Print opens the OS dialog, not driven by the e2e.
   Checks after the follow-up: full regression x3 green (Go, Flutter 2763 tests, Android e2e).
-- Next: **M11**.
+- **M11 done (2026-12-08)**, except the deploy itself (needs the owner's VPS, domain and keys). Migration 0026
+  (`orgs.is_demo`, `orgs.deletion_requested_at`). **Demo org** (`internal/demo`): org `demo`, fictional "Sahyadri
+  Farm" (Nashik), three seasons of mango + tomato written through the real API in-process (`server.InProcess`;
+  fixed seed, dates relative to today; ≈ 100 tasks, 27 lots, sales/payments, purchases, 4 workers + 4 weeks of
+  attendance, tractor + meters, open tasks/alerts), insights recomputed; rebuilt nightly after 03:00 IST by the
+  worker (`DEMO_ENABLED`, `DEMO_PASSWORD` + prod guard) or `app demo-reset`; seed ≈ 6 s. Reviewer accounts
+  `demo.reviewer` (owner) / `demo.worker` (field worker): no forced change, password change → 403 `demo_account`;
+  code `demo` reserved for admins. **Org purge** (`orgs.Purge`, catalogue-driven, breaks FK cycles) and **farm
+  deletion** by the owner (`/v1/org/deletion`, typed code, 30-day grace, cancel; hourly `orgs.purge` job;
+  Settings → Delete farm). **Store readiness**: `docs/STORE.md` (reviewer access, data safety answers from
+  DATA_CATALOG, listing), Android release signing from `android/key.properties` (was the debug key). **Hindi pass**:
+  ARB files complete (1,066 keys each, placeholders match); ≈ 35 hard-coded English strings moved to l10n (23 new keys, the rest reused)
+  (bottom tabs were English in Hindi, Notifications/Files pages, theme, list empty/error/offline states, permission
+  dialog, page-load error); the staff-only admin panel stays English. **Perf/cost**: `frontend/tool/size_budget.sh`
+  in CI (measured gz: main.dart.js 1,215 KB, main.dart.wasm 1,792 KB, largest chunk 291 KB, app code 3,674 KB;
+  limits +15 %); COST.md audit + India hosting; DEPLOYMENT.md India region + demo step.
+  Checks: Go all incl. API e2e on PG 18 (new TestDemoSeedM11 = demo login smoke test, determinism, clean purge;
+  TestOrgDeletionM11) + vet; Flutter 2795/2795 incl. m11_test; analyze clean; size budget green; Android e2e: run 1 failed (401 on an API step, not reproduced), run 2 cut off by an outer timeout, run 3 passed (8.8 min on this machine, was ~2.5).
+- Next: **M12** (later: livestock). Before launch (owner): buy the India VPS, follow DEPLOYMENT.md, set
+  `DEMO_ENABLED/DEMO_PASSWORD`, make the Play upload key, fill the Play forms from STORE.md.
+- Not done in M11, said plainly: Lighthouse was not run (no Lighthouse/Chrome tooling here; the size budget is the
+  automated check); no deploy (no server or credentials); iOS (no Mac).
 - Push not verified live: needs the user's Firebase project (service-account key for the server, client values and
   the web push VAPID public key in `env/*.env`).
 - Open TODOs: (31) M10b scope cuts: interlock editor and command history done in M10c-B7 (device page); per-device

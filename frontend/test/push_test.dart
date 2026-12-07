@@ -9,6 +9,7 @@ import 'package:app/core/push/push.dart';
 import 'package:app/core/storage/local_cache.dart';
 import 'package:app/features/auth/application/auth_controller.dart';
 import 'package:app/features/settings/notifications_page.dart';
+import 'package:app/l10n/gen/app_localizations.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -148,7 +149,11 @@ void main() {
           dioProvider.overrideWithValue(_dio(log)),
           authControllerProvider.overrideWith(() => _Auth(member)),
         ],
-        child: const MaterialApp(home: NotificationsPage()),
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: NotificationsPage(),
+        ),
       ),
     );
     await tester.pumpAndSettle();

@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/pagination/paged.dart';
+import '../../l10n/gen/app_localizations.dart';
 import '../../shared/widgets/paged_list_view.dart';
 
 class MediaItem {
@@ -104,23 +105,23 @@ class _MediaPageState extends ConsumerState<MediaPage> {
     final ctrl = ref.read(mediaProvider.notifier);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Files'),
+        title: Text(AppLocalizations.of(context).files),
         bottom: _progress == null ? null : PreferredSize(preferredSize: const Size.fromHeight(4), child: LinearProgressIndicator(value: _progress)),
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _progress == null ? _pick : null,
         icon: const Icon(Icons.upload_file),
-        label: const Text('Upload'),
+        label: Text(AppLocalizations.of(context).upload),
       ),
       body: ContentWidth(
         child: PagedListView<MediaItem>(
           state: state,
           onRefresh: ctrl.refresh,
           onLoadMore: ctrl.loadMore,
-          empty: const EmptyState(
+          empty: EmptyState(
             icon: Icons.perm_media_outlined,
-            title: 'No files yet',
-            message: 'Photos, videos, PDFs, archives — anything. We compress automatically.',
+            title: AppLocalizations.of(context).noFilesYet,
+            message: AppLocalizations.of(context).noFilesBody,
           ),
           itemBuilder: (context, m) => ListTile(
             leading: SizedBox.square(
@@ -135,7 +136,7 @@ class _MediaPageState extends ConsumerState<MediaPage> {
             title: Text(m.name, maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: Text(m.status == 'ready' ? '${_fmt(m.size)} → ${_fmt(m.stored)} stored' : m.status),
             onTap: m.url == null ? null : () => launchUrl(Uri.parse(m.url!)),
-            trailing: IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => ctrl.delete(m.id)),
+            trailing: IconButton(tooltip: AppLocalizations.of(context).delete, icon: const Icon(Icons.delete_outline), onPressed: () => ctrl.delete(m.id)),
           ),
         ),
       ),

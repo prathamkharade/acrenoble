@@ -1,0 +1,392 @@
+// Package demo builds the demo org (code "demo"): one farm with three seasons of mango and tomato work,
+// stock, people, money and machines, so app-store reviewers and prospects see a working farm. The data
+// is deterministic (fixed random seed; dates relative to the day it runs) and fictional: no real people,
+// phone numbers or places below district level. It is written through the real API in-process, so every
+// validation, history row and stock move is the same as a user's. Reset purges the previous demo org first;
+// the worker runs it once a day (RULES: DEMO_ENABLED) and `app demo-reset` runs it by hand.
+package demo
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"app/internal/orgs"
+	"app/internal/platform/kit"
+	"app/internal/platform/secure"
+)
+
+// Code is the reserved org code of the demo org; usernames are demo.reviewer and demo.worker.
+const Code = orgs.DemoCode
+
+// Call runs one API request in-process and returns the status and JSON body.
+type Call func(ctx context.Context, method, path, bearer string, body any) (int, []byte, error)
+
+// Due reports whether the nightly reset should run now: no demo org yet, or it was built before today
+// (India time) and it is past 03:00 there.
+func Due(ctx context.Context, d *kit.Deps, now time.Time) (bool, error) {
+	ist := now.In(zone())
+	var built *time.Time
+	err := d.DB.QueryRow(ctx, `SELECT created_at FROM orgs WHERE is_demo`).Scan(&built)
+	if err == pgx.ErrNoRows {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	y1, m1, d1 := built.In(zone()).Date()
+	y2, m2, d2 := ist.Date()
+	return ist.Hour() >= 3 && (y1 != y2 || m1 != m2 || d1 != d2), nil
+}
+
+func zone() *time.Location {
+	if z, err := time.LoadLocation("Asia/Kolkata"); err == nil {
+		return z
+	}
+	return time.FixedZone("IST", 5*3600+1800)
+}
+
+// Reset purges the demo org (only one marked is_demo; a normal org that holds the code stops it) and builds
+// it again. password is set on both demo accounts; they never have to change it.
+func Reset(ctx context.Context, d *kit.Deps, call Call, password string, now time.Time) error {
+	if len(password) < 12 {
+		return fmt.Errorf("demo: DEMO_PASSWORD must be at least 12 characters")
+	}
+	var id uuid.UUID
+	var isDemo bool
+	err := d.DB.QueryRow(ctx, `SELECT id, is_demo FROM orgs WHERE code=$1`, Code).Scan(&id, &isDemo)
+	switch {
+	case err == pgx.ErrNoRows:
+	case err != nil:
+		return err
+	case !isDemo:
+		return fmt.Errorf("demo: org code %q belongs to a real org; not touching it", Code)
+	default:
+		keys, err := orgs.Purge(ctx, d.DB, id)
+		if err != nil {
+			return err
+		}
+		if d.Store != nil && len(keys) > 0 {
+			if err := d.Store.Delete(ctx, keys...); err != nil {
+				d.Log.Warn("demo: media objects not deleted", "err", err)
+			}
+		}
+	}
+	s := &seeder{ctx: ctx, d: d, call: call, rng: rand.New(rand.NewPCG(2026, 11)), today: now.In(zone())}
+	return s.run(password)
+}
+
+type obj = map[string]any
+
+type seeder struct {
+	ctx   context.Context
+	d     *kit.Deps
+	call  Call
+	rng   *rand.Rand
+	today time.Time
+	tok   string // owner (demo.reviewer)
+	err   error
+}
+
+// req runs a request and stops the seed on the first unexpected answer (later calls become no-ops).
+func (s *seeder) req(method, path string, body any, want int) obj {
+	if s.err != nil {
+		return obj{}
+	}
+	st, b, err := s.call(s.ctx, method, path, s.tok, body)
+	if err != nil {
+		s.err = fmt.Errorf("demo: %s %s: %w", method, path, err)
+		return obj{}
+	}
+	if st != want {
+		s.err = fmt.Errorf("demo: %s %s: status %d: %.400s", method, path, st, b)
+		return obj{}
+	}
+	out := obj{}
+	_ = json.Unmarshal(b, &out)
+	return out
+}
+
+func (s *seeder) post(path string, body any) obj { return s.req("POST", path, body, 201) }
+
+func (s *seeder) one(q string, args ...any) string {
+	if s.err != nil {
+		return ""
+	}
+	var v string
+	if err := s.d.DB.QueryRow(s.ctx, q, args...).Scan(&v); err != nil {
+		s.err = fmt.Errorf("demo: %s: %w", q, err)
+	}
+	return v
+}
+
+func (s *seeder) lookup(list, code string) string {
+	return s.one(`SELECT id::text FROM lookup_values WHERE list_key=$1 AND code=$2`, list, code)
+}
+
+func (s *seeder) catalog(kind, name string) string {
+	return s.one(`SELECT id::text FROM catalog_items WHERE kind=$1 AND name=$2 AND status='approved'`, kind, name)
+}
+
+// day is today minus n days as YYYY-MM-DD; at is the same day at the given hour (India time) as RFC 3339.
+func (s *seeder) day(n int) string { return s.today.AddDate(0, 0, -n).Format("2006-01-02") }
+func (s *seeder) at(n, hour int) string {
+	t := s.today.AddDate(0, 0, -n)
+	return time.Date(t.Year(), t.Month(), t.Day(), hour, 0, 0, 0, zone()).Format(time.RFC3339)
+}
+
+// vary returns base ± pct (deterministic), rounded to step.
+func (s *seeder) vary(base, pct, step float64) float64 {
+	v := base * (1 + pct*(2*s.rng.Float64()-1))
+	return math.Round(v/step) * step
+}
+
+func id(o obj) any { return o["id"] }
+
+func (s *seeder) run(password string) error {
+	admin, _, err := s.d.Tokens.Issue(uuid.Nil, uuid.New(), "super_admin") // in-process only; never leaves this call
+	if err != nil {
+		return err
+	}
+	s.tok = admin
+	state := s.one(`SELECT id::text FROM regions WHERE code='IN-MH'`)
+	district := s.one(`SELECT id::text FROM regions WHERE code='IN-MH-nashik'`)
+	plan := s.one(`SELECT id::text FROM plans WHERE code='large'`)
+	enrolled := s.post("/v1/admin/orgs", obj{"code": Code, "name": "AcreNoble Demo Farm", "country_code": "IN",
+		"region_id": state, "district_id": district, "plan_id": plan, "language": "en",
+		"owner": obj{"name": "Demo Reviewer", "login": "reviewer"}, "age_confirmed": true})
+	if s.err != nil {
+		return s.err
+	}
+	org := enrolled["org"].(obj)["id"].(string)
+	owner := enrolled["owner"].(obj)["id"].(string)
+	hash, err := secure.HashPassword(password)
+	if err != nil {
+		return err
+	}
+	if _, err := s.d.DB.Exec(s.ctx, `UPDATE orgs SET is_demo=true WHERE id=$1`, org); err != nil {
+		return err
+	}
+	setPassword := func(uid string) {
+		if s.err == nil {
+			_, s.err = s.d.DB.Exec(s.ctx, `UPDATE users SET password_hash=$2, must_change_password=false WHERE id=$1`, uid, hash)
+		}
+	}
+	setPassword(owner)
+	s.tok, _, err = s.d.Tokens.Issue(uuid.MustParse(owner), uuid.New(), "member")
+	if err != nil {
+		return err
+	}
+
+	fieldWorker := s.one(`SELECT id::text FROM roles WHERE org_id=$1 AND name='Field worker'`, org)
+	wk := s.post("/v1/org/members", obj{"name": "Demo Worker", "login": "worker", "role_id": fieldWorker, "age_confirmed": true})
+	if s.err != nil {
+		return s.err
+	}
+	worker := wk["member"].(obj)["id"].(string)
+	setPassword(worker)
+
+	s.farm(worker)
+	if s.err != nil {
+		return s.err
+	}
+	s.req("POST", "/v1/insights/recompute", nil, 200)
+	return s.err
+}
+
+const acre = 4046.8564224
+
+// farm writes the farm itself and three seasons of work. Season k ends endK days ago (k=2 is the latest).
+func (s *seeder) farm(worker string) {
+	farm := s.post("/v1/farms", obj{"name": "Sahyadri Farm", "total_area_m2": 4 * acre})
+	block := s.post("/v1/blocks", obj{"farm_id": id(farm), "name": "North block"})
+	orchard := s.post("/v1/fields", obj{"block_id": id(block), "name": "Mango orchard", "area_m2": 2 * acre})
+	veg := s.post("/v1/fields", obj{"block_id": id(block), "name": "Vegetable field", "area_m2": 1.5 * acre})
+	m1 := s.post("/v1/plots", obj{"field_id": id(orchard), "name": "M1", "area_m2": 2 * acre})
+	v1 := s.post("/v1/plots", obj{"field_id": id(veg), "name": "V1", "area_m2": 0.75 * acre})
+	v2 := s.post("/v1/plots", obj{"field_id": id(veg), "name": "V2", "area_m2": 0.75 * acre})
+	s.req("POST", fmt.Sprintf("/v1/plots/%v/grid", id(m1)), obj{"rows": 6, "per_row": 8, "numbering": "snake"}, 201)
+	well := s.post("/v1/features", obj{"farm_id": id(farm), "type": s.lookup("feature_type", "borewell"), "name": "Borewell"})
+
+	// stock, parties, people, machines
+	fert, pest, fung, fuel := s.lookup("item_category", "fertilizer"), s.lookup("item_category", "pesticide"),
+		s.lookup("item_category", "fungicide"), s.lookup("item_category", "fuel")
+	urea := s.post("/v1/items", obj{"name": "Urea", "category": fert, "unit": "kg", "catalog_id": s.catalog("fertilizer", "Urea")})
+	npk := s.post("/v1/items", obj{"name": "NPK 19-19-19", "category": fert, "unit": "kg", "catalog_id": s.catalog("fertilizer", "NPK 19-19-19")})
+	mancozeb := s.post("/v1/items", obj{"name": "Mancozeb 75% WP", "category": fung, "unit": "kg", "catalog_id": s.catalog("fungicide", "Mancozeb 75% WP")})
+	imida := s.post("/v1/items", obj{"name": "Imidacloprid 17.8% SL", "category": pest, "unit": "l", "catalog_id": s.catalog("pesticide", "Imidacloprid 17.8% SL")})
+	diesel := s.post("/v1/items", obj{"name": "Diesel", "category": fuel, "unit": "l"})
+	supplier := s.post("/v1/parties", obj{"kind": "supplier", "name": "Krishi Seva Kendra", "credit_days": 30})
+	mandi := s.post("/v1/parties", obj{"kind": "buyer", "name": "Nashik APMC trader", "credit_days": 7})
+	exporter := s.post("/v1/parties", obj{"kind": "buyer", "name": "Fresh Export Co.", "credit_days": 30})
+	labourer := s.lookup("job", "labourer")
+	var people []obj
+	for _, n := range []string{"Ganesh", "Sunita", "Raju", "Kavita"} {
+		people = append(people, s.post("/v1/people", obj{"name": n, "type": "daily", "job": labourer, "wage_type": "daily", "wage_rate": 450}))
+	}
+	tractor := s.post("/v1/assets", obj{"type": s.lookup("asset_type", "tractor"), "name": "Tractor 45 HP", "cost": 650000})
+	hours := s.post("/v1/meters", obj{"kind": "machine_hours", "name": "Tractor hours", "unit": "h", "target_type": "asset", "target_id": id(tractor)})
+	pump := s.post("/v1/meters", obj{"kind": "electricity", "name": "Pump meter", "unit": "kWh", "target_type": "feature", "target_id": id(well)})
+	s.post("/v1/maintenance-plans", obj{"asset_id": id(tractor), "name": "Oil change", "every_hours": 250, "lead_hours": 10})
+	if s.err != nil {
+		return
+	}
+
+	t := func(code string) string { return s.lookup("activity_type", code) }
+	mango, tomato := s.catalog("crop", "Mango"), s.catalog("crop", "Tomato")
+	hoursRead, kwh := 100.0, 2000.0
+	for k := range 3 {
+		end := 30 + 365*(2-k) // the season's last harvest, days ago
+		year := s.today.AddDate(0, 0, -end).Year()
+		growth := 1 + 0.12*float64(k) // later seasons yield more (better pruning) — the YoY story
+
+		// stock for the season, bought and received at its start
+		pur := s.post("/v1/purchases", obj{"party_id": id(supplier), "date": s.day(end + 300), "submit": true, "invoice_no": fmt.Sprintf("KSK-%d-01", year),
+			"lines": []any{
+				obj{"item_id": id(urea), "qty": 300, "price": s.vary(6, 0.05, 0.5)},
+				obj{"item_id": id(npk), "qty": 100, "price": s.vary(120, 0.05, 1)},
+				obj{"item_id": id(mancozeb), "qty": 20, "price": s.vary(450, 0.05, 5)},
+				obj{"item_id": id(imida), "qty": 5, "price": s.vary(1400, 0.05, 10)},
+				obj{"item_id": id(diesel), "qty": 200, "price": s.vary(92, 0.03, 1)}}})
+		s.req("POST", fmt.Sprintf("/v1/purchases/%v/receive", id(pur)), obj{"date": s.day(end + 298)}, 200)
+		if total, ok := pur["total"].(float64); ok && k < 2 {
+			s.post("/v1/payments", obj{"party_id": id(supplier), "direction": "out", "amount": total, "date": s.day(end + 270),
+				"allocations": []any{obj{"purchase_id": id(pur), "amount": total}}})
+		}
+
+		mb := s.post("/v1/crop-batches", obj{"farm_id": id(farm), "crop_id": mango, "name": fmt.Sprintf("Mango %d", year), "start_date": s.day(end + 330)})
+		s.post("/v1/batch-areas", obj{"batch_id": id(mb), "field_id": id(orchard)})
+		tb := s.post("/v1/crop-batches", obj{"farm_id": id(farm), "crop_id": tomato, "name": fmt.Sprintf("Tomato %d", year), "start_date": s.day(end + 150)})
+		s.post("/v1/batch-areas", obj{"batch_id": id(tb), "field_id": id(veg)})
+
+		done := func(place obj, placeKey, typ, title string, daysAgo int, inputs ...obj) {
+			a := s.post("/v1/activities", obj{placeKey: id(place), "type": t(typ), "title": title, "status": "done",
+				"done_at": s.at(daysAgo, 9), "due_at": s.at(daysAgo, 9)})
+			for _, in := range inputs {
+				s.post(fmt.Sprintf("/v1/activity-inputs/%v", id(a)), in)
+			}
+		}
+		spray := func(place obj, placeKey, title string, daysAgo int, product string, item obj, qty, dose float64) {
+			a := s.post("/v1/activities", obj{placeKey: id(place), "type": t("spray"), "title": title, "status": "done",
+				"done_at": s.at(daysAgo, 7), "due_at": s.at(daysAgo, 7), "chem": obj{"product_id": product, "dose": dose, "ppe_confirmed": true}})
+			s.post(fmt.Sprintf("/v1/activity-inputs/%v", id(a)), obj{"item_id": id(item), "qty": qty})
+		}
+		// mango: pruning after harvest, fertiliser, flowering sprays, irrigation, harvest
+		done(orchard, "field_id", "pruning", "Prune after harvest", end+320)
+		done(orchard, "field_id", "fertiliser", "Basal dose", end+300, obj{"item_id": id(urea), "qty": s.vary(120, 0.1, 5)}, obj{"item_id": id(npk), "qty": 40})
+		spray(orchard, "field_id", "Hopper control at flowering", end+150, s.catalog("pesticide", "Imidacloprid 17.8% SL"), imida, 1.5, 0.3)
+		spray(orchard, "field_id", "Powdery mildew cover", end+120, s.catalog("fungicide", "Mancozeb 75% WP"), mancozeb, 6, 2.5)
+		for w := 0; w < 8; w++ {
+			done(m1, "plot_id", "irrigation", "Irrigate orchard", end+110-w*10)
+		}
+		// tomato: land prep, transplanting, fertigation, weeding, spray, irrigation
+		done(veg, "field_id", "land_prep", "Plough and bed making", end+150, obj{"item_id": id(diesel), "qty": 25})
+		done(v1, "plot_id", "sowing", "Transplant seedlings", end+140)
+		done(v2, "plot_id", "sowing", "Transplant seedlings", end+139)
+		done(veg, "field_id", "fertiliser", "Top dressing", end+110, obj{"item_id": id(urea), "qty": s.vary(60, 0.1, 5)})
+		done(veg, "field_id", "weeding", "Hand weeding", end+100)
+		spray(veg, "field_id", "Early blight", end+90, s.catalog("fungicide", "Mancozeb 75% WP"), mancozeb, 4, 2.5)
+		for w := 0; w < 6; w++ {
+			done(veg, "field_id", "irrigation", "Drip irrigation", end+85-w*7)
+		}
+
+		// harvest lots and sales: mango 4 pickings, tomato 5 pickings
+		sell := func(lot obj, date string, buyer obj, qty, price float64, paid bool) {
+			sale := s.post("/v1/sales", obj{"party_id": id(buyer), "date": date, "lines": []any{obj{"lot_id": id(lot), "qty": qty, "price": price}}})
+			if total, ok := sale["total"].(float64); ok && paid {
+				s.post("/v1/payments", obj{"party_id": id(buyer), "direction": "in", "amount": total, "date": date,
+					"allocations": []any{obj{"sale_id": id(sale), "amount": total}}})
+			}
+		}
+		for p := 0; p < 4; p++ {
+			n := end + 45 - p*5
+			done(m1, "plot_id", "harvest", "Mango picking", n)
+			qty := s.vary(900*growth, 0.15, 10)
+			grade := "export"
+			if p >= 2 {
+				grade = "a"
+			}
+			lot := s.post("/v1/lots", obj{"qty": qty, "unit": "kg", "crop_batch_id": id(mb), "date": s.day(n),
+				"grade": s.lookup("grade", grade), "sources": []any{obj{"plot_id": id(m1)}}})
+			buyer, price := mandi, s.vary(55, 0.15, 1)
+			if grade == "export" {
+				buyer, price = exporter, s.vary(95, 0.1, 1)
+			}
+			sell(lot, s.day(n-1), buyer, qty-10, price, k < 2 || p < 2)
+		}
+		for p := 0; p < 5; p++ {
+			n := end + 25 - p*6
+			plot := v1
+			if p%2 == 1 {
+				plot = v2
+			}
+			done(plot, "plot_id", "harvest", "Tomato picking", n)
+			qty := s.vary(1200*growth, 0.2, 10)
+			lot := s.post("/v1/lots", obj{"qty": qty, "unit": "kg", "crop_batch_id": id(tb), "date": s.day(n),
+				"grade": s.lookup("grade", "a"), "sources": []any{obj{"plot_id": id(plot)}}})
+			sell(lot, s.day(n), mandi, qty, s.vary(18, 0.3, 0.5), k < 2 || p < 3)
+		}
+
+		// running costs every month of the season, pump and tractor readings
+		for mo := 0; mo < 10; mo++ {
+			n := end + 300 - mo*30
+			s.post("/v1/expenses", obj{"date": s.day(n), "category": s.lookup("expense_category", "electricity"),
+				"amount": s.vary(1800, 0.2, 10), "note": "Pump electricity"})
+			kwh += s.vary(220, 0.2, 1)
+			s.post("/v1/readings", obj{"meter_id": id(pump), "value": kwh, "ts": s.at(n, 18)})
+			hoursRead += s.vary(18, 0.3, 1)
+			s.post("/v1/readings", obj{"meter_id": id(hours), "value": hoursRead, "ts": s.at(n, 18)})
+		}
+		s.post("/v1/expenses", obj{"date": s.day(end + 200), "category": s.lookup("expense_category", "fuel"), "amount": s.vary(4000, 0.1, 50),
+			"target_type": "crop_batch", "target_id": id(mb), "note": "Transport to packhouse"})
+		for _, mo := range []int{0, 30, 60} { // monsoon rain, manual gauge
+			s.post("/v1/weather", obj{"farm_id": id(farm), "date": s.day(end + 200 - mo), "rain_mm": s.vary(60, 0.5, 1)})
+		}
+		s.req("PATCH", fmt.Sprintf("/v1/crop-batches/%v", id(mb)), obj{"status": "closed", "version": mb["version"]}, 200)
+		s.req("PATCH", fmt.Sprintf("/v1/crop-batches/%v", id(tb)), obj{"status": "closed", "version": tb["version"]}, 200)
+	}
+
+	// the current season: open batch, the last four weeks of attendance and wages, an advance, tasks for today
+	cur := s.post("/v1/crop-batches", obj{"farm_id": id(farm), "crop_id": mango, "name": fmt.Sprintf("Mango %d", s.today.Year()+1),
+		"start_date": s.day(20)})
+	s.post("/v1/batch-areas", obj{"batch_id": id(cur), "field_id": id(orchard)})
+	for n := 28; n >= 1; n-- {
+		if s.today.AddDate(0, 0, -n).Weekday() == time.Sunday {
+			continue
+		}
+		var entries []any
+		for i, p := range people {
+			st := "present"
+			if s.rng.IntN(10) == 0 {
+				st = "absent"
+			} else if i == 3 && n%5 == 0 {
+				st = "half"
+			}
+			entries = append(entries, obj{"person_id": id(p), "status": st})
+		}
+		s.req("PUT", "/v1/attendance/day", obj{"date": s.day(n), "entries": entries}, 200)
+	}
+	for _, p := range people {
+		s.post(fmt.Sprintf("/v1/people/%v/wages", id(p)), obj{"from": s.day(28), "to": s.day(15)})
+	}
+	adv := s.post("/v1/worker-ledger", obj{"person_id": id(people[0]), "kind": "advance", "amount": 5000, "date": s.day(20), "note": "Festival advance"})
+	_ = adv
+	s.post("/v1/worker-ledger", obj{"person_id": id(people[0]), "kind": "repayment", "amount": 2000, "date": s.day(6)})
+
+	s.post("/v1/activities", obj{"field_id": id(orchard), "type": t("pruning"), "title": "Remove dead wood", "assignee_id": worker,
+		"due_at": s.at(-1, 9)})
+	s.post("/v1/activities", obj{"plot_id": id(m1), "type": t("irrigation"), "title": "Irrigate orchard", "assignee_id": worker,
+		"due_at": s.at(0, 8)})
+	s.post("/v1/activities", obj{"field_id": id(veg), "type": t("land_prep"), "title": "Prepare beds for next tomato crop",
+		"due_at": s.at(3, 9)}) // overdue: shows in alerts
+	s.post("/v1/observations", obj{"plot_id": id(m1), "kind": "pest", "severity": 1, "date": s.day(1), "notes": "Few hoppers on new flush, row 2"})
+	s.req("PATCH", fmt.Sprintf("/v1/items/%v", id(urea)), obj{"min_stock": 400, "version": urea["version"]}, 200) // low stock alert
+	s.post("/v1/budgets", obj{"name": "Mango next season", "period_from": s.day(20), "period_to": s.today.AddDate(0, 0, 300).Format("2006-01-02"),
+		"target_type": "crop_batch", "target_id": id(cur), "amount": 60000})
+}

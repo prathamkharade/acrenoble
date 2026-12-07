@@ -5,6 +5,7 @@ import '../../app/theme/app_theme.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/push/push.dart';
+import '../../l10n/gen/app_localizations.dart';
 import '../../shared/widgets/paged_list_view.dart';
 
 /// The member's notification choices (GET/PUT /v1/me/notifications). Keys match push.Kinds on the server.
@@ -57,7 +58,7 @@ class NotificationsPage extends ConsumerWidget {
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Notifications')),
+      appBar: AppBar(title: Text(AppLocalizations.of(context).notifications)),
       body: ContentWidth(
         child: prefs.when(
           loading: () => const Center(child: CircularProgressIndicator()),
@@ -86,24 +87,24 @@ class NotificationsPage extends ConsumerWidget {
               SwitchListTile(
                 key: const Key('notify-alerts'),
                 secondary: const Icon(Icons.warning_amber_outlined),
-                title: const Text('Alerts'),
-                subtitle: const Text('Urgent and important alerts you can see: sensors, pump stops, stock, money'),
+                title: Text(AppLocalizations.of(context).alerts),
+                subtitle: Text(AppLocalizations.of(context).notifAlertsSub),
                 value: p.alerts,
                 onChanged: (v) => toggle('alerts', v),
               ),
               SwitchListTile(
                 key: const Key('notify-digest'),
                 secondary: const Icon(Icons.wb_sunny_outlined),
-                title: const Text('Morning summary'),
-                subtitle: const Text('From 7 am: your tasks due today, overdue tasks and open alerts'),
+                title: Text(AppLocalizations.of(context).notifMorning),
+                subtitle: Text(AppLocalizations.of(context).notifMorningSub),
                 value: p.digest,
                 onChanged: (v) => toggle('digest', v),
               ),
               SwitchListTile(
                 key: const Key('notify-tasks'),
                 secondary: const Icon(Icons.swap_horiz),
-                title: const Text('Tasks moved to me'),
-                subtitle: const Text('When you cover for a teammate who is away'),
+                title: Text(AppLocalizations.of(context).notifMoved),
+                subtitle: Text(AppLocalizations.of(context).notifMovedSub),
                 value: p.tasks,
                 onChanged: (v) => toggle('tasks', v),
               ),

@@ -61,6 +61,8 @@ type Config struct {
 	AskFallbackModel    string // asked again once when AskModel refuses ("" = no fallback)
 	AskDailyLimit       int  // questions per org per day
 	VendorAllowPrivate  bool // vendor connections may reach private/loopback addresses (dev/tests only)
+	DemoEnabled         bool   // build the demo org and rebuild it nightly (internal/demo)
+	DemoPassword        string // password of demo.reviewer and demo.worker (given to app-store reviewers)
 	SMSHTTPURL          string
 	SMSHTTPAuthHeader   string
 	SMSHTTPBodyTemplate string
@@ -137,6 +139,8 @@ func Load() (*Config, error) {
 		AskFallbackModel:    str("ASK_FALLBACK_MODEL", "claude-opus-4-8"),
 		AskDailyLimit:       integer("ASK_DAILY_LIMIT", 50),
 		VendorAllowPrivate:  boolean("VENDOR_ALLOW_PRIVATE", false),
+		DemoEnabled:         boolean("DEMO_ENABLED", false),
+		DemoPassword:        str("DEMO_PASSWORD", ""),
 		TwilioSID:           str("TWILIO_ACCOUNT_SID", ""),
 		TwilioToken:         str("TWILIO_AUTH_TOKEN", ""),
 		TwilioFrom:          str("TWILIO_FROM", ""),
@@ -198,7 +202,13 @@ func (c *Config) validate() error {
 			errs = append(errs, err)
 		}
 	}
+	if c.DemoEnabled && len(c.DemoPassword) < 12 {
+		errs = append(errs, errors.New("DEMO_PASSWORD must be at least 12 characters when DEMO_ENABLED=true"))
+	}
 	if c.IsProd() {
+		if c.DemoEnabled && strings.Contains(c.DemoPassword, devMarker) {
+			errs = append(errs, errors.New("DEMO_PASSWORD must not be the sample value in production"))
+		}
 		if strings.Contains(c.FCMServiceAccount, devMarker) || (c.FCMServiceAccount != "" && c.FCMEndpoint != "https://fcm.googleapis.com") {
 			errs = append(errs, errors.New("FCM_SERVICE_ACCOUNT must be a real key and FCM_ENDPOINT the Google API in production"))
 		}

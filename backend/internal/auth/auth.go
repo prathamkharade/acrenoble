@@ -204,8 +204,13 @@ func (m *Module) changePassword(c fiber.Ctx) error {
 	}
 	uid := httpx.UserID(c)
 	var hash *string
-	if err := m.d.DB.QueryRow(c, `SELECT password_hash FROM users WHERE id=$1 AND status='active'`, uid).Scan(&hash); err != nil {
+	var demo bool // demo accounts are shared with app-store reviewers: one of them must not lock out the next
+	if err := m.d.DB.QueryRow(c, `SELECT u.password_hash, coalesce(o.is_demo, false) FROM users u LEFT JOIN orgs o ON o.id=u.org_id
+		WHERE u.id=$1 AND u.status='active'`, uid).Scan(&hash, &demo); err != nil {
 		return httpx.ErrUnauthorized
+	}
+	if demo {
+		return httpx.Err(403, "demo_account", "The demo account's password cannot be changed")
 	}
 	if hash == nil {
 		return errInvalidCred

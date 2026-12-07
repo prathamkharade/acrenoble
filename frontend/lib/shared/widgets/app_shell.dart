@@ -58,7 +58,7 @@ class AppShell extends ConsumerWidget {
           onDestinationSelected: (i) => _go(tabs[i]),
           destinations: [
             for (final d in shown)
-              NavigationDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selected), label: d.label),
+              NavigationDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selected), label: _tabLabel(context, d.label)),
           ],
         ),
       );
@@ -73,7 +73,7 @@ class AppShell extends ConsumerWidget {
             labelType: width >= Tokens.expanded ? NavigationRailLabelType.none : NavigationRailLabelType.all,
             destinations: [
               for (final d in shown)
-                NavigationRailDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selected), label: Text(d.label)),
+                NavigationRailDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selected), label: Text(_tabLabel(context, d.label))),
             ],
           ),
           const VerticalDivider(width: 1),
@@ -161,4 +161,17 @@ class PlanBanner extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Tab names in the app language (router.dart keeps the English label as the key).
+String _tabLabel(BuildContext context, String key) {
+  final l = AppLocalizations.of(context);
+  return switch (key) {
+    'Today' => l.today,
+    'Farm' => l.farm,
+    'Work' => l.work,
+    'Money' => l.money,
+    'Settings' => l.settings,
+    _ => key,
+  };
 }

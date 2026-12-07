@@ -17,6 +17,7 @@ import '../../l10n/gen/app_localizations.dart';
 import '../../shared/widgets/paged_list_view.dart';
 import '../auth/application/auth_controller.dart';
 import '../team/presentation/org_settings_dialog.dart';
+import 'farm_deletion.dart';
 
 /// Consent purposes shown to users. Keys must match backend togglePurposes (internal/users).
 const _purposes = {
@@ -63,9 +64,9 @@ class SettingsPage extends ConsumerWidget {
           if (user != null && !user.isPlatformAdmin && ref.watch(canProvider('alerts.view')))
             ListTile(key: const Key('more-alert-settings'), leading: const Icon(Icons.rule_outlined), title: Text(l.alertsCosts), onTap: () => context.go('/settings/alerts')),
           if (user != null && !user.isPlatformAdmin)
-            ListTile(key: const Key('more-notifications'), leading: const Icon(Icons.notifications_outlined), title: const Text('Notifications'), onTap: () => context.go('/settings/notifications')),
+            ListTile(key: const Key('more-notifications'), leading: const Icon(Icons.notifications_outlined), title: Text(AppLocalizations.of(context).notifications), onTap: () => context.go('/settings/notifications')),
           if (user != null && !user.isPlatformAdmin)
-            ListTile(key: const Key('more-files'), leading: const Icon(Icons.perm_media_outlined), title: const Text('Files'), onTap: () => context.go('/settings/files')),
+            ListTile(key: const Key('more-files'), leading: const Icon(Icons.perm_media_outlined), title: Text(AppLocalizations.of(context).files), onTap: () => context.go('/settings/files')),
           if (user != null && !user.isPlatformAdmin && (ref.watch(canProvider('members.view')) || ref.watch(canProvider('roles.view'))))
             ListTile(key: const Key('more-team'), leading: const Icon(Icons.manage_accounts_outlined), title: Text(l.team), onTap: () => context.go('/settings/team')),
           if (user != null && !user.isPlatformAdmin && ref.watch(canProvider('settings.edit')))
@@ -76,10 +77,10 @@ class SettingsPage extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Tokens.md),
             child: SegmentedButton<ThemeMode>(
-              segments: const [
-                ButtonSegment(value: ThemeMode.system, icon: Icon(Icons.brightness_auto), label: Text('Auto')),
-                ButtonSegment(value: ThemeMode.light, icon: Icon(Icons.light_mode), label: Text('Light')),
-                ButtonSegment(value: ThemeMode.dark, icon: Icon(Icons.dark_mode), label: Text('Dark')),
+              segments: [
+                ButtonSegment(value: ThemeMode.system, icon: const Icon(Icons.brightness_auto), label: Text(AppLocalizations.of(context).themeAuto)),
+                ButtonSegment(value: ThemeMode.light, icon: const Icon(Icons.light_mode), label: Text(AppLocalizations.of(context).themeLight)),
+                ButtonSegment(value: ThemeMode.dark, icon: const Icon(Icons.dark_mode), label: Text(AppLocalizations.of(context).themeDark)),
               ],
               selected: {prefs.themeMode},
               onSelectionChanged: (s) => ref.read(preferencesProvider.notifier).setThemeMode(s.first),
@@ -117,8 +118,8 @@ class SettingsPage extends ConsumerWidget {
             ]),
           ),
           ListTile(leading: const Icon(Icons.download_outlined), title: Text(l.downloadData), onTap: () => _export(context, ref)),
-          ListTile(leading: const Icon(Icons.policy_outlined), title: const Text('Privacy Policy'), onTap: () => launchUrl(Uri.parse(Env.privacyUrl))),
-          ListTile(leading: const Icon(Icons.gavel_outlined), title: const Text('Terms'), onTap: () => launchUrl(Uri.parse(Env.termsUrl))),
+          ListTile(leading: const Icon(Icons.policy_outlined), title: Text(AppLocalizations.of(context).privacyPolicy), onTap: () => launchUrl(Uri.parse(Env.privacyUrl))),
+          ListTile(leading: const Icon(Icons.gavel_outlined), title: Text(AppLocalizations.of(context).terms), onTap: () => launchUrl(Uri.parse(Env.termsUrl))),
           const Divider(),
           ListTile(leading: const Icon(Icons.logout), title: Text(l.signOut), onTap: () => ref.read(authControllerProvider.notifier).signOut()),
           ListTile(leading: const Icon(Icons.devices), title: Text(l.signOutEverywhere), onTap: () => ref.read(authControllerProvider.notifier).signOut(everywhere: true)),
@@ -127,6 +128,8 @@ class SettingsPage extends ConsumerWidget {
             title: Text(l.deleteAccount, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             onTap: () => _delete(context, ref),
           ),
+          if (user != null && !user.isPlatformAdmin && (ref.watch(orgAccessProvider).value?.isOwner ?? false))
+            const FarmDeletionTile(),
           const SizedBox(height: Tokens.lg),
           Center(child: Text('${Env.appName} ${Env.appVersion}', style: Theme.of(context).textTheme.bodySmall)),
         ]),
@@ -157,7 +160,7 @@ class SettingsPage extends ConsumerWidget {
           TextField(controller: c, decoration: const InputDecoration(hintText: 'DELETE')),
         ]),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(l.cancel)),
           ValueListenableBuilder(
             valueListenable: c,
             builder: (_, v, _) => FilledButton(

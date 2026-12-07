@@ -5,7 +5,7 @@ Prices change — re-check before buying. Figures below were checked November 20
 ## Starting stack (≈ €6–12 / month)
 | Item | Choice | Cost |
 |---|---|---|
-| Server | 1 VPS, 2 vCPU / 4 GB, EU region (Hetzner CX23 ≈ €5.49 + IPv4 when in stock; else Netcup, OVH, Contabo, Hetzner CAX ARM) | €5–10 |
+| Server | 1 VPS, 2 vCPU / 4 GB, **India region (Mumbai, else Bengaluru)** — decision in `docs/APP.md` (latency on rural 2G/3G, "data stored in India"). Pick the cheapest with ≥ 4 GB RAM at purchase time (e.g. DigitalOcean BLR1, Vultr/Linode/AWS Lightsail Mumbai, OVH Mumbai); ≈ ₹500–1,000/month more than an EU box | ≈ ₹1,000–2,000 |
 | CDN/DNS/TLS/WAF | Cloudflare Free | €0 |
 | Object storage | Cloudflare R2: 10 GB-month free, then $0.015/GB-month, **no egress fees** | €0–2 |
 | Email | Brevo free (300/day) or Resend free (3,000/month) to start; Amazon SES at volume (~$0.10–0.16 per 1,000) | €0 → cents |
@@ -14,8 +14,8 @@ Prices change — re-check before buying. Figures below were checked November 20
 | CI/CD | GitHub Actions (free minutes for public repos; private repos have a monthly allowance) + GHCR | €0 |
 | Monitoring | UptimeRobot/Better Stack free uptime checks; `docker stats`; Sentry/GlitchTip free tier if needed | €0 |
 
-Hetzner raised cloud prices twice in 2026 and its cheapest "cost-optimized" plans are often sold out; the stack is
-provider-agnostic (any VPS with Docker), so pick whatever EU VPS gives ≥2 GB RAM cheapest. ARM VPSes need
+The stack is provider-agnostic (any VPS with Docker); prices were not re-checked for India in M11 — compare at
+purchase time. R2 with the APAC location hint for files and backups. ARM VPSes need
 `linux/arm64` images (one line in `.github/workflows/deploy.yml`).
 
 ## Why it stays cheap
@@ -32,6 +32,15 @@ provider-agnostic (any VPS with Docker), so pick whatever EU VPS gives ≥2 GB R
 - **Ask your farm** (optional): Claude API is pay per token; each question is a few requests (tools). Cap it with
   `ASK_DAILY_LIMIT` (per org per day, default 50) and watch `ask_usage` (input/output tokens per org per day).
   Off entirely when `ANTHROPIC_API_KEY` is empty.
+
+## M11 audit (2026-12-08)
+- One API + worker process pair, Postgres and Caddy fit in 4 GB; the heaviest single request is the 50k-plant
+  grid (generated and packed in one call, M2) and the demo reset (≈ 6 s of in-process API calls once a night).
+- Periodic jobs are hourly or slower except `sensors.commands` / `sensors.vendor_poll` (every minute, cheap when
+  nothing is due) — no external calls unless a key is set (OWM 2 fetches/day per weather point, FCM, Claude).
+- Paid per use, all capped or off by default: SMS (`SMS_PROVIDER`), Claude (`ASK_DAILY_LIMIT`), OWM (free tier
+  covers 2 fetches/day per shared ≈ 11 km point).
+- Web build size budget: `frontend/tool/size_budget.sh` (run in CI after the web build).
 
 ## Cost traps to avoid
 SMS OTP at scale (use email codes / WhatsApp / passkeys; enable SMS fraud protection), egress from

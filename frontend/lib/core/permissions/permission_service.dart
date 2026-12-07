@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../../l10n/gen/app_localizations.dart';
+
 /// One place for runtime permissions. Ask in context (right before the feature
 /// needs it), explain why first, and degrade gracefully when denied.
 ///
@@ -21,13 +23,13 @@ class PermissionService {
     final proceed = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('Permission needed'),
+        title: Text(AppLocalizations.of(c).permissionNeeded),
         content: Text(rationale),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Not now')),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(AppLocalizations.of(c).notNow)),
           FilledButton(
             onPressed: () => Navigator.pop(c, true),
-            child: Text(status.isPermanentlyDenied ? 'Open settings' : 'Continue'),
+            child: Text(status.isPermanentlyDenied ? AppLocalizations.of(c).openSettings : AppLocalizations.of(c).continueLabel),
           ),
         ],
       ),

@@ -95,6 +95,7 @@ func TestValidateIntegrationsProd(t *testing.T) {
 	t.Setenv("DATA_INDEX_KEY", "cmVhbA==")
 	c := prodConfig()
 	c.AnthropicKey = "sk-ant-real"
+	c.DemoEnabled, c.DemoPassword = true, "a-real-demo-password"
 	if err := c.validate(); err != nil {
 		t.Fatalf("real key rejected: %v", err)
 	}
@@ -103,6 +104,9 @@ func TestValidateIntegrationsProd(t *testing.T) {
 		"anthropic fake endpoint": func(c *Config) { c.AnthropicEndpoint = "http://127.0.0.1:9999" },
 		"owm fake endpoint":       func(c *Config) { c.OpenWeatherEndpoint = "http://127.0.0.1:9999" },
 		"vendor private":          func(c *Config) { c.VendorAllowPrivate = true },
+		"demo without password":   func(c *Config) { c.DemoEnabled = true },
+		"demo short password":     func(c *Config) { c.DemoEnabled = true; c.DemoPassword = "short" },
+		"demo sample password":    func(c *Config) { c.DemoEnabled = true; c.DemoPassword = "DEV-ONLY-demo-pass" },
 	} {
 		c := prodConfig()
 		mod(c)
