@@ -149,10 +149,59 @@ func moneyPost(c fiber.Ctx, keys ...string) func(json.RawMessage) (json.RawMessa
 	return func(j json.RawMessage) (json.RawMessage, error) { return strip(j, keys...) }
 }
 
+// farmOf is each table's farm expression for member scope (TODO 27): machines, meters and lab tests belong to a
+// farm; plans/breakdowns to their asset's farm; readings to their meter's farm.
+var farmOf = map[string]string{
+	"assets": "t.farm_id", "meters": "t.farm_id", "lab_tests": "t.farm_id",
+	"maintenance_plans": "(SELECT a.farm_id FROM assets a WHERE a.id=t.asset_id)",
+	"breakdowns":        "(SELECT a.farm_id FROM assets a WHERE a.id=t.asset_id)",
+	"readings":          "(SELECT mt.farm_id FROM meters mt WHERE mt.id=t.meter_id)",
+	"farms":             "t.id",
+}
+
+// farmScope limits rows of table (alias t) to farms that contain the member's scope (a member limited to a field
+// still works with that farm's machines and meters). "" when the caller is unrestricted.
+func farmScope(c fiber.Ctx, table string, next int) (string, []any) {
+	a := perm.FromCtx(c)
+	expr, ok := farmOf[table]
+	if a == nil || a.IsOwner || a.Scope == nil || !ok {
+		return "", nil
+	}
+	s := a.Scope
+	return " AND " + expr + " IN (SELECT unnest($" + itoa(next) + "::uuid[]) UNION SELECT farm_id FROM blocks WHERE id = ANY($" + itoa(next+1) +
+			") UNION SELECT farm_id FROM fields WHERE id = ANY($" + itoa(next+2) + "))",
+		[]any{orEmpty(s.Farms), orEmpty(s.Blocks), orEmpty(s.Fields)}
+}
+
+func orEmpty(ids []uuid.UUID) []uuid.UUID {
+	if ids == nil {
+		return []uuid.UUID{}
+	}
+	return ids
+}
+
+// tableOf reads the table name from a " FROM <table> t" clause.
+func tableOf(from string) string {
+	if f := strings.Fields(from); len(f) >= 2 {
+		return f[1]
+	}
+	return ""
+}
+
+// inScope reports whether row id of table is inside the caller's scope (true when unrestricted).
+func inScope(c fiber.Ctx, q db.Querier, table string, id uuid.UUID) (bool, error) {
+	sc, args := farmScope(c, table, 2)
+	if sc == "" {
+		return true, nil
+	}
+	return exists(c, q, `SELECT 1 FROM `+table+` t WHERE t.id=$1`+sc, append([]any{id}, args...)...)
+}
+
 // fetch loads one row as JSON (404 when not in the org) and applies post.
 func fetch(c fiber.Ctx, q db.Querier, sel, from, cond string, id uuid.UUID, post func(json.RawMessage) (json.RawMessage, error)) (json.RawMessage, error) {
 	var j json.RawMessage
-	err := q.QueryRow(c, `SELECT (`+sel+`)`+from+` WHERE t.id=$1 AND t.org_id=$2 AND `+cond, id, httpx.OrgID(c)).Scan(&j)
+	sc, sargs := farmScope(c, tableOf(from), 3)
+	err := q.QueryRow(c, `SELECT (`+sel+`)`+from+` WHERE t.id=$1 AND t.org_id=$2 AND `+cond+sc, append([]any{id, httpx.OrgID(c)}, sargs...)...).Scan(&j)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, httpx.ErrNotFound
 	}
@@ -184,7 +233,9 @@ func (m *Module) page(c fiber.Ctx, spec listquery.Spec, sel, from, cond string, 
 		Sort any
 		ID   uuid.UUID
 	}
-	sql, qargs := q.SQL("SELECT ("+sel+"), "+q.SortColumn()+", t.id"+from, cond, append([]any{httpx.OrgID(c)}, args...)...)
+	sc, sargs := farmScope(c, tableOf(from), 2+len(args))
+	args = append(args, sargs...)
+	sql, qargs := q.SQL("SELECT ("+sel+"), "+q.SortColumn()+", t.id"+from, cond+sc, append([]any{httpx.OrgID(c)}, args...)...)
 	rows, err := m.d.DB.Query(c, sql, qargs...)
 	if err != nil {
 		return err
@@ -272,7 +323,9 @@ func lock(c fiber.Ctx, tx pgx.Tx, table string, id uuid.UUID, extra ...any) (int
 	if len(extra) > 0 {
 		cols += ", status"
 	}
-	err := tx.QueryRow(c, `SELECT `+cols+` FROM `+table+` WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL FOR UPDATE`, id, httpx.OrgID(c)).Scan(dest...)
+	sc, sargs := farmScope(c, table, 3)
+	err := tx.QueryRow(c, `SELECT `+cols+` FROM `+table+` t WHERE t.id=$1 AND t.org_id=$2 AND t.deleted_at IS NULL`+sc+` FOR UPDATE OF t`,
+		append([]any{id, httpx.OrgID(c)}, sargs...)...).Scan(dest...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, httpx.ErrNotFound
 	}

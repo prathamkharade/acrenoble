@@ -331,6 +331,19 @@ func (e *entity) values(c fiber.Ctx, q db.Querier, body map[string]json.RawMessa
 		} else if _, set := v["farm_id"]; set && v["farm_id"] == nil {
 			v["field_id"] = nil
 		}
+		// a scoped member may only place records inside their scope (new rows, or a moved place)
+		if a := perm.FromCtx(c); a != nil && !a.IsOwner && a.Scope != nil && len(f) == 0 {
+			_, farmSet := v["farm_id"]
+			if creating || farmSet {
+				ok, err := inScope(c, q, a, v["farm_id"], v["field_id"])
+				if err != nil {
+					return nil, err
+				}
+				if !ok {
+					f["farm_id"] = "out_of_scope"
+				}
+			}
+		}
 	}
 	if raw, ok := body["device_time"]; ok {
 		var t time.Time
@@ -558,6 +571,26 @@ func sortedKeys(v map[string]any) []string {
 	}
 	slices.Sort(keys)
 	return keys
+}
+
+// inScope: the field (or, without a field, the farm) is inside the member's scope. No place = org-wide = not
+// inside any scope.
+func inScope(c fiber.Ctx, q db.Querier, a *perm.Access, farm, field any) (bool, error) {
+	var sql string
+	var id any
+	var cols perm.ScopeCols
+	switch {
+	case field != nil:
+		sql, id, cols = `SELECT EXISTS(SELECT 1 FROM fields t WHERE t.id=$1 AND `, field, perm.ScopeCols{Farm: "t.farm_id", Block: "t.block_id", Field: "t.id"}
+	case farm != nil:
+		sql, id, cols = `SELECT EXISTS(SELECT 1 FROM farms t WHERE t.id=$1 AND `, farm, perm.ScopeCols{Farm: "t.id"}
+	default:
+		return false, nil
+	}
+	sc, sargs := perm.ScopeSQL(a, cols, 2)
+	var ok bool
+	err := q.QueryRow(c, sql+sc+`)`, append([]any{id}, sargs...)...).Scan(&ok)
+	return ok, err
 }
 
 // lock loads a visible live row's version for update (404 otherwise).

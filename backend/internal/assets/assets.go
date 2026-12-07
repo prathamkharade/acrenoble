@@ -800,6 +800,12 @@ func ref(c fiber.Ctx, q db.Querier, table string, o opt[uuid.UUID], required boo
 		f[key] = "invalid"
 		return nil
 	}
+	if ok, err := inScope(c, q, table, o.V); err != nil {
+		return err
+	} else if !ok {
+		f[key] = "out_of_scope"
+		return nil
+	}
 	v[key] = o.V
 	return nil
 }

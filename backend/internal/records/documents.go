@@ -56,13 +56,48 @@ var attachable = map[string][2]string{
 	"plots": {"plots", "structure"}, "parties": {"parties", "parties"}, "people": {"people", "people"},
 }
 
-// target checks the entity is attachable, visible to the caller and in the org.
+// attachScope: how a target row is limited for a farm-scoped member (TODO 29). Place tables use their place
+// columns; farm-level machines/tests use "the farm contains the member's scope" (like internal/assets).
+var attachScope = map[string]perm.ScopeCols{
+	"farms": {Farm: "t.id"}, "fields": {Farm: "t.farm_id", Block: "t.block_id", Field: "t.id"},
+	"plots": {Farm: "t.farm_id", Block: "t.block_id", Field: "t.field_id"}, "activities": {Farm: "t.farm_id", Block: "t.block_id", Field: "t.field_id"},
+	"observations":    {Farm: "t.farm_id", Block: "t.block_id", Field: "t.field_id"},
+	"ecology_records": {Farm: "t.farm_id", Field: "t.field_id"}, "waste_records": {Farm: "t.farm_id", Field: "t.field_id"},
+	"incidents": {Farm: "t.farm_id", Field: "t.field_id"}, "expenses": {Farm: "t.farm_id"}, "lots": {Farm: "t.farm_id"},
+}
+
+var attachFarmOf = map[string]string{"assets": "t.farm_id", "lab_tests": "t.farm_id",
+	"breakdowns": "(SELECT a.farm_id FROM assets a WHERE a.id=t.asset_id)"}
+
+// attachAssigned: rows a visibility=assigned role sees (own rows; tasks also when assigned to them).
+var attachAssigned = map[string]string{"activities": "(t.assignee_id = $U OR t.created_by = $U)", "observations": "t.created_by = $U"}
+
+// target checks the entity is attachable and the row is in the org and visible to the caller: module view,
+// farm scope and assigned-only visibility, like the entity's own endpoints.
 func (m *Module) target(c fiber.Ctx, entity string, id uuid.UUID) (string, error) {
 	t, ok := attachable[entity]
-	if !ok || !perm.FromCtx(c).Can(t[1]+".view") {
+	a := perm.FromCtx(c)
+	if !ok || !a.Can(t[1]+".view") {
 		return "", validation(map[string]string{"entity": "invalid"})
 	}
-	ok, err := exists(c, m.d.DB, `SELECT 1 FROM `+t[0]+` WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL`, id, httpx.OrgID(c))
+	cond, args := `t.id=$1 AND t.org_id=$2 AND t.deleted_at IS NULL`, []any{id, httpx.OrgID(c)}
+	if !a.IsOwner && a.Scope != nil {
+		if cols, ok := attachScope[t[0]]; ok {
+			sc, sargs := perm.ScopeSQL(a, cols, len(args)+1)
+			cond += " AND " + sc
+			args = append(args, sargs...)
+		} else if expr, ok := attachFarmOf[t[0]]; ok {
+			n := len(args)
+			cond += " AND " + expr + " IN (SELECT unnest($" + itoa(n+1) + "::uuid[]) UNION SELECT farm_id FROM blocks WHERE id = ANY($" + itoa(n+2) +
+				") UNION SELECT farm_id FROM fields WHERE id = ANY($" + itoa(n+3) + "))"
+			args = append(args, nonNil(a.Scope.Farms), nonNil(a.Scope.Blocks), nonNil(a.Scope.Fields))
+		}
+	}
+	if expr, ok := attachAssigned[t[0]]; ok && !a.IsOwner && a.Visibility == "assigned" {
+		args = append(args, a.UserID)
+		cond += " AND " + strings.ReplaceAll(expr, "$U", "$"+itoa(len(args)))
+	}
+	ok, err := exists(c, m.d.DB, `SELECT 1 FROM `+t[0]+` t WHERE `+cond, args...)
 	if err != nil {
 		return "", err
 	}
@@ -70,6 +105,13 @@ func (m *Module) target(c fiber.Ctx, entity string, id uuid.UUID) (string, error
 		return "", httpx.ErrNotFound
 	}
 	return t[0], nil
+}
+
+func nonNil(ids []uuid.UUID) []uuid.UUID {
+	if ids == nil {
+		return []uuid.UUID{}
+	}
+	return ids
 }
 
 func (m *Module) listAttachments(c fiber.Ctx) error {
@@ -195,6 +237,22 @@ func (m *Module) deleteAttachment(c fiber.Ctx) error {
 		return err
 	}
 	defer tx.Rollback(c)
+	var entity string
+	var entityID uuid.UUID
+	err = tx.QueryRow(c, `SELECT entity, entity_id FROM attachments WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL FOR UPDATE`, id, org).Scan(&entity, &entityID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return httpx.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := m.target(c, entity, entityID); err != nil { // the row it hangs on must be visible to the caller
+		var ae *httpx.APIError
+		if errors.As(err, &ae) {
+			return httpx.ErrNotFound
+		}
+		return err
+	}
 	tag, err := tx.Exec(c, `UPDATE attachments SET deleted_at=now(), updated_by=$3, version=version+1 WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL`, id, org, by)
 	if err != nil {
 		return err

@@ -146,7 +146,9 @@ const meterFrom = ` FROM meters t`
 // meterAccess loads a meter's kind and checks the caller's action on its module (404 otherwise,
 // like any route the role cannot see).
 func meterAccess(c fiber.Ctx, q db.Querier, id uuid.UUID, action string) (kind string, cumulative bool, err error) {
-	err = q.QueryRow(c, `SELECT kind, cumulative FROM meters WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL`, id, httpx.OrgID(c)).Scan(&kind, &cumulative)
+	sc, sargs := farmScope(c, "meters", 3)
+	err = q.QueryRow(c, `SELECT kind, cumulative FROM meters t WHERE t.id=$1 AND t.org_id=$2 AND t.deleted_at IS NULL`+sc,
+		append([]any{id, httpx.OrgID(c)}, sargs...)...).Scan(&kind, &cumulative)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", false, httpx.ErrNotFound
 	}
@@ -512,6 +514,20 @@ func (m *Module) createIrrigation(c fiber.Ctx) error {
 		f["field_id"] = "invalid"
 	} else if err != nil {
 		return err
+	}
+	if farm != nil { // a scoped member irrigates only places in their write scope
+		cols, id := perm.ScopeCols{Farm: "t.id"}, any(*farm)
+		table := "farms"
+		if field != nil {
+			cols, id, table = perm.ScopeCols{Farm: "t.farm_id", Block: "t.block_id", Field: "t.id"}, *field, "fields"
+		}
+		if sc, sargs := perm.ScopeSQL(perm.FromCtx(c), cols, 2); sc != "" {
+			if ok, err := exists(c, q, `SELECT 1 FROM `+table+` t WHERE t.id=$1 AND `+sc, append([]any{id}, sargs...)...); err != nil {
+				return err
+			} else if !ok {
+				f["field_id"] = "out_of_scope"
+			}
+		}
 	}
 	if !in.Qty.Set || in.Qty.Null || in.Qty.V <= 0 || in.Qty.V > 1e10 {
 		f["qty"] = "invalid"

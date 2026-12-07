@@ -52,6 +52,10 @@ func (m *Module) checkTest(c fiber.Ctx, in *labTestIn, creating bool) (map[strin
 				f["target_id"] = "invalid"
 			} else if err != nil {
 				return nil, err
+			} else if ok, err := inScope(c, q, "farms", farm); err != nil {
+				return nil, err
+			} else if !ok {
+				f["target_id"] = "out_of_scope"
 			} else {
 				v["target_type"], v["target_id"], v["farm_id"] = in.TargetType.V, in.TargetID.V, farm
 			}
