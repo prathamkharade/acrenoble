@@ -329,6 +329,9 @@ func (m *Module) createReading(c fiber.Ctx) error {
 			in.MeterID, org, in.Value.V, ts); err != nil {
 			return nil, err
 		}
+		if err := foldFrozenDay(c, tx, org, id, 1); err != nil {
+			return nil, err
+		}
 		if kind == "machine_hours" {
 			var asset *uuid.UUID
 			if err := tx.QueryRow(c, `UPDATE assets a SET hour_meter = $3, version = a.version + 1 FROM meters mt
@@ -371,6 +374,9 @@ func (m *Module) deleteReading(c fiber.Ctx) error {
 	if _, err := tx.Exec(c, `UPDATE readings SET deleted_at=now() WHERE id=$1 AND org_id=$2`, id, org); err != nil {
 		return err
 	}
+	if err := foldFrozenDay(c, tx, org, id, -1); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(c, `UPDATE meters mt SET (last_value, last_ts) = (SELECT r.value, r.ts FROM readings r
 		WHERE r.meter_id=mt.id AND r.org_id=mt.org_id AND r.deleted_at IS NULL ORDER BY r.ts DESC LIMIT 1) WHERE mt.id=$1 AND mt.org_id=$2`, meter, org); err != nil {
 		return err
@@ -399,6 +405,34 @@ func (m *Module) listReadings(c fiber.Ctx) error {
 		return err
 	}
 	return m.page(c, readingSpec, `to_jsonb(t) - 'org_id'`, ` FROM readings t`, "t.org_id = $1 AND t.meter_id = $2 AND t.deleted_at IS NULL", nil, id)
+}
+
+// foldFrozenDay keeps reading_daily right for a manual reading on a day the sensors job no longer recomputes
+// (older than rawDays−1 local days: raw sensor rows of that day may be gone, so the day cannot be rebuilt).
+// sign +1 adds the reading (min/max widen, sum/count/avg move; a new day row is made when there is none),
+// −1 takes it out (sum/count/avg move, the row goes when its count reaches 0; min/max/first/last stay, since
+// the other values of that day are no longer known). Inside the window the nightly job recomputes the day.
+func foldFrozenDay(c fiber.Ctx, tx pgx.Tx, org, reading uuid.UUID, sign int) error {
+	const day = `WITH x AS (SELECT r.meter_id, r.value, (r.ts AT TIME ZONE co.timezone)::date AS day
+			FROM readings r JOIN orgs o ON o.id=r.org_id JOIN countries co ON co.code=o.country_code
+			WHERE r.id=$1 AND r.org_id=$2 AND (r.ts AT TIME ZONE co.timezone)::date < (now() AT TIME ZONE co.timezone)::date - $3::int)`
+	if sign > 0 {
+		_, err := tx.Exec(c, day+`
+			INSERT INTO reading_daily(org_id, meter_id, day, min, max, avg, sum, count, first, last)
+			SELECT $2, x.meter_id, x.day, x.value, x.value, x.value, x.value, 1, x.value, x.value FROM x
+			ON CONFLICT (meter_id, day) DO UPDATE SET min=least(reading_daily.min, EXCLUDED.min), max=greatest(reading_daily.max, EXCLUDED.max),
+				sum=reading_daily.sum + EXCLUDED.sum, count=reading_daily.count + 1,
+				avg=round((reading_daily.sum + EXCLUDED.sum) / (reading_daily.count + 1), 4)`, reading, org, rawDays-1)
+		return err
+	}
+	if _, err := tx.Exec(c, day+`
+		UPDATE reading_daily d SET sum=d.sum - x.value, count=d.count - 1,
+			avg=CASE WHEN d.count > 1 THEN round((d.sum - x.value) / (d.count - 1), 4) ELSE d.avg END
+		FROM x WHERE d.meter_id=x.meter_id AND d.day=x.day`, reading, org, rawDays-1); err != nil {
+		return err
+	}
+	_, err := tx.Exec(c, `DELETE FROM reading_daily WHERE org_id=$1 AND count <= 0`, org)
+	return err
 }
 
 // rollup groups a meter's readings by day/week/month in the org's time zone. For cumulative

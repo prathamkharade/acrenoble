@@ -11,6 +11,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	"app/internal/platform/httpx"
+	"app/internal/platform/meterkind"
 	"app/internal/platform/perm"
 )
 
@@ -27,6 +28,7 @@ type export struct {
 	money    []string // header names hidden without see_money
 	farmCol  string
 	assigned bool
+	byKind   bool // meter readings: perm is "<kind's module>.export" per meter kind (internal/platform/meterkind)
 }
 
 var exports = map[string]export{
@@ -55,6 +57,29 @@ var exports = map[string]export{
 		header: []string{"period", "period_key", "level", "entity_id", "key", "value", "unit", "completeness", "computed_at"},
 		sql: `SELECT t.period, t.period_key, t.level, t.entity_id::text, t.key, coalesce(t.value::text,''), t.unit, t.completeness::text, t.computed_at::text
 			FROM metric_facts t WHERE t.org_id=$1 AND t.computed_at::date BETWEEN $2 AND $3`},
+	// Data Act (Art. 4/5): the readings a farm's meters and sensors made, raw (sensor rows kept 90 days) and per day.
+	"readings": {byKind: true, farmCol: "t.farm_id",
+		header: []string{"id", "meter_id", "meter", "kind", "unit", "farm", "ts", "value", "source"},
+		sql: `SELECT r.id::text, t.id::text, t.name, t.kind, t.unit, (SELECT name FROM farms WHERE id=t.farm_id), r.ts::text, r.value::text, r.source
+			FROM readings r JOIN meters t ON t.id=r.meter_id WHERE r.org_id=$1 AND t.org_id=$1 AND r.deleted_at IS NULL AND t.deleted_at IS NULL
+			AND r.ts::date BETWEEN $2 AND $3`},
+	"reading_daily": {byKind: true, farmCol: "t.farm_id",
+		header: []string{"meter_id", "day", "meter", "kind", "unit", "farm", "min", "max", "avg", "sum", "count", "first", "last"},
+		sql: `SELECT t.id::text, d.day::text, t.name, t.kind, t.unit, (SELECT name FROM farms WHERE id=t.farm_id), d.min::text, d.max::text,
+			d.avg::text, d.sum::text, d.count::text, d.first::text, d.last::text
+			FROM reading_daily d JOIN meters t ON t.id=d.meter_id WHERE d.org_id=$1 AND t.org_id=$1 AND t.deleted_at IS NULL
+			AND d.day BETWEEN $2 AND $3`},
+}
+
+// exportKinds: meter kinds whose module the member may export.
+func exportKinds(a *perm.Access) []string {
+	out := []string{}
+	for k, x := range meterkind.Kinds {
+		if a.Can(x.Module + ".export") {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 func safeCell(s string) string {
@@ -70,7 +95,11 @@ func (m *Module) export(c fiber.Ctx) error {
 	name := strings.TrimSuffix(c.Params("entity"), ".csv")
 	e, ok := exports[name]
 	a := perm.FromCtx(c)
-	if !ok || !a.Can(e.perm) {
+	var kinds []string
+	if ok && e.byKind {
+		kinds = exportKinds(a)
+	}
+	if !ok || (e.byKind && len(kinds) == 0) || (!e.byKind && !a.Can(e.perm)) {
 		return httpx.Err(404, "not_found", "Not found")
 	}
 	from, to := c.Query("from", "1950-01-01"), c.Query("to", "2200-12-31")
@@ -87,6 +116,10 @@ func (m *Module) export(c fiber.Ctx) error {
 		}
 	} else if a.Scope != nil && !a.IsOwner && name != "metric_facts" {
 		return httpx.Err(404, "not_found", "Not found")
+	}
+	if e.byKind {
+		args = append(args, kinds)
+		sql += fmt.Sprintf(" AND t.kind = ANY($%d)", len(args))
 	}
 	if e.assigned && a.Visibility == "assigned" && !a.IsOwner {
 		args = append(args, a.UserID)

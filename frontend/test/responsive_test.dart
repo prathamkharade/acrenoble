@@ -11,7 +11,11 @@ import 'package:app/core/pagination/paged.dart';
 import 'package:app/core/push/push.dart';
 import 'package:app/core/storage/local_cache.dart';
 import 'package:app/features/assets/data/assets_repository.dart';
+import 'package:app/features/assets/presentation/asset_page.dart';
 import 'package:app/features/assets/presentation/assets_page.dart';
+import 'package:app/features/assets/presentation/device_page.dart';
+import 'package:app/features/assets/presentation/ingest_keys_page.dart';
+import 'package:app/features/assets/presentation/meter_page.dart';
 import 'package:app/features/auth/presentation/change_password_page.dart';
 import 'package:app/features/auth/presentation/sign_in_page.dart';
 import 'package:app/features/farm/data/farm_repository.dart';
@@ -32,6 +36,7 @@ import 'package:app/features/money/presentation/money_page.dart';
 import 'package:app/features/money/presentation/payment_form_page.dart';
 import 'package:app/features/money/presentation/worker_page.dart';
 import 'package:app/features/records/data/records_repository.dart';
+import 'package:app/features/records/presentation/documents.dart' show InspectionPage;
 import 'package:app/features/records/presentation/records_page.dart';
 import 'package:app/features/settings/alert_settings_page.dart';
 import 'package:app/features/settings/notifications_page.dart';
@@ -54,8 +59,10 @@ import 'package:app/features/work/presentation/task_page.dart';
 import 'package:app/features/work/presentation/today_page.dart';
 import 'package:app/features/work/presentation/work_page.dart';
 import 'package:app/l10n/gen/app_localizations.dart';
+import 'package:app/shared/data/entity_api.dart';
 import 'package:app/shared/widgets/paged_list_view.dart';
 import 'package:app/shared/widgets/photo_strip.dart';
+import 'package:app/shared/widgets/record_form.dart' as rf;
 import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
 import 'package:dio/dio.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -537,6 +544,7 @@ Future<void> _pump(WidgetTester t, Size size, Widget page, {double scale = 1, St
         insightsRepositoryProvider.overrideWithValue(_Insights()),
         orgFormatProvider.overrideWith(_Format.new),
         orgAccessProvider.overrideWith(_Owner.new),
+        entityApiProvider.overrideWithValue(_Entity()),
         teamRepositoryProvider.overrideWithValue(_Team()),
         notifyPrefsProvider.overrideWith(_Prefs.new),
         alertSettingsProvider.overrideWith(_AlertSettings.new),
@@ -650,6 +658,21 @@ void main() {
     'Schedule form': () => const ScheduleForm(),
     'Plant page': () => const PlantPage(plantId: 'pl1', code: 'NO-B1-F1-P1-R02-004'),
     'Plot grid: select by variety': () => const PlotGridPage(plotId: 'p1', title: 'North orchard › F1 › P1'),
+    // M10c-B7
+    'B7 tab: certifications': () => const RecordsPage(),
+    'B7 tab: inspections': () => const RecordsPage(),
+    'B7 tab: risks': () => const RecordsPage(),
+    'B7 tab: cover plans': () => const RecordsPage(),
+    'B7 tab: breakdowns': () => const AssetsPage(),
+    'B7 tab: water': () => const AssetsPage(),
+    'B7 tab: lab tests': () => const AssetsPage(),
+    'B7 tab: months': () => const InsightsPage(),
+    'Inspection page': () => InspectionPage(row: ApiRow(_b7Inspection), onChanged: () {}),
+    'Asset page': () => const AssetPage(assetId: 'a1'),
+    'Meter page': () => const MeterPage(meterId: 'm1'),
+    'Device page (controller)': () => const DevicePage(deviceId: 'd1'),
+    'Ingest keys': () => const IngestKeysPage(),
+    'Record form (all field kinds)': () => const rf.RecordForm(title: _long, fields: _b7Fields, initial: _b7Initial, canDelete: true),
   };
   for (final s in _sizes.entries) {
     for (final p in pages.entries) {
@@ -713,6 +736,8 @@ void main() {
             }
           }
           if (p.key == 'Team: roles') {
+            await t.ensureVisible(find.byType(Tab).at(1));
+            await t.pumpAndSettle();
             await t.tap(find.byType(Tab).at(1));
             await t.pumpAndSettle();
             expect(find.byKey(const Key('team-add-role')).hitTestable(), findsOneWidget);
@@ -786,10 +811,14 @@ void main() {
           if (p.key == 'Attendance' || p.key == 'Expenses') {
             await t.ensureVisible(find.byType(Tab).at(p.key == 'Attendance' ? 1 : 2)); // the tab bar scrolls on small phones
             await t.pumpAndSettle();
+            await t.ensureVisible(find.byType(Tab).at(p.key == 'Attendance' ? 1 : 2));
+            await t.pumpAndSettle();
             await t.tap(find.byType(Tab).at(p.key == 'Attendance' ? 1 : 2));
             await t.pumpAndSettle();
           }
           if (p.key == 'Sales') {
+            await t.ensureVisible(find.byType(Tab).at(1));
+            await t.pumpAndSettle();
             await t.tap(find.byType(Tab).at(1));
             await t.pumpAndSettle();
             expect(find.byKey(const Key('harvest-new-sale')).hitTestable(), findsOneWidget);
@@ -798,6 +827,8 @@ void main() {
             expect(find.byKey(const Key('assets-add')).hitTestable(), findsOneWidget);
           }
           if (p.key == 'Meters' || p.key == 'Weather') {
+            await t.ensureVisible(find.byType(Tab).at(p.key == 'Meters' ? 1 : 2));
+            await t.pumpAndSettle();
             await t.tap(find.byType(Tab).at(p.key == 'Meters' ? 1 : 2));
             await t.pumpAndSettle();
             if (p.key == 'Weather') expect(find.byKey(const Key('weather-add')).hitTestable(), findsOneWidget);
@@ -818,6 +849,8 @@ void main() {
             expect(save.hitTestable(), findsOneWidget);
           }
           if (p.key == 'Sensors' || p.key == 'Add sensor dialog + token') {
+            await t.ensureVisible(find.byType(Tab).at(3));
+            await t.pumpAndSettle();
             await t.tap(find.byType(Tab).at(3));
             await t.pumpAndSettle();
             expect(find.byKey(const Key('sensor-add')).hitTestable(), findsOneWidget);
@@ -852,6 +885,8 @@ void main() {
             }
           }
           if (p.key == 'Pump controls + start dialogs') {
+            await t.ensureVisible(find.byType(Tab).at(3));
+            await t.pumpAndSettle();
             await t.tap(find.byType(Tab).at(3));
             await t.pumpAndSettle();
             await t.scrollUntilVisible(
@@ -885,9 +920,11 @@ void main() {
           }
           if (p.key == 'Add reading dialog' || p.key == 'Add weather dialog') {
             final reading = p.key == 'Add reading dialog';
+            await t.ensureVisible(find.byType(Tab).at(reading ? 1 : 2));
+            await t.pumpAndSettle();
             await t.tap(find.byType(Tab).at(reading ? 1 : 2));
             await t.pumpAndSettle();
-            await t.tap(find.byKey(reading ? const Key('meter-$_long pump electricity meter') : const Key('weather-add')));
+            await t.tap(find.byKey(reading ? const Key('meter-reading-$_long pump electricity meter') : const Key('weather-add')));
             await t.pumpAndSettle();
             final keys = reading ? ['reading-value', 'assets-save'] : ['weather-rain', 'weather-tmin', 'weather-tmax', 'weather-save'];
             for (final k in keys) {
@@ -904,6 +941,8 @@ void main() {
               _ => 0,
             };
             if (tab > 0) {
+              await t.ensureVisible(find.byType(Tab).at(tab));
+              await t.pumpAndSettle();
               await t.ensureVisible(find.byType(Tab).at(tab));
               await t.pumpAndSettle();
               await t.tap(find.byType(Tab).at(tab));
@@ -949,6 +988,8 @@ void main() {
           if (p.key == 'Record harvest dialog' || p.key == 'New sale dialog') {
             final sale = p.key == 'New sale dialog';
             if (sale) {
+              await t.ensureVisible(find.byType(Tab).at(1));
+              await t.pumpAndSettle();
               await t.tap(find.byType(Tab).at(1));
               await t.pumpAndSettle();
             }
@@ -987,7 +1028,9 @@ void main() {
             expect(find.textContaining('not entered'), findsOneWidget);
           }
           if (p.key == 'Alerts') {
-            await t.tap(find.byType(Tab).at(1));
+            await t.ensureVisible(find.byType(Tab).at(2));
+            await t.pumpAndSettle();
+            await t.tap(find.byType(Tab).at(2));
             await t.pumpAndSettle();
             expect(find.byKey(const Key('alert-menu-budget')).hitTestable(), findsOneWidget);
             await t.tap(find.byKey(const Key('alert-menu-budget')));
@@ -1036,6 +1079,8 @@ void main() {
             expect(find.byKey(Key(k)).hitTestable(), findsOneWidget, reason: k);
           }
           Future<void> tab(int i) async {
+            await t.ensureVisible(find.byType(Tab).at(i));
+            await t.pumpAndSettle();
             await t.ensureVisible(find.byType(Tab).at(i));
             await t.pumpAndSettle();
             await t.tap(find.byType(Tab).at(i));
@@ -1150,6 +1195,42 @@ void main() {
               await t.pumpAndSettle();
               await reach('lot-qr');
           }
+          if (p.key.startsWith('B7 tab: ')) {
+            final (tab, fab) = switch (p.key.substring(8)) {
+              'certifications' => (5, 'records-add-certs'),
+              'inspections' => (6, 'records-add-inspections'),
+              'risks' => (7, 'records-add-risks'),
+              'cover plans' => (10, 'records-add-cover'),
+              'breakdowns' => (4, ''),
+              'water' => (5, 'irrigation-add'),
+              'lab tests' => (6, 'test-add'),
+              _ => (1, ''),
+            };
+            await t.ensureVisible(find.byType(Tab).at(tab));
+            await t.pumpAndSettle();
+            await t.ensureVisible(find.byType(Tab).at(tab));
+            await t.pumpAndSettle();
+            await t.tap(find.byType(Tab).at(tab));
+            await t.pumpAndSettle();
+            if (fab.isNotEmpty) expect(find.byKey(Key(fab)).hitTestable(), findsOneWidget, reason: fab);
+          }
+          if (p.key == 'Record form (all field kinds)') {
+            expect(find.byKey(const Key('form-save')).hitTestable(), findsOneWidget);
+            await t.scrollUntilVisible(
+              find.byKey(const Key('form-backups')),
+              120,
+              scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first,
+            );
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('form-backups')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Device page (controller)') {
+            await t.ensureVisible(find.byKey(const Key('device-bounds-moisture_15')));
+            await t.pumpAndSettle();
+            await t.tap(find.byKey(const Key('device-bounds-moisture_15')));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('bounds-save')).hitTestable(), findsOneWidget);
+          }
           if (p.key == 'Search') {
 
             await t.tap(find.byKey(const Key('insights-search')));
@@ -1196,4 +1277,112 @@ class _SettingsHost extends ConsumerWidget {
       child: TextButton(key: const Key('open-settings'), onPressed: () => showOrgSettings(context, ref), child: const Text('open')),
     ),
   );
+}
+
+// ---------------------------------------------------------------- M10c-B7 fakes
+
+const _b7Inspection = {'id': 'i1', 'date': '2026-12-01', 'authority': _long, 'findings': _long, 'version': 1};
+
+const _b7Fields = [
+  rf.FieldSpec('title', _long, rf.FieldKind.text, required: true),
+  rf.FieldSpec('notes', 'Notes', rf.FieldKind.multiline, helper: _long),
+  rf.FieldSpec('qty', 'Quantity', rf.FieldKind.number),
+  rf.FieldSpec('date', 'Date', rf.FieldKind.date),
+  rf.FieldSpec('sev', 'Severity', rf.FieldKind.choice, options: [('a', _long), ('b', 'B')]),
+  rf.FieldSpec('closed', _long, rf.FieldKind.toggle, helper: _long),
+  rf.FieldSpec('steps', 'Checklist', rf.FieldKind.lines),
+  rf.FieldSpec('backups', 'Backups', rf.FieldKind.refs, options: [('u1', _long), ('u2', 'Ravi'), ('u3', 'Sita')]),
+];
+
+const _b7Initial = {'title': _long, 'qty': 12.5, 'date': '2026-12-07', 'sev': 'a', 'closed': true, 'backups': ['u1', 'u3'], 'version': 1};
+
+class _Entity extends EntityApi {
+  _Entity() : super(Dio());
+
+  static Map<String, dynamic> _items(List<Map<String, dynamic>> xs) => {'items': xs, 'next_cursor': null, 'has_more': false};
+
+  @override
+  Future<PageData<ApiRow>> list(String path, ListQuery q, String? cursor) async =>
+      PageData.fromJson(_answer(path), ApiRow.new);
+
+  Map<String, dynamic> _answer(String path) {
+    final base = Uri.parse(path).path;
+    return switch (base) {
+      '/v1/certifications' => _items([
+        {'id': 'c1', 'body': _long, 'number': 'NPOP/2026/000123456789', 'valid_to': '2027-03-31', 'scope': _long},
+      ]),
+      '/v1/inspections' => _items([
+        {'id': 'i1', 'date': '2026-12-01', 'authority': _long, 'closed': false, 'corrective_open': 3},
+      ]),
+      '/v1/inspection-findings' => _items([
+        {'id': 'f1', 'description': _long, 'severity': 'major', 'clause': '4.2.1 (b) spray records', 'due_date': '2026-12-31',
+          'corrective_status': 'in_progress'},
+      ]),
+      '/v1/risks' => _items([
+        {'id': 'r1', 'description': _long, 'score': 20, 'review_on': '2027-01-15'},
+      ]),
+      '/v1/cover-plans' => _items([
+        {'id': 'cp1', 'user_name': 'Rameshwar Prasad Vishwakarma', 'backup_names': [_long, 'Ravi', 'Sita']},
+      ]),
+      '/v1/breakdowns' => _items([
+        {'id': 'b1', 'asset_name': _long, 'description': _long, 'date': '2026-12-05', 'severity': 'stopped', 'status': 'open',
+          'repair_cost': 125000},
+      ]),
+      '/v1/irrigation' => _items([
+        {'id': 'ir1', 'place': _long, 'litres': 1250000, 'done_at': '2026-12-06T06:00:00Z'},
+      ]),
+      '/v1/water-sources' => _items([
+        {'id': 'w1', 'name': _long, 'fields': [{'name': _long}], 'meters': [{'name': 'Borewell flow meter', 'last_value': 123456.7, 'unit': 'kl'}]},
+      ]),
+      '/v1/lab-tests' => _items([
+        {'id': 't1', 'kind': 'soil', 'target_name': _long, 'date': '2026-11-20', 'results': {'N': 120, 'P': 18.5, 'K': 240, 'pH': 7.8, 'OC': 0.45},
+          'next_due': '2027-11-20'},
+      ]),
+      '/v1/assets/a1' => {
+        'id': 'a1', 'name': _long, 'status': 'in_repair', 'hour_meter': 12345.5, 'serial': 'SN-0000000000000000001',
+        'registration_no': 'MH-12-AB-1234', 'purchase_on': '2022-04-01', 'cost': 1250000, 'book_value': 937500,
+        'depreciation_per_year': 125000, 'warranty_until': '2027-04-01', 'insurance_until': '2026-12-31', 'version': 1,
+        'plans': [{'id': 'p1', 'name': _long, 'due': true, 'hours_left': -12, 'due_on': '2026-12-01'}],
+      },
+      '/v1/meters/m1' => {'id': 'm1', 'name': _long, 'kind': 'electricity', 'unit': 'kWh', 'alert_min': 1, 'alert_max': 99999, 'version': 1},
+      '/v1/meters/m1/rollup' => {
+        'cumulative': true, 'total': 12345.6,
+        'items': [for (var i = 1; i <= 30; i++) {'bucket': '2026-11-${i.toString().padLeft(2, '0')}', 'delta': i * 13.3}],
+      },
+      '/v1/meters/m1/readings' => _items([
+        {'id': 'rd1', 'value': 123456.789, 'ts': '2026-12-07T05:30:00Z', 'source': 'manual'},
+      ]),
+      '/v1/devices/d1' => {
+        'id': 'd1', 'name': _long, 'ext_id': '70b3d57ed0000001', 'status': 'active', 'battery': 87, 'last_seen': '2026-12-07T05:30:00Z',
+        'version': 1, 'model': {'vendor': 'Generic', 'model': 'Valve controller with flow meter', 'actuator': true},
+        'meters': [{'id': 'm1', 'metric_key': 'moisture_15', 'name': _long, 'unit': '%', 'last_value': 34.5, 'alert_min': 20, 'alert_max': 45}],
+      },
+      '/v1/interlocks' => _items([
+        {'id': 'il1', 'name': _long, 'kind': 'stop', 'op': 'below', 'value': 0.5, 'meter': {'name': 'Tank level'}, 'active': true},
+      ]),
+      '/v1/commands' => _items([
+        {'id': 'cmd1', 'command': 'open', 'status': 'acked', 'requested_at': '2026-12-07T05:30:00Z', 'source': 'app', 'interlock_name': _long},
+      ]),
+      '/v1/ingest-keys' => _items([
+        {'id': 'k1', 'name': _long, 'network': 'chirpstack', 'downlink_url': 'https://ns.example/api', 'last_used_at': '2026-12-07T05:30:00Z'},
+      ]),
+      '/v1/insights/months' => {
+        'items': [
+          for (var m = 1; m <= 12; m++)
+            {'month': '2026-${m.toString().padLeft(2, '0')}', 'metrics': {'energy_kwh': {'value': m * 120.5, 'unit': 'kWh'}, 'labour_hours': {'value': m * 40, 'unit': 'h'}}},
+        ],
+      },
+      _ => _items(const []),
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> get(String path, [Map<String, dynamic>? q]) async => _answer(path);
+  @override
+  Future<rf.FieldOptions> options(String path, String Function(Map<String, dynamic>) label, {String id = 'id'}) async =>
+      const [('o1', _long)];
+  @override
+  Future<rf.FieldOptions> lookups(String list, String lang) async => const [('l1', _long)];
+  @override
+  Future<rf.FieldOptions> members() async => const [('u1', _long)];
 }

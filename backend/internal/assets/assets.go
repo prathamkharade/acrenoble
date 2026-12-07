@@ -207,8 +207,14 @@ func (m *Module) checkAsset(c fiber.Ctx, in *assetIn, creating bool) (map[string
 	return v, nil
 }
 
-// assetSel adds the plans' due state: service_due, next_service {plan, hours_left, due_on}.
+// assetSel adds the plans' due state: service_due, next_service {plan, hours_left, due_on}, and the
+// straight-line valuation (no salvage value): depreciation_per_year = cost / useful_life_y, book_value = cost less
+// the years since purchase_on × that (never below 0); null without cost, life or purchase date. Money: hidden
+// without see_money like cost.
 const assetSel = `to_jsonb(t) - 'org_id' - 'search' || jsonb_build_object(
+	'depreciation_per_year', CASE WHEN t.cost IS NOT NULL AND t.useful_life_y IS NOT NULL THEN round(t.cost / t.useful_life_y, 2) END,
+	'book_value', CASE WHEN t.cost IS NOT NULL AND t.useful_life_y IS NOT NULL AND t.purchase_on IS NOT NULL THEN
+		round(greatest(0, t.cost - t.cost / t.useful_life_y * greatest(0, org_today(t.org_id) - t.purchase_on) / 365.25), 2) END,
 	'service_due', EXISTS(SELECT 1 FROM maintenance_plans p WHERE p.asset_id=t.id AND ` + dueCond + `),
 	'plans', coalesce((SELECT jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'due', ` + dueCond + `,
 		'hours_left', CASE WHEN p.every_hours IS NOT NULL THEN p.every_hours - (t.hour_meter - coalesce(p.last_done_hours, 0)) END,
@@ -224,7 +230,7 @@ const dueCond = `(p.active AND p.deleted_at IS NULL AND (
 const assetFrom = ` FROM assets t`
 
 func (m *Module) fetchAsset(c fiber.Ctx, q db.Querier, id uuid.UUID) (json.RawMessage, error) {
-	return fetch(c, q, assetSel, assetFrom, "t.deleted_at IS NULL", id, moneyPost(c, "cost", "hourly_rate"))
+	return fetch(c, q, assetSel, assetFrom, "t.deleted_at IS NULL", id, moneyPost(c, "cost", "hourly_rate", "depreciation_per_year", "book_value"))
 }
 
 var assetSpec = listquery.Spec{
@@ -239,7 +245,7 @@ func (m *Module) listAssets(c fiber.Ctx) error {
 	if c.Query("service_due") == "true" {
 		cond += " AND EXISTS(SELECT 1 FROM maintenance_plans p WHERE p.asset_id=t.id AND " + dueCond + ")"
 	}
-	return m.page(c, assetSpec, assetSel, assetFrom, cond, moneyPost(c, "cost", "hourly_rate"))
+	return m.page(c, assetSpec, assetSel, assetFrom, cond, moneyPost(c, "cost", "hourly_rate", "depreciation_per_year", "book_value"))
 }
 
 func (m *Module) getAsset(c fiber.Ctx) error {

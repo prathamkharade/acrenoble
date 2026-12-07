@@ -10,6 +10,7 @@ import '../../../shared/widgets/paged_list_view.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/admin_controllers.dart';
 import '../data/admin_repository.dart';
+import 'admin_ref.dart';
 
 /// Platform admin panel (/admin). Staff-only and English-only: farmers never see it.
 /// Each tab is shown only to the platform roles the server allows for it.
@@ -26,6 +27,9 @@ class AdminPage extends ConsumerWidget {
       if (ops) (const Tab(icon: Icon(Icons.agriculture), text: 'Farms'), _FarmsTab(superAdmin: role == 'super_admin')),
       if (catalog) (const Tab(icon: Icon(Icons.inventory_2_outlined), text: 'Catalogue'), const _CatalogTab()),
       if (catalog) (const Tab(icon: Icon(Icons.list_alt), text: 'Lookups'), const _LookupsTab()),
+      if (catalog) (const Tab(icon: Icon(Icons.public), text: 'Countries'), const CountriesTab()),
+      if (catalog) (const Tab(icon: Icon(Icons.straighten), text: 'Units'), const UnitsTab()),
+      if (catalog) (const Tab(icon: Icon(Icons.map_outlined), text: 'Regions'), const RegionsTab()),
       if (ops)
         (
           const Tab(icon: Icon(Icons.workspace_premium_outlined), text: 'Plans'),
@@ -398,6 +402,14 @@ class _CatalogActions extends ConsumerWidget {
             if (note != null && context.mounted) {
               await _guard(context, () => n.review(item, 'reject', note: note), done: 'Rejected');
             }
+          case 'edit':
+            final body = await catalogItemForm(context, item);
+            if (body != null && body.isNotEmpty && context.mounted) {
+              await _guard(context, () async {
+                await ref.read(adminRepositoryProvider).updateItem(item, body);
+                await n.refresh();
+              }, done: 'Saved');
+            }
           case 'merge':
             final target = await showDialog<CatalogItem>(
               context: context,
@@ -417,6 +429,7 @@ class _CatalogActions extends ConsumerWidget {
         if (reviewable) const PopupMenuItem(value: 'approve', child: Text('Approve')),
         if (item.status == 'pending' || item.status == 'private')
           const PopupMenuItem(value: 'reject', child: Text('Reject')),
+        const PopupMenuItem(value: 'edit', child: Text('Edit…')),
         const PopupMenuItem(value: 'merge', child: Text('Merge into…')),
         const PopupMenuDivider(),
         for (final r in ['registered', 'restricted', 'banned', 'unknown'])
@@ -673,7 +686,8 @@ class _LookupValues extends ConsumerWidget {
                           itemBuilder: (_) => [
                             const PopupMenuItem(value: 'rename', child: Text('Rename')),
                             PopupMenuItem(value: 'toggle', child: Text(v.active ? 'Deactivate' : 'Activate')),
-                            const PopupMenuItem(value: 'merge', child: Text('Merge into…')),
+                            const PopupMenuItem(value: 'edit', child: Text('Edit…')),
+        const PopupMenuItem(value: 'merge', child: Text('Merge into…')),
                           ],
                         ),
                 ),
@@ -696,7 +710,7 @@ class _PlansTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final plans = ref.watch(plansProvider);
-    return plans.when(
+    final list = plans.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text(ApiException.from(e).message)),
       data: (ps) => ListView(
@@ -706,39 +720,39 @@ class _PlansTab extends ConsumerWidget {
               title: Text('${p.name}${p.active ? '' : ' (inactive)'}'),
               subtitle: Text(
                 'Members ${_lim(p.maxMembers)} · Area ${p.maxAreaM2 == null ? 'unlimited' : '${(p.maxAreaM2! / 4046.8564224).toStringAsFixed(0)} acres'}'
-                ' · Plants ${_lim(p.maxPlants)} · Storage ${_lim(p.storageMb, ' MB')} · ${p.orgs} farms',
+                ' · Plants ${_lim(p.maxPlants)} · Storage ${_lim(p.storageMb, ' MB')}'
+                ' · Sensors ${_lim(p.json['max_sensors'] as num?)} · ${p.orgs} farms',
               ),
               trailing: superAdmin
                   ? IconButton(
-                      tooltip: 'Edit member limit',
+                      key: Key('plan-edit-${p.code}'),
+                      tooltip: 'Edit plan',
                       icon: const Icon(Icons.edit_outlined),
                       onPressed: () async {
-                        final v = await _prompt(
-                          context,
-                          'Max members (empty = unlimited)',
-                          initial: p.maxMembers?.toString() ?? '',
-                        );
-                        if (v == null || !context.mounted) return;
-                        final n = int.tryParse(v);
-                        await _guard(
-                          context,
-                          () => ref
-                              .read(plansProvider.notifier)
-                              .save(
-                                p,
-                                n == null
-                                    ? {
-                                        'unlimited': ['max_members'],
-                                      }
-                                    : {'max_members': n},
-                              ),
-                        );
+                        final body = await planForm(context, p);
+                        if (body == null || !context.mounted) return;
+                        await _guard(context, () => ref.read(plansProvider.notifier).save(p, body), done: 'Saved');
                       },
                     )
                   : null,
             ),
         ],
       ),
+    );
+    return Scaffold(
+      floatingActionButton: superAdmin
+          ? FloatingActionButton.extended(
+              key: const Key('plan-new'),
+              onPressed: () async {
+                final body = await planForm(context, null);
+                if (body == null || !context.mounted) return;
+                await _guard(context, () => ref.read(plansProvider.notifier).save(null, body), done: 'Plan created');
+              },
+              icon: const Icon(Icons.add),
+              label: const Text('New plan'),
+            )
+          : null,
+      body: list,
     );
   }
 }

@@ -4,10 +4,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/access/org_access.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
+import '../../../shared/data/entity_api.dart';
 import '../../../shared/widgets/adaptive_fab.dart';
 import '../../../shared/widgets/paged_list_view.dart';
 import '../application/records_controllers.dart';
 import '../data/records_repository.dart';
+import 'documents.dart';
+import 'record_specs.dart';
 
 void _snack(BuildContext context, String text) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
@@ -74,6 +77,12 @@ class _RecordsPageState extends ConsumerState<RecordsPage> with TickerProviderSt
       if (ref.watch(canProvider('documents.view'))) 'documents',
       if (ref.watch(canProvider('risks.view'))) 'incidents',
       if (ref.watch(canProvider('waste.view'))) 'waste',
+      if (ref.watch(canProvider('compliance.view'))) 'certs',
+      if (ref.watch(canProvider('compliance.view'))) 'inspections',
+      if (ref.watch(canProvider('risks.view'))) 'risks',
+      if (ref.watch(canProvider('ecology.view'))) 'ecology',
+      if (ref.watch(canProvider('knowledge.view'))) 'training',
+      if (ref.watch(canProvider('cover.view'))) 'cover',
     ];
     if (tabs.join() != _tabs.join()) {
       _tc?.dispose();
@@ -106,6 +115,18 @@ class _RecordsPageState extends ConsumerState<RecordsPage> with TickerProviderSt
         icon: Icons.recycling,
         label: l.recordWaste,
       ),
+      'documents' when ref.watch(canProvider('documents.create')) => AdaptiveFab(
+        key: const Key('records-document'),
+        onPressed: () => uploadDocument(context, ref),
+        icon: Icons.upload_file_outlined,
+        label: l.uploadDocument,
+      ),
+      final t when _entities.containsKey(t) && ref.watch(canProvider('${_entities[t]!.module}.create')) => AdaptiveFab(
+        key: Key('records-add-$t'),
+        onPressed: () => _edit(t, null),
+        icon: Icons.add,
+        label: l.add,
+      ),
       _ => null,
     };
     final today = _ymd(DateTime.now());
@@ -124,7 +145,13 @@ class _RecordsPageState extends ConsumerState<RecordsPage> with TickerProviderSt
                   'sops' => l.knowledge,
                   'documents' => l.documents,
                   'incidents' => l.incidents,
-                  _ => l.waste,
+                  'waste' => l.waste,
+                  'certs' => l.certifications,
+                  'inspections' => l.inspections,
+                  'risks' => l.risks,
+                  'ecology' => l.ecology,
+                  'training' => l.training,
+                  _ => l.coverPlans,
                 },
               ),
           ],
@@ -178,6 +205,7 @@ class _RecordsPageState extends ConsumerState<RecordsPage> with TickerProviderSt
                       leading: Icon(expired ? Icons.warning_amber_outlined : Icons.description_outlined),
                       title: Text(r.s('title'), overflow: TextOverflow.ellipsis),
                       subtitle: exp.isEmpty ? null : Text(expired ? l.expiredOn(exp) : l.expiresOn(exp)),
+                      onTap: () => openDocument(context, ref, r.json),
                     ),
                   );
                 },
@@ -203,6 +231,24 @@ class _RecordsPageState extends ConsumerState<RecordsPage> with TickerProviderSt
                   ),
                 ),
               ),
+              final t when _entities.containsKey(t) => EntityList(
+                path: _entities[t]!.path,
+                empty: EmptyState(icon: _entities[t]!.icon, title: l.nothingYet),
+                item: (c, r) => Card(
+                  child: ListTile(
+                    key: Key('$t-${r.id}'),
+                    leading: Icon(_entities[t]!.icon),
+                    title: Text(_title(t, r), overflow: TextOverflow.ellipsis),
+                    subtitle: Text(_subtitle(t, r), maxLines: 2, overflow: TextOverflow.ellipsis),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => t == 'inspections'
+                        ? Navigator.of(context).push(
+                            MaterialPageRoute<void>(builder: (_) => InspectionPage(row: r, onChanged: () => _refreshEntity(t))),
+                          )
+                        : _edit(t, r),
+                  ),
+                ),
+              ),
               _ => _List(
                 path: '/v1/waste-records',
                 empty: EmptyState(icon: Icons.recycling, title: l.noWaste),
@@ -224,6 +270,68 @@ class _RecordsPageState extends ConsumerState<RecordsPage> with TickerProviderSt
         ],
       ),
     );
+  }
+
+  RecordSpecs get _specs =>
+      RecordSpecs(ref, AppLocalizations.of(context), Localizations.localeOf(context).languageCode);
+
+  String _title(String t, ApiRow r) {
+    final l = AppLocalizations.of(context);
+    return switch (t) {
+      'certs' => [r.s('body'), r.s('number')].where((s) => s.isNotEmpty).join(' · ').ifEmpty(l.certification),
+      'inspections' => '${r.s('date')} · ${r.s('authority')}'.trim(),
+      'risks' => r.s('description'),
+      'ecology' => '${_specs.ecologyLabel(r.s('kind'))}${r.s('count').isEmpty ? '' : ' · ${r.s('count')}'}',
+      'training' => '${r.s('person_name')} · ${r.s('knowledge_title')}',
+      _ => r.s('user_name').ifEmpty(r.s('role_name')),
+    };
+  }
+
+  String _subtitle(String t, ApiRow r) {
+    final l = AppLocalizations.of(context);
+    return switch (t) {
+      'certs' => [
+        if (r.s('valid_to').isNotEmpty) l.validUntil(r.s('valid_to')),
+        if (r.s('scope').isNotEmpty) r.s('scope'),
+      ].join(' · '),
+      'inspections' => [
+        r.json['closed'] == true ? l.closedLabel : l.openLabel,
+        if ((r.json['corrective_open'] as num? ?? 0) > 0) l.correctiveOpen((r.json['corrective_open'] as num).toInt()),
+      ].join(' · '),
+      'risks' => [
+        if (r.json['score'] != null) l.riskScore('${r.json['score']}'),
+        if (r.s('review_on').isNotEmpty) l.reviewOnDate(r.s('review_on')),
+      ].join(' · '),
+      'ecology' => r.s('date'),
+      'training' => [r.s('date'), if (r.s('trainer').isNotEmpty) r.s('trainer')].join(' · '),
+      _ => (r.json['backup_names'] as List? ?? const []).join(', '),
+    };
+  }
+
+  Future<void> _refreshEntity(String t) => ref.read(entityListProvider(_entities[t]!.path).notifier).refresh();
+
+  Future<void> _edit(String t, ApiRow? r) async {
+    final l = AppLocalizations.of(context);
+    final e = _entities[t]!;
+    final sp = _specs;
+    final ok = await editEntity(
+      context,
+      ref,
+      base: e.path,
+      title: r == null ? l.add : l.edit,
+      row: r,
+      fields: switch (t) {
+        'certs' => sp.certification(),
+        'inspections' => sp.inspection(),
+        'risks' => sp.risk(),
+        'ecology' => sp.ecology(),
+        'training' => sp.training(),
+        _ => sp.coverPlan(),
+      },
+      canDelete: ref.read(canProvider('${e.module}.delete')),
+      keyPrefix: t,
+    );
+    if (ok) await _refreshEntity(t);
   }
 
   Future<bool?> _dialog(String title, Widget Function(void Function(void Function())) content, String saveKey) {
@@ -472,6 +580,25 @@ class _RecordsPageState extends ConsumerState<RecordsPage> with TickerProviderSt
     }
     await _refresh(path);
   }
+}
+
+class _Entity {
+  const _Entity(this.path, this.module, this.icon);
+  final String path, module;
+  final IconData icon;
+}
+
+const _entities = {
+  'certs': _Entity('/v1/certifications', 'compliance', Icons.verified_outlined),
+  'inspections': _Entity('/v1/inspections', 'compliance', Icons.fact_check_outlined),
+  'risks': _Entity('/v1/risks', 'risks', Icons.warning_amber_outlined),
+  'ecology': _Entity('/v1/ecology-records', 'ecology', Icons.emoji_nature_outlined),
+  'training': _Entity('/v1/training-records', 'knowledge', Icons.school_outlined),
+  'cover': _Entity('/v1/cover-plans', 'cover', Icons.people_alt_outlined),
+};
+
+extension on String {
+  String ifEmpty(String other) => isEmpty ? other : this;
 }
 
 /// "Heavy rain 120 mm · strong wind 18 m/s" from a suggestion's reasons and readings.

@@ -5,7 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import '../core/utils/deferred.dart';
 // Heavier / less-visited screens are deferred: separate download chunks on web.
 import '../features/admin/presentation/admin_page.dart' deferred as admin;
+import '../features/assets/presentation/asset_page.dart' deferred as asset_page;
 import '../features/assets/presentation/assets_page.dart' deferred as assets;
+import '../features/assets/presentation/device_page.dart' deferred as device_page;
+import '../features/assets/presentation/ingest_keys_page.dart' deferred as ingest_keys;
+import '../features/assets/presentation/meter_page.dart' deferred as meter_page;
 import '../features/auth/application/auth_controller.dart';
 import '../features/auth/presentation/change_password_page.dart' deferred as change_password;
 import '../features/auth/presentation/sign_in_page.dart';
@@ -221,7 +225,33 @@ final routerProvider = Provider<GoRouter>((ref) {
                       ),
                     ],
                   ),
-                  GoRoute(path: 'assets', builder: (_, _) => DeferredPage(assets.loadLibrary, () => assets.AssetsPage())),
+                  GoRoute(
+                    path: 'assets',
+                    builder: (_, _) => DeferredPage(assets.loadLibrary, () => assets.AssetsPage()),
+                    routes: [
+                      GoRoute(
+                        path: 'asset/:id',
+                        builder: (_, s) =>
+                            DeferredPage(asset_page.loadLibrary, () => asset_page.AssetPage(assetId: s.pathParameters['id']!)),
+                      ),
+                      GoRoute(
+                        path: 'meter/:id',
+                        builder: (_, s) =>
+                            DeferredPage(meter_page.loadLibrary, () => meter_page.MeterPage(meterId: s.pathParameters['id']!)),
+                      ),
+                      GoRoute(
+                        path: 'device/:id',
+                        builder: (_, s) => DeferredPage(
+                          device_page.loadLibrary,
+                          () => device_page.DevicePage(deviceId: s.pathParameters['id']!),
+                        ),
+                      ),
+                      GoRoute(
+                        path: 'keys',
+                        builder: (_, _) => DeferredPage(ingest_keys.loadLibrary, () => ingest_keys.IngestKeysPage()),
+                      ),
+                    ],
+                  ),
                   GoRoute(
                     path: 'records',
                     builder: (_, _) => DeferredPage(records.loadLibrary, () => records.RecordsPage()),

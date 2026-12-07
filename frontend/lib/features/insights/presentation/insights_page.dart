@@ -9,6 +9,7 @@ import '../../../l10n/gen/app_localizations.dart';
 import '../../../shared/widgets/paged_list_view.dart';
 import '../application/insights_controllers.dart';
 import '../data/insights_repository.dart';
+import 'months_view.dart';
 
 String _fmt(Object? n) {
   if (n is! num) return '–';
@@ -41,7 +42,7 @@ class _InsightsPageState extends ConsumerState<InsightsPage> with TickerProvider
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final reports = ref.watch(canProvider('reports.view'));
-    final tabs = [if (reports) 'crops', if (ref.watch(canProvider('alerts.view'))) 'alerts'];
+    final tabs = [if (reports) 'crops', if (reports) 'months', if (ref.watch(canProvider('alerts.view'))) 'alerts'];
     if (tabs.join() != _tabs.join()) {
       _tc?.dispose();
       _tc = TabController(length: tabs.length, vsync: this);
@@ -67,12 +68,28 @@ class _InsightsPageState extends ConsumerState<InsightsPage> with TickerProvider
         ],
         bottom: TabBar(
           controller: _tc,
-          tabs: [for (final t in tabs) Tab(text: t == 'crops' ? l.cropResults : l.alerts)],
+          tabs: [
+            for (final t in tabs)
+              Tab(
+                text: switch (t) {
+                  'crops' => l.cropResults,
+                  'months' => l.monthsTab,
+                  _ => l.alerts,
+                },
+              ),
+          ],
         ),
       ),
       body: TabBarView(
         controller: _tc,
-        children: [for (final t in tabs) t == 'crops' ? const _Crops() : const _Alerts()],
+        children: [
+          for (final t in tabs)
+            switch (t) {
+              'crops' => const _Crops(),
+              'months' => const MonthsView(),
+              _ => const _Alerts(),
+            },
+        ],
       ),
     );
   }

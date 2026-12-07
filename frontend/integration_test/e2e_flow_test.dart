@@ -975,7 +975,7 @@ Future<void> _flow(WidgetTester t) async {
     await t.tap(find.text('Meters'));
     await pumpUntil(t, find.byKey(Key('meter-Hours $run')));
     await settle(t);
-    await t.tap(find.byKey(Key('meter-Hours $run')));
+    await t.tap(find.byKey(Key('meter-reading-Hours $run'))); // the row opens the meter page; + adds a reading
     await pumpUntil(t, find.byKey(const Key('reading-value')));
     await settle(t);
     await typeInto(t, find.byKey(const Key('reading-value')), '248');
@@ -1249,6 +1249,8 @@ Future<void> _flow(WidgetTester t) async {
 
     step('sensors UI: add a soil sensor, token shown once');
     await openMore('more-assets', const Key('assets-add'));
+    await t.ensureVisible(find.text('Sensors'));
+    await settle(t);
     await t.tap(find.text('Sensors'));
     await pumpUntil(t, find.byKey(const Key('sensor-add')));
     await settle(t);
@@ -1305,6 +1307,8 @@ Future<void> _flow(WidgetTester t) async {
 
     step('sensors UI: sheet shows the dry reading');
     await openMore('more-assets', const Key('assets-add'));
+    await t.ensureVisible(find.text('Sensors'));
+    await settle(t);
     await t.tap(find.text('Sensors'));
     await pumpUntil(t, find.byKey(Key('sensor-Soil $run')));
     await settle(t);
@@ -1370,7 +1374,9 @@ Future<void> _flow(WidgetTester t) async {
     final sheetList = find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first;
     Future<void> openPumpSheet() async {
       await openMore('more-assets', const Key('assets-add'));
-      await t.tap(find.text('Sensors'));
+      await t.ensureVisible(find.text('Sensors'));
+    await settle(t);
+    await t.tap(find.text('Sensors'));
       await pumpUntil(t, find.byType(ListTile));
       await settle(t);
       await t.scrollUntilVisible(find.byKey(Key('sensor-Pump $run')), 200, scrollable: find.byType(Scrollable).last);

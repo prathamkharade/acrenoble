@@ -1,15 +1,20 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../core/access/org_access.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
+import '../../../shared/data/entity_api.dart';
 import '../../../shared/widgets/adaptive_fab.dart';
 import '../../../shared/widgets/paged_list_view.dart';
+import '../../../shared/widgets/record_form.dart';
 import '../application/assets_controllers.dart';
 import '../data/assets_repository.dart';
+import 'asset_page.dart' show BreakdownTile;
+import 'asset_specs.dart';
 import 'device_controls.dart';
 
 String _fmt(num? n) => n == null ? '–' : (n == n.roundToDouble() ? n.toInt().toString() : n.toStringAsFixed(1));
@@ -47,6 +52,9 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
       if (ref.watch(canProvider('water.view')) || ref.watch(canProvider('energy.view'))) 'meters',
       if (ref.watch(canProvider('weather.view'))) 'weather',
       if (ref.watch(canProvider('sensors.view'))) 'sensors',
+      if (ref.watch(canProvider('assets.view'))) 'breakdowns',
+      if (ref.watch(canProvider('water.view'))) 'water',
+      if (ref.watch(canProvider('tests.view'))) 'tests',
     ];
     if (tabs.join() != _tabs.join()) {
       _tc?.dispose();
@@ -73,13 +81,42 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
         icon: Icons.sensors,
         label: l.addSensor,
       ),
+      'meters' when ref.watch(canProvider('water.create')) || ref.watch(canProvider('energy.create')) => AdaptiveFab(
+        key: const Key('meter-add'),
+        onPressed: _addMeter,
+        icon: Icons.add,
+        label: l.addMeter,
+      ),
+      'water' when ref.watch(canProvider('water.create')) && ref.watch(canProvider('activities.create')) => AdaptiveFab(
+        key: const Key('irrigation-add'),
+        onPressed: _addIrrigation,
+        icon: Icons.water_outlined,
+        label: l.recordIrrigation,
+      ),
+      'tests' when ref.watch(canProvider('tests.create')) => AdaptiveFab(
+        key: const Key('test-add'),
+        onPressed: () => _editTest(null),
+        icon: Icons.science_outlined,
+        label: l.addLabTest,
+      ),
       _ => null,
     };
     return Scaffold(
       appBar: AppBar(
         title: Text(l.machinesWater),
+        actions: [
+          if (current == 'sensors')
+            IconButton(
+              key: const Key('ingest-keys'),
+              tooltip: l.ingestKeys,
+              icon: const Icon(Icons.key_outlined),
+              onPressed: () => context.push('/settings/assets/keys'),
+            ),
+        ],
         bottom: TabBar(
           controller: _tc,
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
           tabs: [
             for (final t in tabs)
               Tab(
@@ -87,6 +124,9 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
                   'machines' => l.machines,
                   'meters' => l.meters,
                   'sensors' => l.sensors,
+                  'breakdowns' => l.breakdowns,
+                  'water' => l.waterTab,
+                  'tests' => l.labTests,
                   _ => l.weather,
                 },
               ),
@@ -138,8 +178,13 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
                       '${_fmt(r.json['last_value'] as num?)} ${r.json['unit'] ?? ''}'
                       '${r.json['last_ts'] != null ? ' · ${(r.json['last_ts'] as String).substring(0, 10)}' : ''}',
                     ),
-                    trailing: const Icon(Icons.add),
-                    onTap: () => _addReading(r),
+                    trailing: IconButton(
+                      key: Key('meter-reading-${r.name}'),
+                      tooltip: l.addReading,
+                      icon: const Icon(Icons.add),
+                      onPressed: () => _addReading(r),
+                    ),
+                    onTap: r.pending ? null : () => context.push('/settings/assets/meter/${r.id}'),
                   ),
                 ),
               ),
@@ -148,11 +193,130 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
                 empty: EmptyState(icon: Icons.sensors_outlined, title: l.noSensors),
                 item: (c, r) => _SensorTile(r),
               ),
+              'breakdowns' => EntityList(
+                path: '/v1/breakdowns',
+                empty: EmptyState(icon: Icons.car_repair_outlined, title: l.noBreakdowns),
+                item: (c, r) => BreakdownTile(
+                  r,
+                  onChanged: () => ref.read(entityListProvider('/v1/breakdowns').notifier).refresh(),
+                ),
+              ),
+              'water' => const _WaterTab(),
+              'tests' => EntityList(
+                path: '/v1/lab-tests',
+                empty: EmptyState(icon: Icons.science_outlined, title: l.noLabTests),
+                item: (c, r) => Card(
+                  child: ListTile(
+                    key: Key('test-${r.id}'),
+                    leading: Icon(r.s('kind') == 'water' ? Icons.water_drop_outlined : Icons.grass_outlined),
+                    title: Text(
+                      '${r.s('kind') == 'water' ? l.waterTest : l.soilTest} · ${r.s('target_name').isEmpty ? r.s('date') : r.s('target_name')}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      [
+                        r.s('date'),
+                        if (r.json['results'] is Map)
+                          (r.json['results'] as Map).entries.map((e) => '${e.key} ${_fmt(e.value as num?)}').join(', '),
+                        if (r.s('next_due').isNotEmpty) l.nextDueOn(r.s('next_due')),
+                      ].join(' · '),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: ref.watch(canProvider('tests.edit')) ? () => _editTest(r) : null,
+                  ),
+                ),
+              ),
               _ => const _WeatherTab(),
             },
         ],
       ),
     );
+  }
+
+  AssetSpecs get _specs => AssetSpecs(ref, AppLocalizations.of(context), Localizations.localeOf(context).languageCode);
+
+  Future<void> _addMeter() async {
+    final l = AppLocalizations.of(context);
+    final body = await showRecordForm(context, title: l.addMeter, fields: _specs.meter(), keyPrefix: 'meter');
+    if (body == null || !mounted) return;
+    final kind = body['kind'] as String? ?? 'other';
+    try {
+      await ref.read(entityApiProvider).create('/v1/meters', {
+        ...body,
+        'cumulative': AssetSpecs.cumulativeKinds.contains(kind),
+      });
+    } catch (e) {
+      if (mounted) _snack(context, e);
+    }
+    await ref.read(assetListProvider('/v1/meters').notifier).refresh();
+  }
+
+  Future<void> _addIrrigation() async {
+    final l = AppLocalizations.of(context);
+    final body = await showRecordForm(context, title: l.recordIrrigation, fields: _specs.irrigation(), keyPrefix: 'irrigation');
+    if (body == null || !mounted) return;
+    try {
+      await ref.read(entityApiProvider).create('/v1/irrigation', {
+        ...body,
+        'done_at': DateTime.now().toUtc().toIso8601String(),
+        'device_time': DateTime.now().toUtc().toIso8601String(),
+      });
+    } catch (e) {
+      if (mounted) _snack(context, e);
+    }
+    await ref.read(entityListProvider('/v1/irrigation').notifier).refresh();
+  }
+
+  /// Lab test: results as "N = 120" lines ↔ the API's results map; the place as "field|id" / "feature|id".
+  Future<void> _editTest(ApiRow? r) async {
+    final l = AppLocalizations.of(context);
+    final fields = [
+      ..._specs.labTest(),
+      FieldSpec('results', l.testResults, FieldKind.lines, helper: l.testResultsHelp),
+    ];
+    final init = r == null
+        ? null
+        : {
+            ...r.json,
+            'results': [
+              for (final e in ((r.json['results'] as Map?) ?? const {}).entries) '${e.key} = ${_fmt(e.value as num?)}',
+            ],
+          };
+    final body = await showRecordForm(
+      context,
+      title: r == null ? l.addLabTest : l.edit,
+      fields: fields,
+      initial: init,
+      canDelete: r != null && ref.read(canProvider('tests.delete')),
+      keyPrefix: 'test',
+    );
+    if (body == null || !mounted) return;
+    final api = ref.read(entityApiProvider);
+    if (body['results'] is List) {
+      body['results'] = {
+        for (final line in (body['results'] as List).cast<String>())
+          if (line.contains('='))
+            line.split('=').first.trim(): num.tryParse(line.split('=').last.trim().replaceAll(',', '.')) ?? 0,
+      };
+    }
+    final target = body.remove('target_id') as String?;
+    if (target != null && target.contains('|')) {
+      body['target_type'] = target.split('|').first;
+      body['target_id'] = target.split('|').last;
+    }
+    try {
+      if (body['_delete'] == true) {
+        await api.delete('/v1/lab-tests/${r!.id}');
+      } else if (r == null) {
+        await api.create('/v1/lab-tests', body);
+      } else if (body.isNotEmpty) {
+        await api.patch('/v1/lab-tests/${r.id}', r.version, body);
+      }
+    } catch (e) {
+      if (mounted) _snack(context, e);
+    }
+    await ref.read(entityListProvider('/v1/lab-tests').notifier).refresh();
   }
 
   Future<bool?> _form(String title, List<Widget> fields, {String saveKey = 'assets-save'}) {
@@ -256,6 +420,12 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(title: Text(a.name, style: Theme.of(sc).textTheme.titleMedium)),
+              ListTile(
+                key: const Key('asset-open'),
+                leading: const Icon(Icons.open_in_new),
+                title: Text(l.openDetails),
+                onTap: () => Navigator.of(sc).pop('open'),
+              ),
               if (canEdit)
                 ListTile(
                   key: const Key('asset-log-hours'),
@@ -276,6 +446,11 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
       ),
     );
     if (!mounted || choice == null) return;
+    if (choice == 'open') {
+      await context.push('/settings/assets/asset/${a.id}');
+      if (mounted) await ref.read(assetListProvider('/v1/assets').notifier).refresh();
+      return;
+    }
     final repo = ref.read(assetsRepositoryProvider);
     try {
       if (choice == 'hours') {
@@ -533,6 +708,59 @@ class _WeatherTab extends ConsumerWidget {
   }
 }
 
+final _waterSourcesProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
+  final r = await ref.read(entityApiProvider).get('/v1/water-sources');
+  return (r['items'] as List? ?? const []).cast<Map<String, dynamic>>();
+});
+
+/// Water (TODO 27): water sources (wells, tanks, ponds… with the fields they feed and their meters) above the
+/// irrigation log (done irrigation tasks with litres and pump hours).
+class _WaterTab extends ConsumerWidget {
+  const _WaterTab();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = AppLocalizations.of(context);
+    final sources = ref.watch(_waterSourcesProvider).value ?? const [];
+    return EntityList(
+      path: '/v1/irrigation',
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListTile(title: Text(l.waterSources, style: Theme.of(context).textTheme.titleSmall)),
+          if (sources.isEmpty)
+            Padding(padding: const EdgeInsets.symmetric(horizontal: Tokens.md), child: Text(l.noWaterSources)),
+          for (final x in sources)
+            Card(
+              child: ListTile(
+                key: Key('source-${x['name']}'),
+                leading: const Icon(Icons.water_outlined),
+                title: Text(x['name'] as String? ?? '', overflow: TextOverflow.ellipsis),
+                subtitle: Text(
+                  [
+                    ((x['fields'] as List?) ?? const []).map((f) => (f as Map)['name']).join(', '),
+                    for (final m in ((x['meters'] as List?) ?? const []).cast<Map<String, dynamic>>())
+                      '${m['name']}: ${_fmt(m['last_value'] as num?)} ${m['unit'] ?? ''}',
+                  ].where((s) => s.isNotEmpty).join(' · '),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          ListTile(title: Text(l.irrigationLog, style: Theme.of(context).textTheme.titleSmall)),
+        ],
+      ),
+      empty: Padding(padding: const EdgeInsets.all(Tokens.md), child: Text(l.noIrrigation)),
+      item: (c, r) => ListTile(
+        key: Key('irrigation-${r.id}'),
+        leading: const Icon(Icons.water_drop_outlined),
+        title: Text('${r.s('place')} · ${_fmt(r.json['litres'] as num?)} l', overflow: TextOverflow.ellipsis),
+        subtitle: Text(r.s('done_at').length >= 10 ? r.s('done_at').substring(0, 10) : r.s('done_at')),
+      ),
+    );
+  }
+}
+
 /// A device: health (silent / last data / battery) and, on tap, each metric's latest value and alert bounds.
 class _SensorTile extends StatelessWidget {
   const _SensorTile(this.r);
@@ -577,7 +805,16 @@ class _SensorTile extends StatelessWidget {
               shrinkWrap: true,
               padding: const EdgeInsets.only(bottom: Tokens.md),
               children: [
-                ListTile(title: Text(r.name), subtitle: Text('$model · ${r.json['ext_id'] ?? ''}')),
+                ListTile(
+                  key: const Key('sensor-open'),
+                  title: Text(r.name),
+                  subtitle: Text('$model · ${r.json['ext_id'] ?? ''}'),
+                  trailing: const Icon(Icons.open_in_new),
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    context.push('/settings/assets/device/${r.id}');
+                  },
+                ),
                 for (final m in ((r.json['meters'] as List?) ?? const []).cast<Map<String, dynamic>>())
                   ListTile(
                     key: Key('sensor-metric-${m['metric_key']}'),

@@ -487,38 +487,55 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   Checks: Go all tests incl. new TestFarmWorkB6 on PG 18, vet + govulncheck clean; Flutter 2192/2192 incl. b6_test
   (6) and screen matrix (+10 screens ×27; it caught a calendar cell, a task-status dropdown and the grid filter
   sheet overflowing at 320 dp / large text), analyze clean; Android e2e (M0–M10b) regression passed.
-- Next: **M10c-B7** (records, assets, sensors screens).
+- **M10c-B7 done (2026-12-07)**: records, assets, sensors screens. No migration. API: asset `depreciation_per_year` +
+  `book_value` (straight line, see_money only); a manual reading added/deleted on a frozen day (> 89 days, raw
+  sensor rows gone) is folded into/out of `reading_daily`; `/v1/export/readings.csv` and `reading_daily.csv` (Data
+  Act; per meter kind's module `.export`, farm scope). Flutter: shared spec-driven `RecordForm`
+  (`shared/widgets/record_form.dart`: create sends set fields, edit sends changes/cleared nulls, delete), `EntityApi`
+  + `EntityList` (`shared/data/entity_api.dart`), `MiniChart` (bars or line with min–max band, last year outline; no
+  chart package). Records: Certifications, Inspections (page with structured findings), Risks, Ecology, Training,
+  Cover plans tabs; document upload (media flow) / open / edit. Machines & water: asset page (facts, valuation, edit,
+  plans add/edit/mark done, breakdowns), Breakdowns, Water (sources + irrigation log + form), Lab tests (results as
+  `N = 120` lines) tabs; Add meter; meter page (day/week/month chart, last year, total, YoY %, readings, edit);
+  device page (metrics, alert-bound editor, edit, disable/enable, new token, delete, interlocks editor, command
+  history); Ingest keys page. Insights → Months tab. Admin: Countries, Units, Regions tabs, full plan editor,
+  catalogue item edit. Meter rows now open the meter page (+ button adds a reading). Fixed: form Save/Cancel row
+  overflowed in Hindi at ×1.3 (OverflowBar), long chip names overflowed.
+  Checks: Go all tests incl. new TestRecordsAssetsSensorsB7 on PG 18, vet + govulncheck clean; Flutter 2580/2580 incl.
+  b7_test (10) and screen matrix (+14 screens ×27); analyze clean; Android e2e (M0–M10b) regression passed (updated
+  for the meter + button and the scrollable assets tabs).
+- Next: **M10c-B8** (integrations & AI).
 - Push not verified live: needs the user's Firebase project (service-account key for the server, client values in
   `env/*.env`); web push not built (needs a service worker + VAPID key).
-- Open TODOs: (31) M10b scope cuts: no interlock
-  editor or command-history screen in Flutter (API only; sheet shows last 5); downlink
+- Open TODOs: (31) M10b scope cuts: interlock editor and command history done in M10c-B7 (device page); downlink
   uses the newest ingest key with downlink settings (no per-device key); vendor-cloud pump starters still cannot be
   commanded (no poller/API adapter); stop interlocks fire only on ingest (not on a timer); real hardware payloads
   must be checked against the seeded generic command spec before field use.
   (30) M10 scope cuts: no vendor-cloud pollers (solar inverter, pump starter models exist with the `json`
-  decoder; data must be pushed to `/v1/ingest` for now); solar < 70 % rule built in B4 (a cloudy day = farm weather clouds > 50 % is skipped; no weather = counted); readings and
-  reading_daily not yet in `/v1/export` (Data Act CSV/JSON export); no sensor
-  charts in Flutter (latest values only), no device edit/rotate/disable/delete or ingest-key screens (API only), no
-  meter alert-bound editor in Flutter; manual readings added for days older than 89 days after that day was rolled up are
-  not in reading_daily (rollups prefer the frozen row); Android UI
-  e2e not extended to sensors.
-  (29) M9 scope cuts: no document upload, certification, inspection, risk, ecology, training or cover-plan
-  screens in Flutter (API only; upload = kit media flow then POST /v1/documents); media DELETE 409 not covered by an
+  decoder; data must be pushed to `/v1/ingest` for now); solar < 70 % rule built in B4 (a cloudy day = farm weather clouds > 50 % is skipped; no weather = counted). Done in
+  M10c-B7: readings + reading_daily in `/v1/export/*.csv` (CSV only, no JSON), meter/sensor charts (day/week/month,
+  last year outline), device edit/new token/disable/delete, ingest-key screen, alert-bound editor; manual readings added for days older than 89 days after that day was rolled up are
+  folded into reading_daily since M10c-B7 (on delete min/max/first/last of that day stay as they were); Android UI
+  e2e not extended to sensors (B9).
+  (29) M9 scope cuts: document upload/open/edit, certification, inspection (+ findings), risk, ecology, training and
+  cover-plan screens done in M10c-B7 (online only; the inspection page is pushed inside the records chunk, not a
+  router route; ecology has no catalogue subject picker; knowledge `doc_ids`/inspection `corrective_ids` stay API-only); media DELETE 409 not covered by an
   API test (media routes need object storage). Done in M10c-B6: tasks created/re-assigned into an absence go to the
   cover (DB trigger; no push to the cover for those, and the absence's `reassigned` count is not bumped); weather →
   incident suggestions (Records → Incidents card); structured findings (`/v1/inspection-findings`, API only until
-  the B7 inspection screens).
-  (28) M8 scope cuts: push + daily digest done in M10c-B3 (live FCM unverified, no web push); **"Ask your farm" not built**; no charts yet (numbers + YoY via API only;
-  plant page with timeline, yield by season and YoY done in M10c-B6; no months view); rules, costs, season/month facts, threshold editor and lot dates done
+  the B7 inspection screens — done).
+  (28) M8 scope cuts: push + daily digest done in M10c-B3 (live FCM unverified, no web push); **"Ask your farm" not built** (B8); charts done in M10c-B7
+  (Insights → Months: one figure by month with last year; meter charts; plant page in B6; no per-batch chart yet); rules, costs, season/month facts, threshold editor and lot dates done
   in M10c-B4. Still open: "repeated disease on the same plant (≥ 3 seasons)" and "yield below peers of the same crop
   and variety" rules; input overuse compares with peers only (catalogue max dose is per litre, not per acre);
-  maintenance due stays a generated task (task_overdue covers it); readings not in CSV export (Data Act export with
-  M10); search_index table replaced by per-source name search.
-  (27) M7 scope cuts: no asset edit/detail page, plan editor, breakdown list, meter create, irrigation form,
-  lab-test or water-source screens in Flutter (API only); asset/breakdown writes are online-only; machine and
+  maintenance due stays a generated task (task_overdue covers it); readings in CSV export since M10c-B7; search_index table replaced by per-source name search.
+  (27) M7 scope cuts: asset page (details, edit, delete, valuation), plan editor + mark done, breakdown list/edit,
+  meter create/edit, irrigation form + log, lab tests, water sources done in M10c-B7; asset/breakdown/plan/lab-test
+  writes are online-only (manual readings stay offline); irrigation picks farm + field (no plot picker); machine and
   energy/fuel lines done in M10c-B4 (Flutter "+ Record" has machine lines; energy/fuel via API only); readings partitions are
   DEFAULT only (add the monthly partition job with TODO 7); asset_purchase creates the assets on receive (M10c-B5;
-  first farm, type tool/other — edit them after); asset depreciation/valuation and warranty/insurance expiry alerts wait for M8; weather events → incidents (M9); OWM One Call 3.0 needs a paid-by-call subscription (1,000 free/day)
+  first farm, type tool/other — edit them after); valuation = straight line without salvage value (M10c-B7; no
+  revaluation or disposal entry); warranty/insurance expiry alerts done in B4; weather events → incidents (M9); OWM One Call 3.0 needs a paid-by-call subscription (1,000 free/day)
   — check the key's plan before launch; no live OWM call has been made yet.
   (26) Mostly done in M10c-B5. The lot label shows a QR code of the lot code (`qr`, BSD-3, pure Dart, drawn by
   `shared/widgets/qr_view.dart`; added with the user's OK). Still open: no print (the label is a screen to show
@@ -562,8 +579,10 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   catalogue approve, lookup list pick + add + rename. [API] steps until screens exist: roles/members, farmer
   catalogue add. Debug switches: E2E_STOP_AFTER, E2E_FAIL_AFTER, E2E_HOLD_ON_FAIL. CI job `e2e-web` uses the same
   command but has not run on GitHub yet.
-  (12) Admin UI: no screens yet for countries/units/regions or plan creation (API only); catalogue item edit is
-  limited to registration status.
+  (12) Done in M10c-B7: admin Countries, Units, Regions (states → districts, add) tabs, full plan editor (every
+  limit, unlimited when empty, features, active, new plan), catalogue item edit (name/brand/manufacturer; attrs and
+  parent stay API-only). Admin stays English-only and outside the screen matrix (desktop-first); regions cannot be
+  renamed or deleted (no API).
   (13) M2 check deviation: the "≥ 50 fps on a mid-range device profile" check is a unit benchmark of the grid
   painter's CPU work per pan frame (50k plants, 3 zoom levels, ~1.2 ms/frame on the dev PC vs a 20 ms budget,
   test/farm_test.dart); no on-device profile run yet — do one with `flutter run --profile` on a mid-range Android
