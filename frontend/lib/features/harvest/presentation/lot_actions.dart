@@ -1,11 +1,15 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:printing/printing.dart';
 
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../../../shared/widgets/qr_view.dart';
 import '../data/harvest_repository.dart';
 import 'harvest_page.dart' show fmtQty;
+import 'lot_label_pdf.dart';
 
 num? _num(String s) => num.tryParse(s.trim().replaceAll(',', '.'));
 
@@ -260,9 +264,31 @@ class LotActionsButton extends ConsumerWidget {
             ],
           ),
         ),
-        actions: [TextButton(onPressed: () => Navigator.of(dc).pop(), child: Text(l.close))],
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dc).pop(), child: Text(l.close)),
+          FilledButton.icon(
+            key: const Key('lot-label-print'),
+            icon: const Icon(Icons.print_outlined),
+            label: Text(l.printLabel),
+            onPressed: () => _printLabel(dc),
+          ),
+        ],
       ),
     );
     return false;
+  }
+
+  /// Prints the label (or saves/shares it as a PDF) through the system print dialog: 100 × 70 mm.
+  Future<void> _printLabel(BuildContext context) async {
+    final qty = '${fmtQty(lot['qty'] as num?)} ${lot['unit'] ?? ''}'.trim();
+    try {
+      await Printing.layoutPdf(
+        name: 'lot-${lot['code']}',
+        format: lotLabelFormat,
+        onLayout: (_) async => Uint8List.fromList(await lotLabelPdf(lot, qtyText: qty)),
+      );
+    } catch (e) {
+      if (context.mounted) _snack(context, e);
+    }
   }
 }

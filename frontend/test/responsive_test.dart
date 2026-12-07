@@ -29,6 +29,7 @@ import 'package:app/features/farm/presentation/plant_page.dart';
 import 'package:app/features/farm/presentation/plot_grid_page.dart';
 import 'package:app/features/harvest/data/harvest_repository.dart';
 import 'package:app/features/harvest/presentation/harvest_page.dart';
+import 'package:app/features/harvest/presentation/lot_scan_page.dart';
 import 'package:app/features/harvest/presentation/lot_trace_page.dart';
 import 'package:app/features/harvest/presentation/recall_page.dart';
 import 'package:app/features/harvest/presentation/sale_form_page.dart';
@@ -643,6 +644,7 @@ void main() {
     'Plot grid': () => const PlotGridPage(plotId: 'p1', title: 'North orchard › F1 › P1'),
     'Change password': () => const ChangePasswordPage(),
     'Harvest lots': () => const HarvestPage(),
+    'Lot scan (typed code)': () => const LotScanPage(camera: false),
     'Sales': () => const HarvestPage(),
     'Lot trace': () => const LotTracePage(lotId: 'l1', code: 'L261206-001-12'),
     'Record harvest dialog': () => const HarvestPage(),

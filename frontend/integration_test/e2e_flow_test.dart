@@ -898,8 +898,14 @@ Future<void> _flow(WidgetTester t) async {
     expect(lot['qty_left'], 50);
     await pumpUntil(t, find.byKey(Key('lot-${lot['code']}')));
 
+    step('scan UI: the label code opens the lot (typed: no label in front of the emulator camera)');
+    await t.tap(find.byKey(const Key('harvest-scan')));
+    await pumpUntil(t, find.byKey(const Key('lot-scan-code')));
+    await settle(t);
+    await typeInto(t, find.byKey(const Key('lot-scan-code')), '${lot['code']}');
+    await t.tap(find.byKey(const Key('lot-scan-go')));
+
     step('trace UI shows the spray');
-    await t.tap(find.byKey(Key('lot-${lot['code']}')));
     await pumpUntil(t, find.byKey(const Key('trace-list')));
     await pumpUntil(t, find.textContaining('P2'));
     await t.scrollUntilVisible(
@@ -908,6 +914,15 @@ Future<void> _flow(WidgetTester t) async {
       scrollable: find.descendant(of: find.byKey(const Key('trace-list')), matching: find.byType(Scrollable)),
     );
     expect(find.textContaining('E2E-phi $run'), findsNothing, reason: 'P1 spray is on another field');
+
+    step('lot label UI: QR label with a Print button');
+    await t.tap(find.byKey(const Key('lot-actions')));
+    await settle(t);
+    await t.tap(find.text('Label').last);
+    await pumpUntil(t, find.byKey(const Key('lot-label-print')));
+    expect(find.byKey(const Key('lot-qr')), findsOneWidget);
+    await t.tap(find.text('Close').last); // the system print dialog itself is outside the app
+    await settle(t);
 
     step('sales UI: sell 20 from the lot');
     await settle(t); // the lot page's route transition can still show two Back buttons

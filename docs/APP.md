@@ -567,7 +567,7 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   PATCH/DELETE replay, batch weeks + other org 404) on PG 18, route coverage meter green, vet; Flutter 2759/2759 incl.
   b10_test (9) and Recall in the screen matrix (+54); analyze clean. Android e2e not re-run this batch (B11 ends with
   full regression ×3).
-- **M10c-B11 done (2026-12-07)**, except lot label printing and the in-app QR scanner (see below). Migration 0025
+- **M10c-B11 done (2026-12-07)**, incl. lot label printing and the in-app QR scanner (follow-up the same day). Migration 0025
   (people.farm_id; sale_returns.refund + payments.sale_return_id; activities_cover counts and pushes). API: farm scope
   for people / attendance / sale complaints (money/scope.go; out of scope = 404); activity place filters match any
   place (listquery `UUIDArray` over activity_places); /v1/work-sync activities carry `lines` (line changes bump
@@ -583,10 +583,16 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   Checks: full regression ×3 — Go all incl. API e2e on PG 18 (new TestMediaStorageB11, TestScopeRefundB11,
   TestRulesB11; route meter green) 3/3, Flutter 2763/2763 3/3, Android e2e 2/3 then 1/1 after fixing a flaky Back
   tap during a route transition (sales step); vet + flutter analyze clean.
-- **Blocked, needs the user**: `printing` (Apache-2.0) and `mobile_scanner` (BSD-3) are approved, but adding them
-  (`flutter pub add printing mobile_scanner pdf`) was refused by this session's permission settings. Run it (or allow
-  it) and the next session builds the lot label PDF/print and the scanner on Harvest/lot search.
-- Next: M11 once the two packages are in.
+- B11 follow-up (user added the packages): `printing` + `pdf` (Apache-2.0) and `mobile_scanner` (BSD-3); `qr` went
+  ^4 → ^3 because `pdf` → `barcode` needs qr 3 (`QrCode.fromData`, same drawing). Lot label → Print: a 100 × 70 mm
+  PDF (QR + code + crop/date/grade/qty, Noto fonts so Hindi prints) through the system print dialog (print, save
+  or share). Harvest → scan icon (`/settings/harvest/scan`): camera QR scan or typed code → exact lot code → lot page.
+  Android manifest now declares CAMERA (camera feature optional) and INTERNET (release builds lacked it). On Android
+  `mobile_scanner` uses Google ML Kit barcode scanning (closed-source Google SDK under Google's terms, bundled model;
+  no data leaves the phone) — the plugin itself is BSD-3. The Android e2e grants CAMERA and types the code (no label
+  in front of the emulator camera); the label dialog's Print opens the OS dialog, not driven by the e2e.
+  Checks after the follow-up: full regression x3 green (Go, Flutter 2763 tests, Android e2e).
+- Next: **M11**.
 - Push not verified live: needs the user's Firebase project (service-account key for the server, client values and
   the web push VAPID public key in `env/*.env`).
 - Open TODOs: (31) M10b scope cuts: interlock editor and command history done in M10c-B7 (device page); per-device
@@ -621,7 +627,7 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   — the worker logs the key's plan check at start since M10c-B8 (`weather.CheckPlan`); a live test runs with a key
   (`go test -run OWMLive ./internal/weather`) but no live OWM call has been made yet (no key here).
   (26) Mostly done in M10c-B5. The lot label shows a QR code of the lot code (`qr`, BSD-3, pure Dart, drawn by
-  `shared/widgets/qr_view.dart`; added with the user's OK). Still open (blocked on adding the approved packages, see above): print the label; in-app QR scanner. Recall screen (Harvest → recall icon:
+  `shared/widgets/qr_view.dart`; added with the user's OK). Print and in-app scanner done in the M10c-B11 follow-up. Recall screen (Harvest → recall icon:
   by product + dates; lot trace → recall icon: by lot) and the record-lot stock-item picker done in M10c-B10. A
   return credit cannot exceed what the buyer still owes
   unless `refund` (M10c-B11: an outgoing payment linked to the return); complaints scope-filtered by farm since B11; one grade per lot (regrade = split); plant yield (Σ lot_sources) shows in M8 insights.

@@ -505,7 +505,7 @@ void main() {
 
   test('QR matrix: version 1–2 symbol with the three finder patterns', () {
     final img = QrImage(
-      QrCode(payload: QrPayload.fromString('L261207-004'), errorCorrectLevel: QrErrorCorrectLevel.medium),
+      QrCode.fromData(data: 'L261207-004', errorCorrectLevel: QrErrorCorrectLevel.M),
     );
     final n = img.moduleCount;
     expect(n, anyOf(21, 25));

@@ -85,6 +85,12 @@ class _HarvestPageState extends ConsumerState<HarvestPage> with TickerProviderSt
       appBar: AppBar(
         title: Text(l.harvestSales),
         actions: [
+          IconButton(
+            key: const Key('harvest-scan'),
+            tooltip: l.scanLabel,
+            icon: const Icon(Icons.qr_code_scanner),
+            onPressed: () => context.push('/settings/harvest/scan'),
+          ),
           if (canSales)
             IconButton(
               key: const Key('harvest-recall'),

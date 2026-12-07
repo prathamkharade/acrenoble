@@ -1,4 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- release builds need INTERNET declared (debug/profile add it themselves) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- in-app QR scanner for lot labels (M10c-B11); asked at first scan, phones without a camera still install -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <application
         android:label="AcreNoble"
         android:name="${applicationName}"
