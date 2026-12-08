@@ -250,6 +250,7 @@ func NewWorker(d *kit.Deps, email notify.EmailSender, sms notify.SMSSender) *job
 	})
 	if d.Store != nil {
 		w.Handle(kit.JobMediaProcess, media.ProcessJob(d))
+		w.Every(time.Hour, "media.sweep_pending", media.SweepPending(d))
 	}
 	w.Handle(kit.JobUserPurge, users.PurgeJob(d))
 	w.Handle(refs.JobRepoint, refs.Job(d.DB))

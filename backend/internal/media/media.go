@@ -151,6 +151,16 @@ func (m *Module) complete(c fiber.Ctx) error {
 		_, _ = m.d.DB.Exec(c, `DELETE FROM media WHERE id=$1`, mm.ID)
 		return httpx.Err(413, "file_too_large", "File is too large")
 	}
+	// The quota was checked against the declared size; a bigger PUT must not slip past the plan's storage.
+	if extra := info.Size - mm.SizeBytes; extra > 0 {
+		if over, err := OrgStorageExceeded(c, m.d.DB, httpx.UserID(c), extra); err != nil {
+			return err
+		} else if over {
+			_ = m.d.Store.Delete(c, mm.storageKey)
+			_, _ = m.d.DB.Exec(c, `DELETE FROM media WHERE id=$1`, mm.ID)
+			return errStorageLimit
+		}
+	}
 	tx, err := m.d.DB.Begin(c)
 	if err != nil {
 		return err
@@ -315,4 +325,21 @@ func safeExt(name string) string {
 		}
 	}
 	return ext
+}
+
+// SweepPending deletes uploads that were never completed (the presigned PUT lasts 15 minutes) together with any
+// bytes a client did PUT, so abandoned uploads neither cost storage nor count against the farm's plan. Hourly.
+func SweepPending(d *kit.Deps) func(context.Context) error {
+	return func(ctx context.Context) error {
+		rows, err := d.DB.Query(ctx, `DELETE FROM media WHERE id IN (SELECT id FROM media
+			WHERE status='pending' AND created_at < now() - interval '1 day' LIMIT 500) RETURNING storage_key`)
+		if err != nil {
+			return err
+		}
+		keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil || len(keys) == 0 {
+			return err
+		}
+		return d.Store.Delete(ctx, keys...)
+	}
 }

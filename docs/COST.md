@@ -42,6 +42,13 @@ purchase time. R2 with the APAC location hint for files and backups. ARM VPSes n
   covers 2 fetches/day per shared ≈ 11 km point).
 - Web build size budget: `frontend/tool/size_budget.sh` (run in CI after the web build).
 
+## Storage does not grow with one farm
+- Files: capped per farm by its plan (free 200 MB ≈ $0.003/month on R2; R2's free 10 GB covers ~50 full free
+  farms). The cap is re-checked against the real uploaded size; abandoned uploads are swept daily (`docs/MEDIA.md`).
+- Sensor data: raw readings are kept `RawDays`, then only one row per meter per day (`reading_daily`).
+- Housekeeping: finished jobs 7 days, OTPs 1 day, idempotency keys 24 h, old sessions 30 days, audit log
+  `AUDIT_RETENTION`. Backups: 14 daily + 8 weekly, zstd-compressed.
+
 ## Cost traps to avoid
 SMS OTP at scale (use email codes / WhatsApp / passkeys; enable SMS fraud protection), egress from
 S3/GCS (use R2), managed databases early (€15–50+/month), serving video originals, logging everything forever,

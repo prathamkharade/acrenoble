@@ -95,6 +95,27 @@ func TestMediaStorageB11(t *testing.T) {
 	req(a, "DELETE", "/v1/media/"+id, nil, 204)
 	require.Zero(t, mem.Len(), "every stored object of the upload is removed")
 	req(a, "GET", "/v1/media/"+id, nil, 404)
+
+	// declaring a small size and PUTting more must not get past the plan's storage
+	d.Cfg.MediaMaxBytes = 400 << 20
+	sneak := req(a, "POST", "/v1/media/uploads", map[string]any{"filename": "v.csv", "content_type": "text/csv", "size": 10}, 201)
+	sneakKey := strings.TrimPrefix(sneak["upload_url"].(string), "memory://")
+	mem.PutBytes(sneakKey, make([]byte, 201<<20), "text/csv") // free plan: 200 MB
+	require.Equal(t, "plan_limit_reached", errCode(req(a, "POST", "/v1/media/"+sneak["id"].(string)+"/complete", nil, 422)))
+	require.False(t, mem.Has(sneakKey), "the over-quota upload is deleted")
+	req(a, "GET", "/v1/media/"+sneak["id"].(string), nil, 404)
+
+	// an upload never completed is swept after a day, bytes and row
+	left := req(a, "POST", "/v1/media/uploads", map[string]any{"filename": "x.csv", "content_type": "text/csv", "size": 5}, 201)
+	leftKey := strings.TrimPrefix(left["upload_url"].(string), "memory://")
+	mem.PutBytes(leftKey, []byte("a,b"), "text/csv")
+	fresh := req(a, "POST", "/v1/media/uploads", map[string]any{"filename": "y.csv", "content_type": "text/csv", "size": 5}, 201)
+	_, err := d.DB.Exec(ctx, `UPDATE media SET created_at = now() - interval '2 days' WHERE id=$1`, left["id"])
+	require.NoError(t, err)
+	require.NoError(t, media.SweepPending(d)(ctx))
+	require.False(t, mem.Has(leftKey), "abandoned bytes are deleted")
+	req(a, "GET", "/v1/media/"+left["id"].(string), nil, 404)
+	req(a, "GET", "/v1/media/"+fresh["id"].(string), nil, 200)
 }
 
 // Farm scope for people, attendance and sale complaints; a refund linked to its return; revoked refresh → 401

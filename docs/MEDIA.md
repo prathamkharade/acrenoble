@@ -22,8 +22,14 @@ Top platforms do the same things: modern codecs (WebP/AVIF, H.264→AV1), severa
 download originals, metadata stripping, and dropping originals. Extra levers when storage costs grow:
 - `MEDIA_VIDEO_CODEC=av1` (~30–50% smaller than H.264, much slower to encode — use a bigger worker or off-peak).
 - `MEDIA_VIDEO_PRESET=slow` (smaller files for more CPU).
-- R2 Infrequent Access storage class for old media; lifecycle rules to delete abandoned `pending` uploads.
+- R2 Infrequent Access storage class for old media. (Abandoned `pending` uploads are already deleted, row and
+  bytes, by the hourly `media.sweep_pending` job after a day.)
 - Per-owner dedupe via `media.sha256` (column exists; implement reference counting before sharing objects).
+
+## Storage is capped per farm
+Every upload is checked against the farm's plan (`plans.storage_mb`: free 200 MB, standard 2 GB, large 20 GB),
+first with the declared size and again at `complete` with the real size, so a client cannot under-declare.
+Usage = every member's media (larger of uploaded/stored size). Over → 422 `plan_limit_reached`.
 
 ## Production setup (Cloudflare R2)
 1. Create bucket (EU jurisdiction if you serve EU users), API token with Object Read & Write.
@@ -37,5 +43,6 @@ Optional malware scanning: add a ClamAV container and scan in `media.process` be
 `internal/platform/storage` defines `storage.Store` (presign, URL, stat, download, upload, delete); `storage.S3` is
 the real client (any S3-compatible store), `storage.NewMemory()` an in-process fake whose presigned URLs are
 `memory://<key>`. `TestMediaStorageB11` runs every media route against the fake (upload → PUT → complete → worker →
-ready, list, other user 404, too large 413, missing upload 400, filed in a document → DELETE 409 `in_use`, DELETE
+ready, list, other user 404, too large 413, missing upload 400, PUT bigger than declared past the plan → 422
+`plan_limit_reached` and deleted, never-completed upload swept after a day, filed in a document → DELETE 409 `in_use`, DELETE
 removes every stored object). Without a store the routes answer 503 `storage_not_configured` (TestEndpointSweepB9).
