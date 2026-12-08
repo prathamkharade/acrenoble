@@ -341,6 +341,8 @@ void main() {
 
   testWidgets('count flock: production tab sells a number', (t) async {
     final repo = await _pump(t, const GroupPage(groupId: 'g2'));
+    await t.ensureVisible(find.byKey(const Key('group-tab-production')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('group-tab-production')));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('group-session')), findsOneWidget);
@@ -358,6 +360,8 @@ void main() {
       const GroupPage(groupId: 'g2'),
       access: const OrgAccess(seeMoney: false, codes: {'livestock.view', 'livestock.create', 'livestock.edit'}),
     );
+    await t.ensureVisible(find.byKey(const Key('group-tab-production')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('group-tab-production')));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('group-sell-count')), findsNothing);

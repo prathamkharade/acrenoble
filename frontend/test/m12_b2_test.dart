@@ -325,6 +325,8 @@ void main() {
 
   testWidgets('Due tab: overdue dose and expected birth, each opens the animal', (t) async {
     final repo = await _pump(t, const LivestockPage());
+    await t.ensureVisible(find.byKey(const Key('tab-due')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('tab-due')));
     await t.pumpAndSettle();
     expect(find.text('IN-1001 · Vaccination · FMD vaccine'), findsOneWidget);

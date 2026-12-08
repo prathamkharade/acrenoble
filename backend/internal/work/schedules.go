@@ -141,12 +141,17 @@ func generate(ctx context.Context, q db.Querier, id *uuid.UUID) error {
 		}
 		d := r.first(s.next)
 		for n := 0; n < 400 && !d.After(s.horizon) && (s.until == nil || !d.After(*s.until)); n++ {
-			if _, err := q.Exec(ctx, `INSERT INTO activities(org_id, farm_id, block_id, field_id, plot_id, plant_id, type, title,
-					crop_batch_id, assignee_id, priority, due_at, schedule_id, run_date, created_by, updated_by, notes)
+			var act uuid.UUID
+			err := q.QueryRow(ctx, `INSERT INTO activities(org_id, farm_id, block_id, field_id, plot_id, plant_id, type, title,
+					crop_batch_id, assignee_id, priority, due_at, schedule_id, run_date, created_by, updated_by, notes, animal_group_id)
 				SELECT org_id, farm_id, block_id, field_id, plot_id, plant_id, type, title, crop_batch_id, assignee_id, priority,
-					($2::date + time '18:00') AT TIME ZONE $3, id, $2::date, created_by, created_by, notes
+					($2::date + time '18:00') AT TIME ZONE $3, id, $2::date, created_by, created_by, notes, animal_group_id
 				FROM schedules WHERE id=$1
-				ON CONFLICT (schedule_id, run_date) DO NOTHING`, s.id, d, s.tz); err != nil {
+				ON CONFLICT (schedule_id, run_date) DO NOTHING RETURNING id`, s.id, d, s.tz).Scan(&act)
+			if err == nil {
+				err = addRation(ctx, q, s.id, act) // a ration: the schedule's feed lines become the task's inputs
+			}
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return err
 			}
 			d = r.next(d)

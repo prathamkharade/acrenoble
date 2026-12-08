@@ -35,7 +35,7 @@ func (m *Module) sync(c fiber.Ctx) error {
 	out := fiber.Map{"next_since": now.Add(-syncOverlap).UTC().Format(time.RFC3339Nano)}
 	a := perm.FromCtx(c)
 	for _, t := range []string{"crop_batches", "batch_areas", "stage_logs", "schedules", "activities", "observations",
-		"animal_groups", "animals", "animal_events", "production_records"} {
+		"animal_groups", "animals", "animal_events", "production_records", "grazing_moves"} {
 		e := entities[t]
 		if !a.Can(e.module + ".view") {
 			continue
@@ -45,7 +45,7 @@ func (m *Module) sync(c fiber.Ctx) error {
 			switch t {
 			case "activities":
 				extra = "(t.status IN ('todo','in_progress','blocked') OR t.updated_at > $4)"
-			case "observations", "stage_logs", "animal_events", "production_records":
+			case "observations", "stage_logs", "animal_events", "production_records", "grazing_moves":
 				extra = "(t.updated_at > $4)"
 			}
 		}

@@ -251,6 +251,25 @@ class WorkRepository {
     }
   }
 
+  /// Feed metrics of a group (`GET /v1/insights/animal-groups/:id`, last 30 days): feed cost, milk, eggs and feed
+  /// cost per litre / per dozen, each with its missing-data reasons. Offline: the last copy.
+  Future<Map<String, dynamic>> groupFeed(String groupId) => _cachedGet('/v1/insights/animal-groups/$groupId');
+
+  /// Pastures with the groups on them now and their rest days (`GET /v1/pastures`). Offline: the last copy.
+  Future<Map<String, dynamic>> pastures() => _cachedGet('/v1/pastures');
+
+  Future<Map<String, dynamic>> _cachedGet(String path) async {
+    try {
+      final r = await _dio.get<Map<String, dynamic>>(path);
+      await LocalCache.putJson('get:$path', r.data);
+      return r.data!;
+    } catch (e) {
+      final cached = LocalCache.getJson<Map<String, dynamic>>('get:$path');
+      if (ApiException.from(e).isOffline && cached != null) return cached;
+      throw ApiException.from(e);
+    }
+  }
+
   /// Sell animals of a group (chosen ones, or a number of a flock kept as a count) as one sale
   /// (`POST /v1/animal-sale/:group`). Returns {sale_id, lot_id, lot_code, changed} or null when queued.
   Future<Map<String, dynamic>?> animalSale(String groupId, Map<String, dynamic> body) async {
@@ -349,6 +368,7 @@ class WorkRepository {
       'animals',
       'animal_events',
       'production_records',
+      'grazing_moves',
     ]) {
       final rows = store.putIfAbsent(t, () => <String, dynamic>{});
       for (final row in (data[t] as List? ?? const [])) {

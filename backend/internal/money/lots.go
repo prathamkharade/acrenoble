@@ -351,10 +351,20 @@ func (m *Module) createLot(c fiber.Ctx) error {
 	if batch != nil {
 		v["crop_batch_id"] = *batch
 		var crop uuid.UUID
-		if err := q.QueryRow(c, `SELECT crop_id FROM crop_batches WHERE id=$1`, *batch).Scan(&crop); err != nil {
+		var fodder *uuid.UUID
+		if err := q.QueryRow(c, `SELECT crop_id, fodder_item_id FROM crop_batches WHERE id=$1`, *batch).Scan(&crop, &fodder); err != nil {
 			return err
 		}
 		v["crop_id"] = crop
+		// A fodder crop (M12-B4): its harvest goes into the fodder stock item unless the lot names another.
+		if _, given := v["item_id"]; !given && fodder != nil && !(in.ItemID.Set && in.ItemID.Null) {
+			if bad, err := itemForLot(c, q, org, *fodder, unit); err != nil {
+				return err
+			} else if bad != "" {
+				return validation(map[string]string{"item_id": bad})
+			}
+			v["item_id"] = *fodder
+		}
 	}
 
 	return m.tx(c, 201, func(tx pgx.Tx) (json.RawMessage, error) {

@@ -285,6 +285,10 @@ class _BatchFormState extends ConsumerState<BatchForm> {
     text: _j['expected_yield_kg'] == null ? '' : '${_j['expected_yield_kg']}',
   );
   bool _saving = false;
+  // Fodder crops (M12-B4): the stock item the harvest goes into; offered when the livestock module is on.
+  late final Future<List<(String, String)>> _items = ref
+      .read(entityApiProvider)
+      .options('/v1/items?sort=name&limit=200', (x) => '${x['name']} (${x['unit'] ?? ''})');
 
   DateTime? _date(String k) => DateTime.tryParse(_j[k] as String? ?? '');
 
@@ -314,6 +318,7 @@ class _BatchFormState extends ConsumerState<BatchForm> {
       'expected_harvest': _j['expected_harvest'],
       'status': _j['status'] ?? 'active',
       'expected_yield_kg': num.tryParse(_expected.text.trim().replaceAll(',', '.')),
+      if (ref.read(canProvider('livestock.view'))) 'fodder_item_id': _j['fodder_item_id'],
       'notes': _notes.text.trim(),
     };
     final repo = ref.read(workRepositoryProvider);
@@ -424,6 +429,26 @@ class _BatchFormState extends ConsumerState<BatchForm> {
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: InputDecoration(labelText: l.expectedYieldKg),
             ),
+            if (ref.watch(canProvider('livestock.view')))
+              FutureBuilder<List<(String, String)>>(
+                future: _items,
+                builder: (c, snap) {
+                  final items = snap.data ?? const [];
+                  final v = _j['fodder_item_id'] as String?;
+                  return DropdownButtonFormField<String?>(
+                    key: const Key('batch-fodder-item'),
+                    isExpanded: true,
+                    initialValue: items.any((e) => e.$1 == v) ? v : null,
+                    decoration: InputDecoration(labelText: l.fodderItem, helperText: l.fodderItemHelp, helperMaxLines: 3),
+                    items: [
+                      DropdownMenuItem<String?>(value: null, child: Text(l.none)),
+                      for (final e in items)
+                        DropdownMenuItem<String?>(value: e.$1, child: Text(e.$2, overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: (x) => setState(() => _j['fodder_item_id'] = x),
+                  );
+                },
+              ),
             TextField(
               controller: _notes,
               maxLines: 3,

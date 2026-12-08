@@ -1949,6 +1949,8 @@ Future<void> _flow(WidgetTester t) async {
     });
     expect(stVac, 201, reason: '$vacLs');
     await goAnimals();
+    await t.ensureVisible(find.byKey(const Key('tab-due')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('tab-due')));
     await pumpUntil(t, find.byKey(Key('due-${vacLs['id']}')));
 
@@ -2021,6 +2023,61 @@ Future<void> _flow(WidgetTester t) async {
     await t.tap(find.byKey(const Key('sell-form-save')));
     final soldA = await pollApi('/v1/animals/${milkA['id']}', (o) => o['status'] == 'sold' && o['exit_sale_id'] != null, 'cow sold');
     expect((await a.call('GET', '/v1/sales/${soldA['exit_sale_id']}')).$2['total'], 52000);
+
+    // ===== M12-B4: feed, fodder & grazing
+    step('livestock UI: give feed on the herd\'s Feed tab: issued from stock, feed cost per litre');
+    final feedCat = (catVet['items'] as List).cast<Map<String, dynamic>>().firstWhere((v) => v['code'] == 'feed');
+    final (stFeed, feedLs) = await a.call('POST', '/v1/items', {'name': 'Dairy feed $run', 'category': feedCat['id'], 'unit': 'kg'});
+    expect(stFeed, 201, reason: '$feedLs');
+    expect((await a.call('POST', '/v1/stock-moves',
+        {'item_id': feedLs['id'], 'kind': 'purchase_in', 'qty': 100, 'unit_cost': 30})).$1, 201);
+    await noSnackBar(t);
+    unawaited(GoRouter.of(t.element(find.byType(Scaffold).last)).push('/livestock/group/${herdLs['id']}'));
+    await pumpUntil(t, find.byKey(const Key('group-tab-feed')));
+    await settle(t);
+    await t.ensureVisible(find.byKey(const Key('group-tab-feed')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('group-tab-feed')));
+    await pumpUntil(t, find.byKey(const Key('group-feed')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('group-feed')));
+    await pumpUntil(t, find.byKey(const Key('feed-form-item_1')));
+    await settle(t);
+    await pick('feed-form-item_1', 'Dairy feed $run (kg)');
+    await scrollTo(find.byKey(const Key('feed-form-qty_1')));
+    await typeInto(t, find.byKey(const Key('feed-form-qty_1')), '10');
+    await scrollTo(find.byKey(const Key('feed-form-save')));
+    await t.tap(find.byKey(const Key('feed-form-save')));
+    await pollApi('/v1/items/${feedLs['id']}', (o) => o['balance'] == 90, '10 kg feed issued');
+    final feedM = await pollApi('/v1/insights/animal-groups/${herdLs['id']}', (o) => true, 'feed metrics');
+    final perL = (feedM['metrics'] as List).cast<Map<String, dynamic>>().firstWhere((m) => m['key'] == 'feed_cost_per_litre');
+    expect(perL['value'], isNotNull, reason: '300 of feed over the herd\'s milk: $perL');
+    await pumpUntil(t, find.byKey(const Key('metric-feed_cost_per_litre')));
+    expect(find.descendant(of: find.byKey(const Key('metric-feed_cost_per_litre')), matching: find.text('—')), findsNothing);
+
+    step('livestock UI: move the herd to a pasture; the Pastures tab shows it grazed');
+    final (_, ftypes) = await a.call('GET', '/v1/ref/lookups/feature_type');
+    final pastureType = (ftypes['items'] as List).cast<Map<String, dynamic>>().firstWhere((v) => v['code'] == 'pasture');
+    final (stPast, pastLs) = await a.call('POST', '/v1/features',
+        {'farm_id': herdLs['farm_id'], 'type': pastureType['id'], 'name': 'Pasture $run'});
+    expect(stPast, 201, reason: '$pastLs');
+    await scrollTo(find.byKey(const Key('group-graze')));
+    await t.tap(find.byKey(const Key('group-graze')));
+    await pumpUntil(t, find.byKey(const Key('graze-form-place')));
+    await settle(t);
+    await pick('graze-form-place', 'Pasture $run');
+    await scrollTo(find.byKey(const Key('graze-form-save')));
+    await t.tap(find.byKey(const Key('graze-form-save')));
+    final moves = await pollApi('/v1/grazing-moves?filter[group_id]=${herdLs['id']}&filter[open]=true',
+        (o) => (o['items'] as List).isNotEmpty, 'herd on the pasture');
+    expect(((moves['items'] as List).single as Map)['feature_id'], pastLs['id']);
+    await goAnimals();
+    await t.ensureVisible(find.byKey(const Key('tab-pastures')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('tab-pastures')));
+    await pumpUntil(t, find.byKey(Key('pasture-${pastLs['id']}')));
+    expect(find.descendant(of: find.byKey(Key('pasture-${pastLs['id']}')), matching: find.textContaining('Herd $run')),
+        findsOneWidget);
 
     step('settings UI: switch livestock off again: tab hidden, nothing lost');
     await openMore('more-farm-settings', const Key('settings-module-livestock'));

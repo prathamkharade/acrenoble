@@ -39,6 +39,7 @@ const (
 	tAnimal              // animals id in the org
 	tParty               // parties id in the org
 	tItem                // items id in the org (drug / vaccine / semen)
+	tRation              // ration lines [{item_id, qty, unit, per_head}] (schedules on a group)
 )
 
 type col struct {
@@ -128,13 +129,13 @@ var entities = map[string]*entity{
 			{name: "planting_method", t: tLookup, list: "planting_method"}, {name: "expected_harvest", t: tDate},
 			{name: "end_date", t: tDate}, {name: "status", t: tEnum, opts: []string{"planned", "active", "harvesting", "closed"}},
 			{name: "perennial", t: tBool}, {name: "planting_material", t: tObject, max: 2000},
-			{name: "expected_yield_kg", t: tNum}, {name: "target_yield_kg", t: tNum}, notesCol},
+			{name: "expected_yield_kg", t: tNum}, {name: "target_yield_kg", t: tNum}, {name: "fodder_item_id", t: tItem}, notesCol},
 		required: []string{"crop_id"},
 		todayCol: "start_date",
 		sorts:    map[string]sortDef{"start_date": {"t.start_date", 1}, "name": {"t.name", 0}, "updated_at": {"t.updated_at", 1}},
 		defSort:  "-start_date",
 		filters: map[string]filterDef{"farm_id": {"t.farm_id", 1}, "crop_id": {"t.crop_id", 1}, "variety_id": {"t.variety_id", 1},
-			"season": {"t.season", 1}, "year": {"t.year", 4}, "status": {"t.status", 0}},
+			"season": {"t.season", 1}, "year": {"t.year", 4}, "status": {"t.status", 0}, "fodder": {"(t.fodder_item_id IS NOT NULL)", 3}},
 		search:   true,
 		fuzzy:    "t.name",
 		children: []string{"batch_areas", "stage_logs"},
@@ -162,29 +163,31 @@ var entities = map[string]*entity{
 		cols: []col{{name: "title", t: tText, max: 200}, {name: "type", t: tLookup, list: "activity_type"},
 			{name: "priority", t: tEnum, opts: priorities}, {name: "assignee_id", t: tUser}, {name: "crop_batch_id", t: tBatch},
 			{name: "rrule", t: tObject, max: 500}, {name: "next_run", t: tDate}, {name: "until_date", t: tDate},
-			{name: "active", t: tBool}, notesCol},
+			{name: "active", t: tBool}, {name: "animal_group_id", t: tGroup}, {name: "ration", t: tRation}, notesCol},
 		required: []string{"title", "type", "rrule"},
 		todayCol: "next_run",
 		sorts:    map[string]sortDef{"title": {"t.title", 0}, "next_run": {"t.next_run", 1}, "updated_at": {"t.updated_at", 1}},
 		defSort:  "next_run",
-		filters:  withPlace(map[string]filterDef{"type": {"t.type", 1}, "assignee_id": {"t.assignee_id", 1}, "active": {"t.active", 3}}),
-		search:   true,
-		fuzzy:    "t.title",
-		owners:   []string{"assignee_id", "created_by"},
+		filters: withPlace(map[string]filterDef{"type": {"t.type", 1}, "assignee_id": {"t.assignee_id", 1}, "active": {"t.active", 3},
+			"animal_group_id": {"t.animal_group_id", 1}}),
+		search: true,
+		fuzzy:  "t.title",
+		owners: []string{"assignee_id", "created_by"},
 	},
 	"activities": {
 		table: "activities", module: "activities", target: "farm", maxLevel: "plant",
 		cols: []col{{name: "type", t: tLookup, list: "activity_type"}, {name: "title", t: tText, max: 200},
 			{name: "crop_batch_id", t: tBatch}, {name: "assignee_id", t: tUser}, {name: "priority", t: tEnum, opts: priorities},
 			{name: "due_at", t: tTime}, {name: "status", t: tEnum, opts: []string{"todo", "in_progress", "done", "cancelled", "blocked"}},
-			{name: "done_at", t: tTime}, {name: "chem", t: tObject, max: 4000}, {name: "sop_id", t: tSOP}, sourceCol, notesCol},
+			{name: "done_at", t: tTime}, {name: "chem", t: tObject, max: 4000}, {name: "sop_id", t: tSOP},
+			{name: "animal_group_id", t: tGroup}, sourceCol, notesCol},
 		required: []string{"type"},
 		sorts: map[string]sortDef{"due_at": {dueSort, 1}, "priority": {priorityRank, 2}, "updated_at": {"t.updated_at", 1},
 			"created_at": {"t.created_at", 1}},
 		defSort: "due_at",
 		filters: anyPlace(map[string]filterDef{"status": {"t.status", 0}, "type": {"t.type", 1}, "assignee_id": {"t.assignee_id", 1},
 			"priority": {"t.priority", 0}, "due_at": {"t.due_at", 2}, "crop_batch_id": {"t.crop_batch_id", 1},
-			"schedule_id": {"t.schedule_id", 1}, "done_at": {"t.done_at", 2}}),
+			"schedule_id": {"t.schedule_id", 1}, "done_at": {"t.done_at", 2}, "animal_group_id": {"t.animal_group_id", 1}}),
 		search: true,
 		fuzzy:  "t.title",
 		owners: []string{"assignee_id", "created_by"},
@@ -281,6 +284,22 @@ func init() {
 	}
 }
 
+// grazing_moves (M12-B4): a group on a field (place) or a pasture feature; group and place are fixed once recorded.
+func init() {
+	entities["grazing_moves"] = &entity{
+		table: "grazing_moves", module: "livestock", target: "farm", maxLevel: "field",
+		cols: []col{{name: "group_id", t: tGroup}, {name: "feature_id", t: tFeature}, {name: "in_on", t: tDate},
+			{name: "out_on", t: tDate}, {name: "head_count", t: tInt, min: 0, max: 10_000_000}, notesCol},
+		required: []string{"group_id"},
+		todayCol: "in_on",
+		sorts:    map[string]sortDef{"in_on": {"t.in_on", 1}, "updated_at": {"t.updated_at", 1}},
+		defSort:  "-in_on",
+		filters: map[string]filterDef{"farm_id": {"t.farm_id", 1}, "group_id": {"t.group_id", 1}, "field_id": {"t.field_id", 1},
+			"feature_id": {"t.feature_id", 1}, "in_on": {"t.in_on", 2}, "open": {"(t.out_on IS NULL)", 3}},
+		search: true,
+	}
+}
+
 var (
 	animalStatuses = []string{"active", "dry", "pregnant", "sold", "dead", "culled", "missing"}
 	exitStatuses   = []string{"sold", "dead", "culled"}
@@ -319,7 +338,7 @@ var dateRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 func decode(ctx context.Context, q db.Querier, org uuid.UUID, c col, raw json.RawMessage) (any, string, error) {
 	if string(raw) == "null" {
 		switch c.t {
-		case tText, tEnum, tBool, tObject:
+		case tText, tEnum, tBool, tObject, tRation:
 			return nil, "invalid", nil
 		case tLookup:
 			if c.name == "type" || c.name == "stage" {
@@ -394,6 +413,8 @@ func decode(ctx context.Context, q db.Querier, org uuid.UUID, c col, raw json.Ra
 		}
 		b, _ := json.Marshal(m)
 		return string(b), "", nil
+	case tRation:
+		return decodeRation(ctx, q, org, raw)
 	}
 	var s string
 	if json.Unmarshal(raw, &s) != nil {

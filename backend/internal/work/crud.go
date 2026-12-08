@@ -37,7 +37,7 @@ type Module struct{ d *kit.Deps }
 func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 	m := &Module{d}
 	for _, name := range []string{"crop_batches", "batch_areas", "stage_logs", "schedules", "activities", "observations",
-		"animal_groups", "animals", "animal_events", "production_records"} {
+		"animal_groups", "animals", "animal_events", "production_records", "grazing_moves"} {
 		e := entities[name]
 		r := group("/" + strings.ReplaceAll(name, "_", "-"))
 		r.Get("/", perm.Require(e.module+".view"), m.list(e))
@@ -56,6 +56,8 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 	// Production (livestock_production.go): a milking session of many animals; selling animals through sales.
 	group("/production-bulk").Post("/", perm.Require("livestock.create"), m.productionBulk)
 	group("/animal-sale").Post("/:id", perm.Require("livestock.edit"), m.animalSale)
+	// Feed & grazing (livestock_feed.go): pastures with who is on them and their rest days.
+	group("/pastures").Get("/", perm.Require("livestock.view"), m.pastures)
 	money.OnSaleReturned(onSaleReturned)
 	r := group("/activity-lines")
 	r.Get("/:id", perm.Require("activities.view"), m.getLines)
@@ -81,6 +83,13 @@ func (e *entity) rowExpr() string {
 	if e.table == "animal_events" { // names for lists (the due list, timelines) without a second request
 		return "(" + rowJSON + ") || jsonb_build_object('animal_tag', (SELECT tag FROM animals WHERE id=t.animal_id)," +
 			" 'group_name', (SELECT name FROM animal_groups WHERE id=t.group_id), 'item_name', (SELECT name FROM items WHERE id=t.item_id))"
+	}
+	if e.table == "grazing_moves" {
+		return "(" + rowJSON + ") || jsonb_build_object('group_name', (SELECT name FROM animal_groups WHERE id=t.group_id)," +
+			" 'place_name', coalesce((SELECT name FROM fields WHERE id=t.field_id), (SELECT name FROM features WHERE id=t.feature_id)))"
+	}
+	if e.table == "activities" || e.table == "schedules" {
+		return "(" + rowJSON + ") || jsonb_build_object('group_name', (SELECT name FROM animal_groups WHERE id=t.animal_group_id))"
 	}
 	if e.table == "production_records" {
 		return "(" + rowJSON + ") || jsonb_build_object('animal_tag', (SELECT tag FROM animals WHERE id=t.animal_id)," +
@@ -412,7 +421,12 @@ func (m *Module) create(e *entity) fiber.Handler {
 			}
 			cols, args = append(cols, e.parent), append(args, pid)
 		}
-		if isLivestock(e) {
+		if e.table == "grazing_moves" {
+			if err := grazingPlace(in); err != nil {
+				return err
+			}
+		}
+		if isLivestock(e) || e.table == "activities" || e.table == "schedules" {
 			if err := livestockFarm(c, tx, e, in); err != nil {
 				return err
 			}
@@ -438,6 +452,8 @@ func (m *Module) create(e *entity) fiber.Handler {
 			pcols = placeCols[:1]
 		} else if e.table == "batch_areas" {
 			pcols = placeCols[:4]
+		} else if e.table == "grazing_moves" {
+			pcols = placeCols[:3]
 		}
 		for i, pc := range pcols {
 			cols, args = append(cols, pc), append(args, p.args()[i])
@@ -455,6 +471,13 @@ func (m *Module) create(e *entity) fiber.Handler {
 		vals, err := m.values(c, tx, e, in, true)
 		if err != nil {
 			return err
+		}
+		var feedType uuid.UUID
+		if _, typed := vals["type"]; !typed && vals["animal_group_id"] != nil && (e.table == "activities" || e.table == "schedules") {
+			if err := tx.QueryRow(c, `SELECT id FROM lookup_values WHERE list_key='activity_type' AND code='feeding'`).Scan(&feedType); err != nil {
+				return err
+			}
+			vals["type"] = feedType // feed given / a ration (M12-B4)
 		}
 		missing := map[string]string{}
 		for _, r := range e.required {
@@ -502,6 +525,11 @@ func (m *Module) create(e *entity) fiber.Handler {
 		}
 		if isLivestock(e) {
 			if _, err := checkLivestock(c, tx, e, nil, *p.Farm, vals, "active"); err != nil {
+				return err
+			}
+		}
+		if e.table == "activities" || e.table == "schedules" {
+			if err := checkGroupFarm(c, tx, vals, *p.Farm); err != nil {
 				return err
 			}
 		}
@@ -607,6 +635,9 @@ func (m *Module) update(e *entity) fiber.Handler {
 		}
 		if e.table == "activities" || e.table == "schedules" {
 			if err := checkAssign(a, vals, "edit"); err != nil {
+				return err
+			}
+			if err := checkGroupFarm(c, tx, vals, meta.FarmID); err != nil {
 				return err
 			}
 		}

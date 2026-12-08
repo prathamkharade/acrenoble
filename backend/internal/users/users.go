@@ -252,6 +252,9 @@ func (m *Module) export(c fiber.Ctx) error {
 		// M12-B3: production records this member made (notes may name people).
 		"production_records_recorded": `SELECT p.date, p.session, p.product, p.qty, p.unit, p.notes, p.created_at FROM production_records p
 			WHERE p.created_by=$1 AND p.deleted_at IS NULL ORDER BY p.date`,
+		// M12-B4: grazing moves this member recorded (notes may name people).
+		"grazing_moves_recorded": `SELECT g.in_on, g.out_on, g.head_count, g.notes, g.created_at FROM grazing_moves g
+			WHERE g.created_by=$1 AND g.deleted_at IS NULL ORDER BY g.in_on`,
 		// M12-B2: reasons this member gave for selling / culling an animal inside its meat withdrawal.
 		"animal_withdrawal_overrides": `SELECT a.tag, a.status, a.exit_on, a.withdrawal_override, a.updated_at FROM animals a
 			WHERE a.updated_by=$1 AND a.withdrawal_override<>'' AND a.deleted_at IS NULL ORDER BY a.exit_on`,

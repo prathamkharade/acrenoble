@@ -12,6 +12,7 @@ import '../../../shared/widgets/paged_list_view.dart';
 import '../../../shared/widgets/record_form.dart';
 import '../../work/application/work_controllers.dart';
 import '../../work/data/work_repository.dart';
+import 'feed.dart';
 import 'livestock_specs.dart';
 
 /// Animals tab (M12-B1): animals on the farm (or those that left) and the herds / flocks they are kept in.
@@ -22,7 +23,7 @@ class LivestockPage extends ConsumerStatefulWidget {
 }
 
 class _LivestockPageState extends ConsumerState<LivestockPage> with TickerProviderStateMixin {
-  late final TabController _tc = TabController(length: 3, vsync: this)..addListener(() => setState(() {}));
+  late final TabController _tc = TabController(length: 4, vsync: this)..addListener(() => setState(() {}));
 
   @override
   void dispose() {
@@ -40,14 +41,17 @@ class _LivestockPageState extends ConsumerState<LivestockPage> with TickerProvid
         title: Text(l.animals),
         bottom: TabBar(
           controller: _tc,
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
           tabs: [
             Tab(key: const Key('tab-animals'), text: l.animals),
             Tab(key: const Key('tab-groups'), text: l.animalGroups),
             Tab(key: const Key('tab-due'), text: l.dueTab),
+            Tab(key: const Key('tab-pastures'), text: l.pasturesTab),
           ],
         ),
       ),
-      floatingActionButton: !canCreate || _tc.index == 2
+      floatingActionButton: !canCreate || _tc.index >= 2
           ? null
           : _tc.index == 0
           ? AdaptiveFab(
@@ -91,6 +95,7 @@ class _LivestockPageState extends ConsumerState<LivestockPage> with TickerProvid
             ),
           ),
           const DueList(),
+          const PastureList(),
         ],
       ),
     );

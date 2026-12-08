@@ -703,6 +703,19 @@ daily sale, no co-op integration).
   the pop closed the group page (test now waits). Found and fixed on the way: recording an event asked the work list
   for `sort=-start_date`, which animal_events lack (400 behind the scenes since B1).
   Open TODOs: none. Next: **M12-B4** (feed, fodder & grazing).
+- **M12-B4 done (2026-12-08)**: migration 0031 (activity types feeding/grazing; `activities.animal_group_id`;
+  `schedules.animal_group_id` + `ration`; `crop_batches.fodder_item_id` + 5 fodder crops; `grazing_moves` with notes pii →
+  DATA_CATALOG + export `grazing_moves_recorded`). `internal/work/livestock_feed.go`: feed = done activity on a group
+  with inputs (type defaults to feeding, farm from the group), ration lines → each generated task's inputs (per head ×
+  head count), grazing moves (one open per group, a new one closes the last, pasture/field checks), `GET /v1/pastures`
+  (on now / rest days). Fodder batch lots go into the fodder item. `GET /v1/insights/animal-groups/:id`: feed cost,
+  milk, eggs, feed cost per litre / per dozen with missing reasons (no_feed, feed_cost_missing, no_milk, no_eggs).
+  Grazing moves in work-sync + CSV export. Flutter: group page Feed tab (cost card, give feed, daily ration, move to
+  pasture / take off, lists), Animals → Pastures tab, crop batch form fodder item; tab bars scroll on small phones
+  (tests scroll tabs into view); en+hi (38 keys).
+  Checks: Go all incl. API e2e on PG 18 (new TestLivestockFeedB4) + vet + govulncheck; Flutter 3235 (m12_b4_test 9,
+  matrix + 3 screens × 9 sizes × 3 text/lang); analyze clean; Android e2e green with 2 new steps (12:19).
+  Open TODOs: none. Next: **M12-B5** (insights, alerts, sensors, demo).
 - **Legal pages from the admin panel (2026-12-08, user request)**: the privacy policy and terms moved from
   `frontend/web/` to `backend/internal/legal/templates/` and are rendered by the API at `/privacy.html` and
   `/terms.html` (also without `.html`; Caddy routes them to the API; links and `#delete` unchanged). Migration 0030

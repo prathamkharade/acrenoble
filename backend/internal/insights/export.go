@@ -75,6 +75,12 @@ var exports = map[string]export{
 			t.qty::text, t.unit, coalesce(t.rejected::text,''), t.withheld::text, coalesce((SELECT code FROM lots WHERE id=t.lot_id),''),
 			t.quality::text, t.notes
 			FROM production_records t WHERE t.org_id=$1 AND t.deleted_at IS NULL AND t.date BETWEEN $2 AND $3`},
+	"grazing_moves": {perm: "livestock.export", farmCol: "t.farm_id",
+		header: []string{"id", "group", "farm", "place", "in_on", "out_on", "head_count", "notes"},
+		sql: `SELECT t.id::text, (SELECT name FROM animal_groups WHERE id=t.group_id), (SELECT name FROM farms WHERE id=t.farm_id),
+			coalesce((SELECT name FROM fields WHERE id=t.field_id), (SELECT name FROM features WHERE id=t.feature_id)),
+			t.in_on::text, coalesce(t.out_on::text,''), coalesce(t.head_count::text,''), t.notes
+			FROM grazing_moves t WHERE t.org_id=$1 AND t.deleted_at IS NULL AND t.in_on <= $3 AND coalesce(t.out_on, $3) >= $2`},
 	"metric_facts": {perm: "reports.export", money: moneyKeys,
 		header: []string{"period", "period_key", "level", "entity_id", "key", "value", "unit", "completeness", "computed_at"},
 		sql: `SELECT t.period, t.period_key, t.level, t.entity_id::text, t.key, coalesce(t.value::text,''), t.unit, t.completeness::text, t.computed_at::text

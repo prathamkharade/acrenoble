@@ -194,6 +194,13 @@ animal's group when recorded; unique per animal or per group-only row, date, ses
 index; `animals` lots are one per sale), `animal_events.sale_id` + kind `sale` (count flocks), FK `animals.exit_sale_id`
 → sales. Rules in `internal/work/livestock_production.go`; money helpers `money.NextLotCode` / `SellLot` /
 `OnSaleReturned` (work imports money, never the reverse).
+Built in M12-B4 (migration 0031): `activities.animal_group_id` (feed given = a done activity on the group with input
+lines; type defaults to the new activity_type `feeding`; farm from the group, other farm → 422), `schedules.animal_group_id`
++ `schedules.ration` jsonb `[{item_id, qty, unit?, per_head?}]` (≤ 20 lines; each generated task gets them as inputs,
+per_head × the group's live animals or flock count on the day it is made), `crop_batches.fodder_item_id` (a lot on that
+batch posts harvest_in into the item unless it names another; fodder crops seeded: Napier, Berseem, fodder maize, fodder
+sorghum, lucerne), `grazing_moves` (columns above plus `farm_id`, `block_id` (the field's), `notes` pii free_text; one
+open move per group). Rules in `internal/work/livestock_feed.go`; feed metrics in `internal/insights/livestock.go`.
 Feed given = `activity_inputs` on an activity targeting a group (cost by FIFO, as for crops). Animal mortality and
 counts for flocks: `animal_events` kind death/birth/move on the group with `measures.count`. Personal data: none
 expected (tags identify animals, not people); any column that turns out personal follows the CLAUDE.md rule.

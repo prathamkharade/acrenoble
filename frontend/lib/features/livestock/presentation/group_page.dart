@@ -9,6 +9,7 @@ import '../../../l10n/gen/app_localizations.dart';
 import '../../../shared/widgets/paged_list_view.dart';
 import '../../work/data/work_repository.dart';
 import 'animal_page.dart';
+import 'feed.dart';
 import 'livestock_page.dart';
 import 'livestock_specs.dart';
 import 'production.dart';
@@ -24,7 +25,7 @@ class GroupPage extends ConsumerStatefulWidget {
 }
 
 class _GroupPageState extends ConsumerState<GroupPage> with TickerProviderStateMixin {
-  late final TabController _tc = TabController(length: 3, vsync: this)..addListener(() => setState(() {}));
+  late final TabController _tc = TabController(length: 4, vsync: this)..addListener(() => setState(() {}));
   final _selected = <String>{};
   bool _all = false; // the whole group (sent without animal_ids)
 
@@ -95,9 +96,12 @@ class _GroupPageState extends ConsumerState<GroupPage> with TickerProviderStateM
               ],
               bottom: TabBar(
                 controller: _tc,
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
                 tabs: [
                   Tab(key: const Key('group-tab-animals'), text: l.animals),
                   Tab(key: const Key('group-tab-production'), text: l.productionTab),
+                  Tab(key: const Key('group-tab-feed'), text: l.feedTab),
                   Tab(key: const Key('group-tab-history'), text: l.animalHistory),
                 ],
               ),
@@ -179,6 +183,7 @@ class _GroupPageState extends ConsumerState<GroupPage> with TickerProviderStateM
                       ),
                     ),
                   ),
+                  FeedTab(group: g),
                   ContentWidth(
                     child: RefreshIndicator(
                       onRefresh: () async => _reload(),

@@ -253,6 +253,15 @@ The code is public, so security must never depend on it being secret.
 - Selling animals (B3): chosen animals, the whole group, or a number of a count flock become one confirmed sale on a
   lot of product `animals` (qty = heads); meat-withdrawal rule as above; cancelling/rejecting the sale brings them back.
   Needs livestock.edit and see-money.
+- Feed, fodder & grazing (B4): feed given is a done activity on the group with input lines, issued from stock at FIFO
+  cost like crop inputs (home-grown fodder: a harvest_in layer without cost takes the item's price). A daily ration is
+  a schedule on the group; per-head lines are multiplied by the group's head count when each day's task is made
+  (later changes to the group do not change tasks already made). A fodder crop batch names its fodder item; its lots
+  go into that stock. Grazing: one open move per group; a new open move ends the previous one on its in_on; rest days
+  of a pasture = today − the last day a group left it.
+  Feed cost per litre = Σ issued cost of feed lines on done group activities in the period ÷ litres of milk recorded
+  for the group (all milk, withheld included: the animals ate the feed); per dozen eggs the same over eggs ÷ 12.
+  Missing reasons: no_feed, feed_cost_missing (a line not issued, or no price), no_milk / no_eggs.
 - Metrics (RULES §5 style, with missing-data reasons): milk per animal per day, lactation yield, days in milk,
   calving interval, conception rate; eggs per hen-day, feed conversion ratio, mortality %; feed cost per litre /
   per dozen / per kg live weight; pasture rest days.

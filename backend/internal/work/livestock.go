@@ -43,6 +43,10 @@ func livestockFarm(c fiber.Ctx, q db.Querier, e *entity, in map[string]json.RawM
 		keys = []string{"group_id"}
 	case "animal_events", "production_records":
 		keys = []string{"animal_id", "group_id"}
+	case "grazing_moves":
+		keys = []string{"group_id"}
+	case "activities", "schedules":
+		keys = []string{"animal_group_id"}
 	default:
 		return nil
 	}
@@ -52,7 +56,7 @@ func livestockFarm(c fiber.Ctx, q db.Querier, e *entity, in map[string]json.RawM
 		if !ok || json.Unmarshal(raw, &id) != nil {
 			continue
 		}
-		table := map[string]string{"animal_id": "animals", "group_id": "animal_groups"}[k]
+		table := map[string]string{"animal_id": "animals", "group_id": "animal_groups", "animal_group_id": "animal_groups"}[k]
 		var farm uuid.UUID
 		err := q.QueryRow(c, `SELECT farm_id FROM `+table+` WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL`, id, httpx.OrgID(c)).Scan(&farm)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -163,6 +167,8 @@ func checkLivestock(c fiber.Ctx, q db.Querier, e *entity, id *uuid.UUID, farm uu
 		}
 	case "production_records":
 		return nil, checkProduction(c, q, id, farm, vals)
+	case "grazing_moves":
+		return nil, checkGrazing(c, q, id, farm, vals)
 	case "animal_events":
 		if id != nil {
 			if err := soldThroughSale(c, q, *id); err != nil {

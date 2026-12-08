@@ -38,6 +38,7 @@ import 'package:app/features/insights/data/insights_repository.dart';
 import 'package:app/features/insights/presentation/ask_page.dart';
 import 'package:app/features/insights/presentation/insights_page.dart';
 import 'package:app/features/livestock/presentation/animal_page.dart';
+import 'package:app/features/livestock/presentation/feed.dart';
 import 'package:app/features/livestock/presentation/group_page.dart';
 import 'package:app/features/livestock/presentation/livestock_page.dart';
 import 'package:app/features/livestock/presentation/production.dart';
@@ -192,9 +193,39 @@ class _Work extends WorkRepository {
         WorkRow({'id': 'pr$i', 'product': 'milk', 'qty': 12.75, 'unit': 'l', 'date': '2026-12-0$i', 'session': 'am',
           'animal_tag': 'IN-27-0412-000$i', 'rejected': 0.5, 'withheld': i == 2, 'lot_code': 'L26120$i-001',
           'notes': _long, 'version': 1}),
+    ] else if (table == 'grazing_moves') ...[
+      for (var i = 1; i <= 4; i++)
+        WorkRow({'id': 'gm$i', 'group_id': 'g1', 'place_name': 'North pasture behind the canal $_long', 'in_on': '2026-11-0$i',
+          if (i > 1) 'out_on': '2026-11-1$i', 'head_count': 24500, 'version': 1}),
+    ] else if (table == 'schedules') ...[
+      WorkRow({'id': 'ra1', 'title': 'Morning ration $_long', 'active': false, 'version': 1, 'ration': [
+        {'item_id': 'i1', 'qty': 2.5, 'unit': 'kg', 'per_head': true}, {'item_id': 'i2', 'qty': 12, 'per_head': true}]}),
+    ] else if (table == 'activities') ...[
+      for (var i = 1; i <= 4; i++)
+        WorkRow({'id': 'fa$i', 'title': 'Give feed $_long', 'status': 'done', 'done_at': '2026-12-0${i}T06:30:00Z', 'version': 1}),
     ] else
       WorkRow({'id': 'st1', 'stage': 't-spray', 'date': '2026-12-01', 'condition': 3, 'version': 1}),
   ];
+  // M12-B4
+  @override
+  Future<Map<String, dynamic>> groupFeed(String groupId) async => {
+    'metrics': [
+      {'key': 'feed_cost', 'value': 1234567.5, 'completeness': 0.5, 'missing': []},
+      {'key': 'milk_l', 'value': 98765.25, 'completeness': 1, 'missing': []},
+      {'key': 'feed_cost_per_litre', 'value': 12.5, 'completeness': 0.5, 'missing': [
+        {'code': 'feed_cost_missing', 'label': '3 of 12 feed lines have no cost (not done yet, or no price for $_long)'},
+      ]},
+    ],
+  };
+  @override
+  Future<Map<String, dynamic>> pastures() async => {
+    'items': [
+      for (var i = 1; i <= 8; i++)
+        {'kind': i.isEven ? 'field' : 'feature', 'id': 'pa$i', 'name': 'Pasture $i $_long', 'farm_id': 'f1',
+          'farm_name': 'Sahyadri farm', 'on_now': i == 1 ? [{'group_id': 'g1', 'group_name': 'Milking herd $_long'}] : [],
+          if (i > 2) 'rest_days': i * 7},
+    ],
+  };
   @override
   Future<Map<String, dynamic>> lines(String activityId) async => {
     'labour': [{'id': 'lb1', 'person_name': 'Ramachandran Subramanian $_long', 'hours': 8, 'units': 120}],
@@ -808,6 +839,10 @@ void main() {
     // M12-B3 production
     'Production session': () => const ProductionSessionPage(groupId: 'g1'),
     'Group page: production': () => const GroupPage(groupId: 'g1'),
+    // M12-B4 feed, fodder & grazing
+    'Group page: feed': () => const GroupPage(groupId: 'g1'),
+    'Group page: give feed form': () => const GroupPage(groupId: 'g1'),
+    'Animals tab: pastures': () => const LivestockPage(),
     // M10c-B9: the last two pages outside the matrix
     'Settings': () => const SettingsPage(),
     'Files': () => const MediaPage(),
@@ -1375,6 +1410,8 @@ void main() {
             expect(find.byKey(const Key('event-ev2')).hitTestable(), findsOneWidget);
           }
           if (p.key == 'Animals tab: due') {
+            await t.ensureVisible(find.byKey(const Key('tab-due')));
+            await t.pumpAndSettle();
             await t.tap(find.byKey(const Key('tab-due')));
             await t.pumpAndSettle();
             await t.ensureVisible(find.byKey(const Key('due-d1')));
@@ -1454,6 +1491,8 @@ void main() {
             expect(find.byKey(const Key('session-save')).hitTestable(), findsOneWidget);
           }
           if (p.key == 'Group page: production') {
+            await t.ensureVisible(find.byKey(const Key('group-tab-production')));
+            await t.pumpAndSettle();
             await t.tap(find.byKey(const Key('group-tab-production')));
             await t.pumpAndSettle();
             expect(find.byKey(const Key('group-session')).hitTestable(), findsOneWidget);
@@ -1461,7 +1500,42 @@ void main() {
             await t.pumpAndSettle();
             expect(find.byKey(const Key('prod-pr4')).hitTestable(), findsOneWidget);
           }
+          if (p.key.startsWith('Group page: feed') || p.key == 'Group page: give feed form') {
+            await t.ensureVisible(find.byKey(const Key('group-tab-feed')));
+            await t.pumpAndSettle();
+            await t.tap(find.byKey(const Key('group-tab-feed')));
+            await t.pumpAndSettle();
+            if (p.key == 'Group page: give feed form') {
+              await t.tap(find.byKey(const Key('group-feed')));
+              await t.pumpAndSettle();
+              expect(find.byKey(const Key('feed-form-save')).hitTestable(), findsOneWidget);
+              await t.scrollUntilVisible(find.byKey(const Key('feed-form-notes')), 150,
+                  scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);
+              await t.pumpAndSettle();
+              expect(find.byKey(const Key('feed-form-notes')).hitTestable(), findsOneWidget);
+            } else {
+              expect(find.byKey(const Key('group-feed')).hitTestable(), findsOneWidget);
+              await t.scrollUntilVisible(find.byKey(const Key('fed-fa4')), 150, scrollable: _vertical);
+              await t.pumpAndSettle();
+              await t.drag(_vertical, const Offset(0, -3000));
+              await t.pumpAndSettle();
+              expect(find.byKey(const Key('fed-fa4')).hitTestable(), findsOneWidget);
+            }
+          }
+          if (p.key == 'Animals tab: pastures') {
+            await t.ensureVisible(find.byKey(const Key('tab-pastures')));
+            await t.pumpAndSettle();
+            await t.tap(find.byKey(const Key('tab-pastures')));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('pasture-pa1')).hitTestable(), findsOneWidget);
+            await t.scrollUntilVisible(find.byKey(const Key('pasture-pa8')), 150, scrollable: _vertical);
+            await t.drag(_vertical, const Offset(0, -3000));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('pasture-pa8')).hitTestable(), findsOneWidget);
+          }
           if (p.key == 'Group page: history') {
+            await t.ensureVisible(find.byKey(const Key('group-tab-history')));
+            await t.pumpAndSettle();
             await t.tap(find.byKey(const Key('group-tab-history')));
             await t.pumpAndSettle();
             expect(find.byKey(const Key('event-ev1')).hitTestable(), findsOneWidget);
