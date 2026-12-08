@@ -24,7 +24,7 @@ jobs:
       run: { working-directory: backend }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with: { go-version-file: backend/go.mod, cache-dependency-path: backend/go.sum }
       - run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - run: go vet ./...
@@ -76,7 +76,7 @@ jobs:
       E2E_ADMIN_PASSWORD: "e2e-admin-password-123"
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with: { go-version-file: backend/go.mod, cache-dependency-path: backend/go.sum }
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
