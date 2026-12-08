@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="The terms for using AcreNoble, the farm-management app.">
+  <title>Terms and Conditions · AcreNoble</title>
+  <!--
+    Hosted with the web app at /terms.html (frontend/web/ is copied into the build), or anywhere static.
+    Self-contained: no fonts, scripts or trackers. Before publishing, replace every FILL-IN (search the file) and have
+    a lawyer read it: this is a careful starting point, not legal advice. When the terms change: update
+    "Last updated" and TERMS_VERSION (backend env). Facts here mirror docs/APP.md (plans, expiry, deletion) and
+    privacy.html — change them together.
+  -->
+  <style>
+    :root { --brand: #1E6B3A; --ink: #1c1b1f; --muted: #555; --bg: #FBF8F2; --card: #fff; --line: #e4dfd5; }
+    @media (prefers-color-scheme: dark) {
+      :root { --brand: #7cc796; --ink: #e6e1e5; --muted: #b0aab4; --bg: #121318; --card: #1c1d23; --line: #33343b; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink);
+      font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", sans-serif; }
+    main { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; }
+    h1 { color: var(--brand); font-size: 1.9rem; line-height: 1.2; margin: 0 0 4px; }
+    h2 { font-size: 1.25rem; margin: 36px 0 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+    p, li { max-width: 68ch; }
+    a { color: var(--brand); }
+    .meta { color: var(--muted); margin: 0 0 24px; }
+    .summary { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 4px 20px; }
+    .fill { background: #ffe08a; color: #1c1b1f; padding: 0 4px; border-radius: 4px; font-weight: 600; }
+    nav ol { padding-left: 20px; columns: 2; column-gap: 32px; }
+    @media (max-width: 560px) { nav ol { columns: 1; } }
+    footer { margin-top: 48px; color: var(--muted); font-size: .9rem; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Terms and Conditions</h1>
+  <p class="meta">AcreNoble · Last updated: 8 December 2026 · Version 2026-12-08</p>
+
+  <section class="summary" aria-label="Summary">
+    <h2 style="border: 0; margin-top: 12px">In short</h2>
+    <ul>
+      <li>AcreNoble helps a farm keep its records: work, stock, harvest, money, people, machines and sensors.</li>
+      <li>The farm owns its data. You can export it at any time and delete it whenever you want.</li>
+      <li>AcreNoble is a record-keeping tool. Its checks, alerts, figures and AI answers help you decide; they are not
+        agronomic, chemical-safety, legal or financial advice, and decisions stay yours.</li>
+      <li>If a paid plan ends, you get 14 days of grace, then the farm becomes read-only. You can always read, export
+        and delete.</li>
+    </ul>
+  </section>
+
+  <nav aria-label="Contents">
+    <h2>Contents</h2>
+    <ol>
+      <li><a href="#who">Who we are</a></li>
+      <li><a href="#accept">Accepting these terms</a></li>
+      <li><a href="#accounts">Farms and accounts</a></li>
+      <li><a href="#owner">The owner's responsibilities</a></li>
+      <li><a href="#use">Acceptable use</a></li>
+      <li><a href="#data">Your data</a></li>
+      <li><a href="#processing">Processing for the farm</a></li>
+      <li><a href="#plans">Plans, limits and fees</a></li>
+      <li><a href="#advice">Not advice</a></li>
+      <li><a href="#devices">Sensors, pumps and valves</a></li>
+      <li><a href="#thirdparty">Third-party services</a></li>
+      <li><a href="#availability">Availability and changes</a></li>
+      <li><a href="#ip">Our software</a></li>
+      <li><a href="#liability">Liability</a></li>
+      <li><a href="#end">Ending the service</a></li>
+      <li><a href="#law">Law and disputes</a></li>
+      <li><a href="#changes">Changes to these terms</a></li>
+      <li><a href="#contact">Contact</a></li>
+    </ol>
+  </nav>
+
+  <h2 id="who">1. Who we are</h2>
+  <p>AcreNoble (the mobile app, web app and API, together the "service") is provided by
+    <span class="fill">FILL-IN: legal name of the operator</span>, <span class="fill">FILL-IN: registered address</span>,
+    India ("we", "us"). Contact: <span class="fill">FILL-IN: support@your-domain</span>.</p>
+
+  <h2 id="accept">2. Accepting these terms</h2>
+  <p>By signing in to or using the service you accept these terms and our <a href="privacy.html">Privacy Policy</a>.
+    If you use AcreNoble for a farm business, you accept them for that business too, and you confirm you may do so.
+    You must be 18 or older.</p>
+
+  <h2 id="accounts">3. Farms and accounts</h2>
+  <ul>
+    <li>Each farm is an <strong>organisation</strong> in AcreNoble. We create a farm and its first owner account when the
+      farm joins; the owner then creates accounts for members and gives each a role.</li>
+    <li>Usernames look like <code>farmcode.name</code>. A temporary password must be changed at the first sign-in.</li>
+    <li>Keep your password secret and do not share an account. Tell your owner or us at once if you think someone else
+      used it. You are responsible for what is done with your account until you tell us.</li>
+    <li>Members see and do only what their role allows. The owner decides roles and can remove members.</li>
+  </ul>
+
+  <h2 id="owner">4. The owner's responsibilities</h2>
+  <p>The farm owner (and anyone the owner lets manage the farm) agrees to:</p>
+  <ul>
+    <li>create accounts only for people who are 18 or older and who work with the farm, and confirm their age;</li>
+    <li>tell members and workers that their records (tasks, attendance, wages) are kept in AcreNoble and why, and have a
+      lawful reason to keep them — the farm is responsible for that data (see <a href="#processing">section 7</a>);</li>
+    <li>enter only the data the farm needs. Do not store bank, card, UPI or government ID numbers, health details,
+      photos of people, or anyone's home address;</li>
+    <li>keep the farm's own legal records (for example tax and labour records) as the law requires. AcreNoble is a
+      working tool, not your statutory books of account.</li>
+  </ul>
+
+  <h2 id="use">5. Acceptable use</h2>
+  <p>Do not:</p>
+  <ul>
+    <li>break any law, or use the service to harm, cheat or spy on anyone;</li>
+    <li>upload malware or content you have no right to share;</li>
+    <li>try to reach another farm's data, get around roles or limits, or probe, overload or attack the service
+      (security research only with our written permission: write to us first);</li>
+    <li>copy, resell or rebuild the service, or scrape it, except through the export and API features we provide;</li>
+    <li>send sensor data or commands for devices you do not own or control.</li>
+  </ul>
+  <p>We may suspend an account or farm that breaks these rules, normally after a warning unless the risk is urgent.</p>
+
+  <h2 id="data">6. Your data</h2>
+  <ul>
+    <li>The farm keeps all rights in its data. We use it only to provide the service, as our
+      <a href="privacy.html">Privacy Policy</a> says. We do not sell it or use it for advertising.</li>
+    <li><strong>Export</strong>: the farm can export its records (CSV, including sensor readings) at any time, also
+      after a plan ends. Each person can download their own data (Settings → Download my data).</li>
+    <li><strong>Backups</strong>: we back up the database daily, but you should export what you cannot afford to lose.</li>
+  </ul>
+
+  <h2 id="processing">7. Processing for the farm</h2>
+  <p>For records about the farm's members, workers, buyers and suppliers, the farm decides why and how they are kept
+    (it is the Data Fiduciary under India's DPDP Act, 2023, or the controller under the GDPR) and we process them on its
+    behalf. For that data we:</p>
+  <ul>
+    <li>process it only to provide the service and on the farm's instructions given through the app;</li>
+    <li>keep it confidential, limit staff access (two-factor sign-in, logged), and protect it as described in the
+      Privacy Policy;</li>
+    <li>use only the service providers listed in the Privacy Policy, under similar duties;</li>
+    <li>help the farm answer requests from the people concerned, and tell the farm without undue delay about a breach
+      affecting its data;</li>
+    <li>delete it when the farm is deleted (see <a href="#end">section 15</a>), apart from encrypted backups, which expire
+      within about 2 months.</li>
+  </ul>
+
+  <h2 id="plans">8. Plans, limits and fees</h2>
+  <ul>
+    <li>Each farm is on a plan with limits (for example members, area, plants, file storage and sensors). When a limit
+      is reached, the app says so and new items of that kind cannot be added until the plan changes.</li>
+    <li>Prices and payment terms: <span class="fill">FILL-IN: free / prices, billing period, how to pay, refunds, taxes (GST)</span>.</li>
+    <li>When a plan's end date passes, the farm has <strong>14 days of grace</strong> with a reminder in the app. After
+      that the farm is read-only: members can still sign in, read, export and delete data, but cannot add or change
+      records, and devices cannot send readings. Renewing the plan lifts this at once.</li>
+    <li>Optional features may have their own fair-use limits, for example a daily number of "Ask your farm" questions.</li>
+  </ul>
+
+  <h2 id="advice">9. Not advice</h2>
+  <p>AcreNoble shows figures, warnings and suggestions — costs per kg, yields, alerts, pre-harvest and re-entry interval
+    checks for sprays, label doses, weather, and answers from "Ask your farm" (an AI feature). They depend on what was
+    entered and on outside data, and may be incomplete or wrong. They are not agronomic, veterinary, chemical-safety,
+    legal, tax or financial advice. Always follow the product label, local law and qualified advice, and check
+    important figures yourself. AI answers can be mistaken even when they sound sure.</p>
+
+  <h2 id="devices">10. Sensors, pumps and valves</h2>
+  <ul>
+    <li>Readings from sensors and other systems can be late, missing or wrong. Do not rely on AcreNoble alone for
+      anything where a missed reading could hurt people, animals or crops.</li>
+    <li>Commands to pumps, valves and starters are sent only when someone confirms them, and safety stops (interlocks)
+      are best effort: networks, devices and vendor clouds can fail or delay. Keep manual controls, physical safety
+      devices (float switches, dry-run protection) and someone responsible on the farm.</li>
+    <li>You are responsible for installing and operating your devices safely and legally.</li>
+  </ul>
+
+  <h2 id="thirdparty">11. Third-party services</h2>
+  <p>Some features use other companies' services — weather (OpenWeatherMap), push notifications (Google Firebase),
+    AI answers (Anthropic), app stores, and any device vendor cloud the farm connects. Their own terms apply to them, and
+    we are not responsible for their availability or accuracy. The farm owner chooses whether to turn on optional ones.</p>
+
+  <h2 id="availability">12. Availability and changes</h2>
+  <p>We work to keep the service running and your data safe, but we do not promise it will always be available or free
+    of errors. We may pause it for maintenance (the app tells you), and we may change, add or remove features. If we
+    remove a feature the farm relies on, or ask you to update the app, we will give reasonable notice when we can.</p>
+
+  <h2 id="ip">13. Our software</h2>
+  <p>We (and our licensors) own the service and its software. While these terms apply we give you a personal,
+    non-exclusive, non-transferable right to use it for your farm. Open-source parts are under their own licences
+    (listed in the app under Settings → Open-source licences).</p>
+
+  <h2 id="liability">14. Liability</h2>
+  <ul>
+    <li>Nothing in these terms limits liability that the law does not allow us to limit, including for fraud, or for
+      death or personal injury caused by our negligence.</li>
+    <li>Otherwise we are not liable for indirect or consequential loss, lost crops, profit, revenue or business, or loss
+      caused by data that was entered wrongly, by your devices or networks, or by third-party services.</li>
+    <li>Our total liability for all claims in any 12 months is limited to the fees the farm paid us in those 12 months,
+      or <span class="fill">FILL-IN: amount, e.g. ₹5,000</span> if the farm paid nothing.</li>
+    <li>You will compensate us for claims from others caused by data you put in the service without the right to, or by
+      breaking section 5.</li>
+  </ul>
+
+  <h2 id="end">15. Ending the service</h2>
+  <ul>
+    <li><strong>You</strong> can stop at any time. A member deletes their account in Settings → Delete account. The owner
+      deletes the whole farm in Settings → Delete farm. Both take effect after 30 days and can be cancelled before then;
+      after that the data is erased (see the <a href="privacy.html#delete">Privacy Policy</a>). Export first.</li>
+    <li><strong>We</strong> may end the service for a farm that seriously or repeatedly breaks these terms, or if we stop
+      offering AcreNoble. Except in urgent cases we give at least 30 days' notice, and the farm can export its data until
+      the end of that notice.</li>
+    <li>Sections 6, 9, 14 and 16 continue after the service ends.</li>
+  </ul>
+
+  <h2 id="law">16. Law and disputes</h2>
+  <p>These terms are governed by the laws of India. Please write to us first; we try to resolve any problem within 30
+    days. Otherwise the courts at <span class="fill">FILL-IN: city</span> have jurisdiction. If you are a consumer, you
+    keep the rights and forums consumer law gives you. Questions about personal data can also go to our Grievance
+    Officer (Privacy Policy, section 14).</p>
+
+  <h2 id="changes">17. Changes to these terms</h2>
+  <p>We may update these terms. We post the new version here with a new date and, for important changes, tell farm
+    owners at least 30 days before they take effect. If you keep using the service after that, the new terms apply;
+    if you do not agree, you can export your data and delete your account or farm.</p>
+
+  <h2 id="contact">18. Contact</h2>
+  <p><span class="fill">FILL-IN: legal name</span>, <span class="fill">FILL-IN: address</span>,
+    <span class="fill">FILL-IN: support@your-domain</span>.</p>
+
+  <footer>© AcreNoble. This page has no cookies, scripts or trackers.</footer>
+</main>
+</body>
+</html>

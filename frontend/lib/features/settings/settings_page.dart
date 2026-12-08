@@ -120,6 +120,12 @@ class SettingsPage extends ConsumerWidget {
           ListTile(leading: const Icon(Icons.download_outlined), title: Text(l.downloadData), onTap: () => _export(context, ref)),
           ListTile(leading: const Icon(Icons.policy_outlined), title: Text(AppLocalizations.of(context).privacyPolicy), onTap: () => launchUrl(Uri.parse(Env.privacyUrl))),
           ListTile(leading: const Icon(Icons.gavel_outlined), title: Text(AppLocalizations.of(context).terms), onTap: () => launchUrl(Uri.parse(Env.termsUrl))),
+          ListTile(
+            key: const Key('more-licences'),
+            leading: const Icon(Icons.description_outlined),
+            title: Text(AppLocalizations.of(context).openSourceLicences),
+            onTap: () => showLicensePage(context: context, applicationName: Env.appName, applicationVersion: Env.appVersion),
+          ),
           const Divider(),
           ListTile(leading: const Icon(Icons.logout), title: Text(l.signOut), onTap: () => ref.read(authControllerProvider.notifier).signOut()),
           ListTile(leading: const Icon(Icons.devices), title: Text(l.signOutEverywhere), onTap: () => ref.read(authControllerProvider.notifier).signOut(everywhere: true)),

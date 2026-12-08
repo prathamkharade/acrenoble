@@ -55,8 +55,12 @@ Source of truth: `docs/compliance/DATA_CATALOG.md`. Answers as of M11:
 Before publishing replace every highlighted **FILL-IN** (operator legal name and address, contact email, host and
 email/SMS provider names, Grievance Officer) — `grep -n FILL-IN frontend/web/privacy.html` must print nothing. Its
 section **#delete** ("Delete your account or farm", incl. a way without the app) is the web deletion link Play asks
-for: `https://<host>/privacy.html#delete`. It mirrors DATA_CATALOG/COMPLIANCE: change them together. A terms page
-(`TERMS_URL`) is still to be written.
+for: `https://<host>/privacy.html#delete`. It mirrors DATA_CATALOG/COMPLIANCE: change them together.
+**Terms**: `frontend/web/terms.html` at `https://<host>/terms.html` (`TERMS_URL`): accounts and owner duties,
+acceptable use, data ownership/export, processing for the farm (DPA terms), plans with the 14-day grace then
+read-only, "not advice" (PHI/REI checks, AI answers), sensors/pumps safety, liability cap, ending the service (30-day
+deletion), Indian law. Lighthouse 100 ×4. FILL-INs: legal name, address, contact, prices/payment, liability amount,
+court city — and have a lawyer read it. Bump `TERMS_VERSION` when it changes.
 
 ## Listing
 - Category: Business (Play) / Business or Productivity (App Store). Content rating questionnaire: no user-to-user

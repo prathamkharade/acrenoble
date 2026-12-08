@@ -74,4 +74,4 @@ California CCPA/CPRA and similar laws, with the deltas noted below.
 - [ ] DPIA done if triggered; accessibility tested; security headers A+
 - [ ] Incident contacts (authority, CSIRT/ENISA SRP, providers) written in SECURITY.md
 - [ ] Store privacy labels filled from DATA_CATALOG
-- [ ] `frontend/web/privacy.html`: every FILL-IN replaced (legal name, address, contacts, providers, Grievance Officer)
+- [ ] `frontend/web/privacy.html` and `terms.html`: every FILL-IN replaced, terms read by a lawyer (legal name, address, contacts, providers, Grievance Officer)

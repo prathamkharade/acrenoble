@@ -1193,5 +1193,6 @@
   "@deleteFarmBody": {"placeholders": {"code": {"type": "String"}}},
   "farmDeletionPending": "This farm will be deleted on {date}",
   "@farmDeletionPending": {"placeholders": {"date": {"type": "String"}}},
-  "cancelDeletion": "Cancel deletion"
+  "cancelDeletion": "Cancel deletion",
+  "openSourceLicences": "Open-source licences"
 }

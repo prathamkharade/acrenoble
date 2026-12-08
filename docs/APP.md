@@ -616,7 +616,8 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   desktop 72 after giving the splash real text (Flutter's canvas had no LCP); a11y 100. Latin Noto Sans subset
   (≈ 620 → 165 KB per weight), `web/robots.txt`. Privacy policy page `frontend/web/privacy.html` (DPDP Act roles,
   data, processors, retention, rights, deletion without the app at `#delete`, Grievance Officer) — Lighthouse 100 ×4;
-  owner fills the FILL-IN placeholders. Still open: terms page; no deploy (no server or credentials); iOS (no Mac).
+  owner fills the FILL-IN placeholders. Terms page `frontend/web/terms.html` (Lighthouse 100 ×4) + Settings →
+  Open-source licences. Still open: no deploy (no server or credentials); iOS (no Mac).
 - Push not verified live: needs the user's Firebase project (service-account key for the server, client values and
   the web push VAPID public key in `env/*.env`).
 - Open TODOs: (31) M10b scope cuts: interlock editor and command history done in M10c-B7 (device page); per-device

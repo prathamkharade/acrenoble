@@ -3,4 +3,5 @@ User-agent: *
 Allow: /privacy
 Allow: /privacy.html
 Allow: /terms
+Allow: /terms.html
 Disallow: /
