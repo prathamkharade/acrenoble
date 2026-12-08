@@ -188,6 +188,12 @@ Built in M12-B2 (migration 0028): items `milk_withdrawal_days` (milk and eggs), 
 `withdrawal_override` (reason, pii free_text); animal_groups `milk_withheld_until`, `meat_withheld_until`. Rules in
 `internal/work/livestock_health.go` (RULES §16). Vaccination/deworming schedules = `next_due_on` + `filter[due]` (no
 separate table).
+Built in M12-B3 (migration 0029): `production_records` (columns above plus `farm_id`, `notes` pii free_text; group_id = the
+animal's group when recorded; unique per animal or per group-only row, date, session, product), `lots.product`
+(milk/eggs/meat/wool/manure/animals) + `lots.animal_group_id` (one daily lot per farm, group, date, product: unique
+index; `animals` lots are one per sale), `animal_events.sale_id` + kind `sale` (count flocks), FK `animals.exit_sale_id`
+→ sales. Rules in `internal/work/livestock_production.go`; money helpers `money.NextLotCode` / `SellLot` /
+`OnSaleReturned` (work imports money, never the reverse).
 Feed given = `activity_inputs` on an activity targeting a group (cost by FIFO, as for crops). Animal mortality and
 counts for flocks: `animal_events` kind death/birth/move on the group with `measures.count`. Personal data: none
 expected (tags identify animals, not people); any column that turns out personal follows the CLAUDE.md rule.

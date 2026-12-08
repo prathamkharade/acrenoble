@@ -682,6 +682,36 @@ daily sale, no co-op integration).
   Android e2e green with 4 new livestock steps (treat → withheld + stock, service → pregnant → calf, sale needs a
   reason, Due tab) (11:12; run 1 failed only because the flock form's Notes moved below the new dose fields: scroll).
   Open TODOs: none. Next: **M12-B3** (production; uses `milk_withheld` to keep withheld milk out of lots).
+- **M12-B3 done (2026-12-08)**: migration 0029 (`production_records`; `lots.product` + `animal_group_id` with one daily
+  lot per farm/group/date/product; animal_events kind `sale` + `sale_id`; FK `animals.exit_sale_id`; notes pii →
+  DATA_CATALOG + export `production_records_recorded`). `internal/work/livestock_production.go`: records through the
+  work CRUD (in work-sync, CSV export), withheld from withdrawal events (also re-evaluated when a treatment is recorded
+  later: lot drops to what was sold and is flagged `phi_ok=false`), daily lot kept at the saleable total (409
+  `lot_sold` when an edit goes under what was sold), `POST /v1/production-bulk` (session upsert: an Outbox replay
+  changes nothing), `POST /v1/animal-sale/:group` (chosen / all / count → `animals` lot + confirmed sale; cancel or
+  reject puts the animals back via `money.OnSaleReturned`). Money exports `NextLotCode` / `SellLot`.
+  Flutter: milking / collection screen (`/livestock/group/:id/session`, deferred; per cow for milk, one group line for
+  eggs/manure; prefilled from what was saved; withheld cows marked; one request via the Outbox), group Production
+  tab (session, record, sell a count), Sell in the selection bar (needs see-money), production on the animal page with
+  record / edit (fat, SNF) / delete; en+hi (29 keys).
+  Checks: Go all incl. API e2e on PG 18 (new TestLivestockProductionB3: session sent twice → recorded once, one lot
+  without the treated cow's milk, lot → sale, edit under what was sold → 409, later treatment flags the sold lot,
+  eggs of a count flock, sell chosen / all / count, cancel puts them back, meat-withdrawal reason, other org; route
+  coverage complete) + vet; Flutter 3145 (m12_b3_test 10, screen matrix + 2 screens × 9 sizes × 3 text/lang); analyze
+  clean. Android e2e green with 2 new steps (milking session → withheld cow out of the lot → sale; sell a cow from the
+  selection). Run 1 failed: the session screen pops itself after saving and the test pushed the group page first, so
+  the pop closed the group page (test now waits). Found and fixed on the way: recording an event asked the work list
+  for `sort=-start_date`, which animal_events lack (400 behind the scenes since B1).
+  Open TODOs: none. Next: **M12-B4** (feed, fodder & grazing).
+- **Legal pages from the admin panel (2026-12-08, user request)**: the privacy policy and terms moved from
+  `frontend/web/` to `backend/internal/legal/templates/` and are rendered by the API at `/privacy.html` and
+  `/terms.html` (also without `.html`; Caddy routes them to the API; links and `#delete` unchanged). Migration 0030
+  `platform_settings` (key `legal`; Grievance Officer details pii → DATA_CATALOG, export `platform_settings_updated`).
+  Admin panel → **Legal pages** (super_admin edits, support reads): 12 details, how many are still blank, open both
+  pages; a blank detail shows on the page as the yellow FILL-IN. Checks: Go all (new TestLegalPages: blanks,
+  escaping, version conflict, validation, audit keys only, roles) + vet; Flutter admin_legal_test 5, admin matrix
+  +18 (Legal pages × 9 sizes × 2 text scales; the multi-line prices field scrolls itself, so the page is dragged
+  from its margin).
 - Before launch (owner): buy the India VPS, follow DEPLOYMENT.md, set
   `DEMO_ENABLED/DEMO_PASSWORD`, make the Play upload key, fill the Play forms from STORE.md.
 - M11 follow-up (2026-12-08): Lighthouse run (results in FRONTEND.md#web-performance): app perf 0 → mobile 58 /

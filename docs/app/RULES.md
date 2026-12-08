@@ -243,6 +243,16 @@ The code is public, so security must never depend on it being secret.
   dry-off (a dry cow keeps her expected birth); deleting a birth removes its young unless they have own records.
 - Production: one row per target per day/session/product; the daily total of saleable milk/eggs goes to a lot
   `L<yymmdd>-NNN` (product, group) automatically, so sales/receivables/trace work unchanged.
+  Built in B3: units per product (milk l/kg, eggs pcs, meat/wool kg, manure kg/quintal/t); withheld = milk/eggs dated
+  inside an event's withdrawal (event date ≤ day ≤ until) of the animal, its group, or (group rows) any animal of the
+  group; the daily lot is keyed farm + group + date + product and holds Σ(qty − rejected) of the rows not withheld.
+  Editing/deleting a row below what the lot already sold is refused (409 `lot_sold`); a treatment recorded afterwards
+  is never refused: the lot drops to what was sold and is flagged `phi_ok=false` (sold during a withdrawal).
+  The milking screen sends one request per session, upserted per row, so an Outbox replay records nothing twice.
+  Eggs and manure are entered per group even when birds are kept one by one.
+- Selling animals (B3): chosen animals, the whole group, or a number of a count flock become one confirmed sale on a
+  lot of product `animals` (qty = heads); meat-withdrawal rule as above; cancelling/rejecting the sale brings them back.
+  Needs livestock.edit and see-money.
 - Metrics (RULES §5 style, with missing-data reasons): milk per animal per day, lactation yield, days in milk,
   calving interval, conception rate; eggs per hen-day, feed conversion ratio, mortality %; feed cost per litre /
   per dozen / per kg live weight; pasture rest days.

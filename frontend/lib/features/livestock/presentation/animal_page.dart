@@ -10,6 +10,7 @@ import '../../../shared/widgets/paged_list_view.dart';
 import '../../../shared/widgets/record_form.dart';
 import '../../work/data/work_repository.dart';
 import 'livestock_specs.dart';
+import 'production.dart';
 
 /// One animal: its details, actions (record, move, sold/died, edit) and its history (animal_events, newest first).
 class AnimalPage extends ConsumerWidget {
@@ -104,6 +105,15 @@ class AnimalPage extends ConsumerWidget {
                             icon: const Icon(Icons.swap_horiz),
                             label: Text(l.moveAnimal),
                           ),
+                        if (canCreate)
+                          OutlinedButton.icon(
+                            key: const Key('animal-production'),
+                            onPressed: () async {
+                              if (await ProductionForms(ref, context).record(animalId: r.id)) _reload(ref);
+                            },
+                            icon: const Icon(Icons.water_drop_outlined),
+                            label: Text(l.recordProduction),
+                          ),
                         if (canEdit)
                           OutlinedButton.icon(
                             key: const Key('animal-exit'),
@@ -116,6 +126,9 @@ class AnimalPage extends ConsumerWidget {
                       ],
                     ),
                   ),
+                const SizedBox(height: Tokens.sm),
+                Text(l.productionTab, style: Theme.of(context).textTheme.titleMedium),
+                ProductionList(filter: 'animal_id', id: r.id),
                 const SizedBox(height: Tokens.sm),
                 Text(l.animalHistory, style: Theme.of(context).textTheme.titleMedium),
                 EventTimeline(filter: 'animal_id', id: r.id),

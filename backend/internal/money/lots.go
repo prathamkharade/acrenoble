@@ -59,6 +59,7 @@ const lotSel = `to_jsonb(t) - 'org_id' || jsonb_build_object(
 	'grade_code', (SELECT code FROM lookup_values WHERE id=t.grade),
 	'crop_name', (SELECT name FROM catalog_items WHERE id=t.crop_id),
 	'batch_name', (SELECT name FROM crop_batches WHERE id=t.crop_batch_id),
+	'group_name', (SELECT name FROM animal_groups WHERE id=t.animal_group_id),
 	'sources', coalesce((SELECT jsonb_agg(jsonb_build_object('farm_id', s.farm_id, 'block_id', s.block_id, 'field_id', s.field_id,
 		'plot_id', s.plot_id, 'plant_id', s.plant_id, 'qty', s.qty, 'count', s.count, 'label', ` + placeLabel + `) ORDER BY s.id)
 		FROM lot_sources s WHERE s.lot_id=t.id), '[]'))`
@@ -71,7 +72,8 @@ const placeLabel = `concat_ws(' / ', (SELECT name FROM farms WHERE id=s.farm_id)
 var lotSpec = listquery.Spec{
 	Filters: map[string]listquery.Field{"crop_batch_id": {Column: "t.crop_batch_id", Type: listquery.UUID}, "crop_id": {Column: "t.crop_id", Type: listquery.UUID},
 		"status": {Column: "t.status", Type: listquery.Text}, "grade": {Column: "t.grade", Type: listquery.UUID}, "date": {Column: "t.date", Type: listquery.Time},
-		"farm_id": {Column: "t.farm_id", Type: listquery.UUID}},
+		"farm_id": {Column: "t.farm_id", Type: listquery.UUID}, "product": {Column: "t.product", Type: listquery.Text},
+		"animal_group_id": {Column: "t.animal_group_id", Type: listquery.UUID}},
 	Sorts:       map[string]listquery.Field{"date": {Column: "t.date", Type: listquery.Time}, "code": {Column: "t.code", Type: listquery.Text}, "updated_at": {Column: "t.updated_at", Type: listquery.Time}},
 	DefaultSort: "-date", IDColumn: "t.id", SearchColumn: "t.search", FuzzyColumn: "t.code",
 }
@@ -387,7 +389,7 @@ func (m *Module) createLot(c fiber.Ctx) error {
 }
 
 // nextLotCode: L<yymmdd>-<n>, n counting the org's lots of that date.
-func nextLotCode(c fiber.Ctx, tx pgx.Tx, org uuid.UUID, date string) (string, error) {
+func nextLotCode(c context.Context, tx db.Querier, org uuid.UUID, date string) (string, error) {
 	d, _ := time.Parse("2006-01-02", date)
 	prefix := "L" + d.Format("060102") + "-"
 	if _, err := tx.Exec(c, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, org.String()+prefix); err != nil {

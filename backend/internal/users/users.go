@@ -247,6 +247,11 @@ func (m *Module) export(c fiber.Ctx) error {
 		// Livestock (M12): animal events this member recorded (free-text notes may name people).
 		"animal_events_recorded": `SELECT e.date, e.kind, e.result, e.notes, e.created_at FROM animal_events e
 			WHERE e.created_by=$1 AND e.deleted_at IS NULL ORDER BY e.date`,
+		// Staff: which legal-page details (platform_settings) this user last changed.
+		"platform_settings_updated": `SELECT key, updated_at FROM platform_settings WHERE updated_by=$1 ORDER BY key`,
+		// M12-B3: production records this member made (notes may name people).
+		"production_records_recorded": `SELECT p.date, p.session, p.product, p.qty, p.unit, p.notes, p.created_at FROM production_records p
+			WHERE p.created_by=$1 AND p.deleted_at IS NULL ORDER BY p.date`,
 		// M12-B2: reasons this member gave for selling / culling an animal inside its meat withdrawal.
 		"animal_withdrawal_overrides": `SELECT a.tag, a.status, a.exit_on, a.withdrawal_override, a.updated_at FROM animals a
 			WHERE a.updated_by=$1 AND a.withdrawal_override<>'' AND a.deleted_at IS NULL ORDER BY a.exit_on`,

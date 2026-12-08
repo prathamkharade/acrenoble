@@ -1952,6 +1952,76 @@ Future<void> _flow(WidgetTester t) async {
     await t.tap(find.byKey(const Key('tab-due')));
     await pumpUntil(t, find.byKey(Key('due-${vacLs['id']}')));
 
+    // ===== M12-B3: production and selling animals through sales
+    step('livestock UI: milking session; the treated cow is withheld and kept out of the day\'s lot');
+    final cattleId = ((cattleLs['items'] as List).first as Map)['id'];
+    final (_, milkA) = await a.call('POST', '/v1/animals', {
+      'group_id': herdLs['id'], 'species_id': cattleId, 'tag': 'MA$run', 'sex': 'f'});
+    final (_, milkB) = await a.call('POST', '/v1/animals', {
+      'group_id': herdLs['id'], 'species_id': cattleId, 'tag': 'MB$run', 'sex': 'f'});
+    expect((await a.call('POST', '/v1/animal-events', {
+      'animal_id': milkB['id'], 'kind': 'treatment', 'measures': {'milk_withdrawal_days': 3}})).$1, 201);
+    await noSnackBar(t);
+    unawaited(GoRouter.of(t.element(find.byType(Scaffold).last)).push('/livestock/group/${herdLs['id']}/session'));
+    await pumpUntil(t, find.byKey(const Key('session-am')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('session-am')));
+    await pumpUntil(t, find.byKey(Key('qty-${milkA['id']}')));
+    await settle(t);
+    await scrollTo(find.byKey(Key('qty-${milkA['id']}')));
+    await typeInto(t, find.byKey(Key('qty-${milkA['id']}')), '9.5');
+    await scrollTo(find.byKey(Key('qty-${milkB['id']}')));
+    await typeInto(t, find.byKey(Key('qty-${milkB['id']}')), '6');
+    await t.tap(find.byKey(const Key('session-save')));
+    // the screen closes itself once saved: wait, so the next push is not the route it pops
+    for (var i = 0; i < 100 && find.byKey(const Key('session-save')).evaluate().isNotEmpty; i++) {
+      await t.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.byKey(const Key('session-save')), findsNothing);
+    final milkLot = await pollApi(
+      '/v1/lots?filter[product]=milk&filter[animal_group_id]=${herdLs['id']}',
+      (o) => (o['items'] as List).isNotEmpty,
+      'daily milk lot',
+    ).then((o) => (o['items'] as List).single as Map);
+    expect(milkLot['qty'], 9.5, reason: 'MB$run is in withdrawal: her 6 l are withheld');
+    final (_, recsB) = await a.call('GET', '/v1/production-records?filter[animal_id]=${milkB['id']}');
+    expect(((recsB['items'] as List).single as Map)['withheld'], true);
+    // the Outbox replaying the same session records nothing twice
+    final (_, recsA) = await a.call('GET', '/v1/production-records?filter[animal_id]=${milkA['id']}');
+    final recA = (recsA['items'] as List).single as Map;
+    final (stReplay, replay) = await a.call('POST', '/v1/production-bulk', {
+      'date': recA['date'], 'session': 'am', 'product': 'milk', 'unit': 'l',
+      'rows': [{'animal_id': milkA['id'], 'qty': 9.5}, {'animal_id': milkB['id'], 'qty': 6}]});
+    expect(stReplay, 200, reason: '$replay');
+    expect(replay['unchanged'], 2);
+    // the day's lot sells through the usual sales
+    final (stMilkSale, milkSale) = await a.call('POST', '/v1/sales', {
+      'lines': [{'lot_id': milkLot['id'], 'qty': 9.5, 'price': 40}]});
+    expect(stMilkSale, 201, reason: '$milkSale');
+    expect((await a.call('GET', '/v1/lots/${milkLot['id']}')).$2['status'], 'sold');
+
+    step('livestock UI: sell a cow from the group through sales');
+    await noSnackBar(t);
+    unawaited(GoRouter.of(t.element(find.byType(Scaffold).last)).push('/livestock/group/${herdLs['id']}'));
+    await pumpUntil(t, find.textContaining('MA$run'));
+    await settle(t);
+    await scrollTo(find.textContaining('MA$run'));
+    FocusManager.instance.primaryFocus?.unfocus(); // the session screen's keyboard would cover the selection bar
+    await settle(t);
+    await t.longPress(find.textContaining('MA$run'));
+    await pumpUntil(t, find.byKey(const Key('bulk-sell')));
+    await settle(t);
+    expect(find.byKey(const Key('bulk-sell')).hitTestable(), findsOneWidget);
+    await t.tap(find.byKey(const Key('bulk-sell')));
+    await pumpUntil(t, find.byKey(const Key('sell-form-price')));
+    await settle(t);
+    await scrollTo(find.byKey(const Key('sell-form-price')));
+    await typeInto(t, find.byKey(const Key('sell-form-price')), '52000');
+    await scrollTo(find.byKey(const Key('sell-form-save')));
+    await t.tap(find.byKey(const Key('sell-form-save')));
+    final soldA = await pollApi('/v1/animals/${milkA['id']}', (o) => o['status'] == 'sold' && o['exit_sale_id'] != null, 'cow sold');
+    expect((await a.call('GET', '/v1/sales/${soldA['exit_sale_id']}')).$2['total'], 52000);
+
     step('settings UI: switch livestock off again: tab hidden, nothing lost');
     await openMore('more-farm-settings', const Key('settings-module-livestock'));
     await scrollTo(find.byKey(const Key('settings-module-livestock')));

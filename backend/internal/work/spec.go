@@ -261,11 +261,31 @@ var entities = map[string]*entity{
 	},
 }
 
+// production_records (M12-B3): target, date and product are fixed once recorded; withheld and lot_id are the server's.
+func init() {
+	entities["production_records"] = &entity{
+		table: "production_records", module: "livestock", target: "farm", maxLevel: "farm",
+		cols: []col{{name: "animal_id", t: tAnimal}, {name: "group_id", t: tGroup}, {name: "date", t: tDate},
+			{name: "session", t: tEnum, opts: []string{"am", "pm", "day"}},
+			{name: "product", t: tEnum, opts: []string{"milk", "eggs", "meat", "wool", "manure"}},
+			{name: "qty", t: tNum}, {name: "unit", t: tText, max: 10}, {name: "rejected", t: tNum},
+			{name: "quality", t: tObject, max: 2000}, notesCol},
+		required: []string{"product", "qty"},
+		todayCol: "date",
+		sorts:    map[string]sortDef{"date": {"t.date", 1}, "updated_at": {"t.updated_at", 1}},
+		defSort:  "-date",
+		filters: map[string]filterDef{"farm_id": {"t.farm_id", 1}, "animal_id": {"t.animal_id", 1}, "group_id": {"t.group_id", 1},
+			"product": {"t.product", 0}, "session": {"t.session", 0}, "date": {"t.date", 2}, "lot_id": {"t.lot_id", 1},
+			"withheld": {"t.withheld", 3}},
+		search: true,
+	}
+}
+
 var (
 	animalStatuses = []string{"active", "dry", "pregnant", "sold", "dead", "culled", "missing"}
 	exitStatuses   = []string{"sold", "dead", "culled"}
 	eventKinds     = []string{"weight", "heat", "service", "pregnancy_check", "birth", "dry_off", "vaccination", "deworming",
-		"treatment", "illness", "injury", "vet_visit", "move", "death", "note"}
+		"treatment", "illness", "injury", "vet_visit", "move", "death", "note", "sale"}
 )
 
 func init() {

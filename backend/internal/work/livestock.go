@@ -41,7 +41,7 @@ func livestockFarm(c fiber.Ctx, q db.Querier, e *entity, in map[string]json.RawM
 	switch e.table {
 	case "animals":
 		keys = []string{"group_id"}
-	case "animal_events":
+	case "animal_events", "production_records":
 		keys = []string{"animal_id", "group_id"}
 	default:
 		return nil
@@ -161,8 +161,13 @@ func checkLivestock(c fiber.Ctx, q db.Querier, e *entity, id *uuid.UUID, farm uu
 				}
 			}
 		}
+	case "production_records":
+		return nil, checkProduction(c, q, id, farm, vals)
 	case "animal_events":
 		if id != nil {
+			if err := soldThroughSale(c, q, *id); err != nil {
+				return nil, err
+			}
 			return checkEventEdit(c, q, *id, vals)
 		}
 		animal, hasAnimal := vals["animal_id"].(uuid.UUID)
@@ -174,6 +179,9 @@ func checkLivestock(c fiber.Ctx, q db.Querier, e *entity, id *uuid.UUID, farm uu
 			return nil, validation(map[string]string{"group_id": "not_with_animal"})
 		}
 		kind, _ := vals["kind"].(string)
+		if kind == "sale" && hasAnimal {
+			return nil, validation(map[string]string{"kind": "group_only"}) // an animal is sold through POST /v1/animal-sale
+		}
 		m, _ := measuresOf(vals)
 		m = clientMeasures(m)
 		if kind == "move" {
@@ -280,6 +288,18 @@ func sameValue(cur, v any) bool {
 	return false
 }
 
+// soldThroughSale: a count sale made by POST /v1/animal-sale belongs to its sale: cancel the sale instead.
+func soldThroughSale(c fiber.Ctx, q db.Querier, id uuid.UUID) error {
+	var sold bool
+	if err := q.QueryRow(c, `SELECT sale_id IS NOT NULL FROM animal_events WHERE id=$1`, id).Scan(&sold); err != nil {
+		return err
+	}
+	if sold {
+		return httpx.Err(409, "sold_through_sale", "This sale was recorded with money: cancel the sale instead")
+	}
+	return nil
+}
+
 func str(v any) string { s, _ := v.(string); return s }
 
 func count(m map[string]any) int {
@@ -306,7 +326,7 @@ func afterEvent(c fiber.Ctx, q db.Querier, org, by, id uuid.UUID, old *eventRow)
 		}
 		return nil
 	}
-	if cur.Group == nil || (cur.Kind != "birth" && cur.Kind != "death") {
+	if cur.Group == nil || (cur.Kind != "birth" && cur.Kind != "death" && cur.Kind != "sale") {
 		return nil
 	}
 	n := 0
@@ -316,7 +336,7 @@ func afterEvent(c fiber.Ctx, q db.Querier, org, by, id uuid.UUID, old *eventRow)
 	if old != nil && !old.Deleted {
 		n -= count(old.Measures)
 	}
-	if cur.Kind == "death" {
+	if cur.Kind == "death" || cur.Kind == "sale" {
 		n = -n
 	}
 	if n == 0 {

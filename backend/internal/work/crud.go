@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"app/internal/approvals"
+	"app/internal/money"
 	"app/internal/platform/db"
 	"app/internal/platform/history"
 	"app/internal/platform/httpx"
@@ -36,7 +37,7 @@ type Module struct{ d *kit.Deps }
 func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 	m := &Module{d}
 	for _, name := range []string{"crop_batches", "batch_areas", "stage_logs", "schedules", "activities", "observations",
-		"animal_groups", "animals", "animal_events"} {
+		"animal_groups", "animals", "animal_events", "production_records"} {
 		e := entities[name]
 		r := group("/" + strings.ReplaceAll(name, "_", "-"))
 		r.Get("/", perm.Require(e.module+".view"), m.list(e))
@@ -52,6 +53,10 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 	// Under its own prefix: a second group on /activities would run the middleware twice.
 	// Livestock: many animals of one group in one request (livestock_bulk.go).
 	group("/animal-bulk").Post("/:id", perm.Require("livestock.create"), m.animalBulk)
+	// Production (livestock_production.go): a milking session of many animals; selling animals through sales.
+	group("/production-bulk").Post("/", perm.Require("livestock.create"), m.productionBulk)
+	group("/animal-sale").Post("/:id", perm.Require("livestock.edit"), m.animalSale)
+	money.OnSaleReturned(onSaleReturned)
 	r := group("/activity-lines")
 	r.Get("/:id", perm.Require("activities.view"), m.getLines)
 	r.Post("/:id/:kind", perm.Require("activities.edit"), m.addLine)
@@ -76,6 +81,10 @@ func (e *entity) rowExpr() string {
 	if e.table == "animal_events" { // names for lists (the due list, timelines) without a second request
 		return "(" + rowJSON + ") || jsonb_build_object('animal_tag', (SELECT tag FROM animals WHERE id=t.animal_id)," +
 			" 'group_name', (SELECT name FROM animal_groups WHERE id=t.group_id), 'item_name', (SELECT name FROM items WHERE id=t.item_id))"
+	}
+	if e.table == "production_records" {
+		return "(" + rowJSON + ") || jsonb_build_object('animal_tag', (SELECT tag FROM animals WHERE id=t.animal_id)," +
+			" 'group_name', (SELECT name FROM animal_groups WHERE id=t.group_id), 'lot_code', (SELECT code FROM lots WHERE id=t.lot_id))"
 	}
 	return rowJSON
 }
@@ -527,6 +536,11 @@ func (m *Module) create(e *entity) fiber.Handler {
 				return err
 			}
 		}
+		if e.table == "production_records" {
+			if err := afterProduction(c, tx, org, by, id); err != nil {
+				return err
+			}
+		}
 		if e.table == "activities" {
 			if err := m.applyLines(c, tx, org, by, id, *p.Farm, lines); err != nil {
 				return err
@@ -645,6 +659,11 @@ func (m *Module) update(e *entity) fiber.Handler {
 				return err
 			}
 		}
+		if e.table == "production_records" {
+			if err := afterProduction(c, tx, org, by, id); err != nil {
+				return err
+			}
+		}
 		if e.table == "activities" {
 			if err := m.applyLines(c, tx, org, by, id, meta.FarmID, lines); err != nil {
 				return err
@@ -692,6 +711,9 @@ func (m *Module) delete(e *entity) fiber.Handler {
 			if oldEvent, err = loadEvent(c, tx, id); err != nil {
 				return err
 			}
+			if err := soldThroughSale(c, tx, id); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(c, `UPDATE `+e.table+` SET deleted_at=now(), updated_by=$3, version=version+1 WHERE id=$1 AND org_id=$2`, id, org, by); err != nil {
 			return err
@@ -704,6 +726,16 @@ func (m *Module) delete(e *entity) fiber.Handler {
 		}
 		if e.table == "animal_events" {
 			if err := afterEvent(c, tx, org, by, id, oldEvent); err != nil {
+				return err
+			}
+		}
+		if e.table == "production_records" {
+			var k lotKey
+			if err := tx.QueryRow(c, `SELECT farm_id, group_id, date::text, product FROM production_records WHERE id=$1`, id).
+				Scan(&k.Farm, &k.Group, &k.Date, &k.Product); err != nil {
+				return err
+			}
+			if err := syncDailyLot(c, tx, org, by, k, true); err != nil {
 				return err
 			}
 		}

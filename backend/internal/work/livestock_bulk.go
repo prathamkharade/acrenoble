@@ -317,6 +317,11 @@ func bulkEvent(c fiber.Ctx, q db.Querier, org, by, gid uuid.UUID, in bulkCtl, va
 	if err := bulkHealth(c, q, org, by, kind, vals, animals, events, milkDays+meatDays > 0, diff); err != nil {
 		return 0, err
 	}
+	if milkDays > 0 { // milk/eggs already recorded for the group and its animals (B3)
+		if err := rewithhold(c, q, org, by, nil, &gid); err != nil {
+			return 0, err
+		}
+	}
 	switch kind {
 	case "move": // same rule as recomputeAnimal: the latest move by date decides
 		_, err = q.Exec(c, `UPDATE animals a SET group_id=l.to_group, farm_id=g.farm_id, version=a.version+1, updated_by=$2

@@ -269,6 +269,9 @@ func afterHealth(c fiber.Ctx, q db.Querier, org, by, id uuid.UUID, cur, old *eve
 		if err := recomputeWithheld(c, q, org, by, cur.Animal, cur.Group); err != nil {
 			return err
 		}
+		if err := rewithhold(c, q, org, by, cur.Animal, cur.Group); err != nil { // milk/eggs already recorded (B3)
+			return err
+		}
 	}
 	if err := syncEventStock(c, q, org, by, id); err != nil {
 		return err

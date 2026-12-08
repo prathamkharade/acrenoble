@@ -237,6 +237,30 @@ class WorkRepository {
     }
   }
 
+  /// One milking / collection session of many animals or groups (`POST /v1/production-bulk`) through the Outbox:
+  /// the server upserts each row by animal/group + date + session + product, so a replayed sync records it once.
+  /// Returns {created, updated, unchanged, withheld, lots} or null when queued.
+  Future<Map<String, dynamic>?> productionBulk(Map<String, dynamic> body) async {
+    try {
+      return await _outbox.send('POST', '/v1/production-bulk', {
+        'device_time': DateTime.now().toUtc().toIso8601String(),
+        ...body,
+      });
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
+
+  /// Sell animals of a group (chosen ones, or a number of a flock kept as a count) as one sale
+  /// (`POST /v1/animal-sale/:group`). Returns {sale_id, lot_id, lot_code, changed} or null when queued.
+  Future<Map<String, dynamic>?> animalSale(String groupId, Map<String, dynamic> body) async {
+    try {
+      return await _outbox.send('POST', '/v1/animal-sale/$groupId', body);
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
+
   /// Inputs, labour, machine and resource lines of a task (GET /v1/activity-lines/:id + /v1/activity-inputs/:id),
   /// cached for offline reading.
   Future<Map<String, dynamic>> lines(String activityId) async {
@@ -324,6 +348,7 @@ class WorkRepository {
       'animal_groups',
       'animals',
       'animal_events',
+      'production_records',
     ]) {
       final rows = store.putIfAbsent(t, () => <String, dynamic>{});
       for (final row in (data[t] as List? ?? const [])) {

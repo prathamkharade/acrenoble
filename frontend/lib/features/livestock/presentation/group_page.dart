@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_theme.dart';
@@ -10,6 +11,7 @@ import '../../work/data/work_repository.dart';
 import 'animal_page.dart';
 import 'livestock_page.dart';
 import 'livestock_specs.dart';
+import 'production.dart';
 
 /// One herd / flock, animal by animal like the plants of a plot: its animals page by page (tap to open, long-press
 /// to select, "Select all" for the whole group) with record / move / sold-or-died for the selection in one request,
@@ -22,7 +24,7 @@ class GroupPage extends ConsumerStatefulWidget {
 }
 
 class _GroupPageState extends ConsumerState<GroupPage> with TickerProviderStateMixin {
-  late final TabController _tc = TabController(length: 2, vsync: this)..addListener(() => setState(() {}));
+  late final TabController _tc = TabController(length: 3, vsync: this)..addListener(() => setState(() {}));
   final _selected = <String>{};
   bool _all = false; // the whole group (sent without animal_ids)
 
@@ -58,6 +60,7 @@ class _GroupPageState extends ConsumerState<GroupPage> with TickerProviderStateM
     final async = ref.watch(livestockRowProvider(('animal_groups', widget.groupId)));
     final canCreate = ref.watch(canProvider('livestock.create'));
     final canEdit = ref.watch(canProvider('livestock.edit'));
+    final canSell = canEdit && ref.watch(seeMoneyProvider);
     final forms = LivestockForms(ref, context);
     final g = async.value;
     final animalCount = (g?.json['animal_count'] as num?)?.toInt() ?? 0;
@@ -94,6 +97,7 @@ class _GroupPageState extends ConsumerState<GroupPage> with TickerProviderStateM
                 controller: _tc,
                 tabs: [
                   Tab(key: const Key('group-tab-animals'), text: l.animals),
+                  Tab(key: const Key('group-tab-production'), text: l.productionTab),
                   Tab(key: const Key('group-tab-history'), text: l.animalHistory),
                 ],
               ),
@@ -105,6 +109,15 @@ class _GroupPageState extends ConsumerState<GroupPage> with TickerProviderStateM
                 if (canCreate) ('bulk-record', Icons.vaccines_outlined, l.record, () => _bulk(forms.bulkRecord)),
                 if (canCreate) ('bulk-move', Icons.swap_horiz, l.moveAnimal, () => _bulk(forms.bulkMove)),
                 if (canEdit) ('bulk-exit', Icons.logout, l.animalLeft, () => _bulk(forms.bulkExit)),
+                if (canSell)
+                  (
+                    'bulk-sell',
+                    Icons.sell_outlined,
+                    l.sellAnimals,
+                    () => _bulk(
+                      (gid, ids) => ProductionForms(ref, context).sell(gid, ids: ids, all: ids == null),
+                    ),
+                  ),
               ],
             ),
       body: async.when(
@@ -116,6 +129,56 @@ class _GroupPageState extends ConsumerState<GroupPage> with TickerProviderStateM
                 controller: _tc,
                 children: [
                   _animals(context, g, l, canCreate),
+                  ContentWidth(
+                    child: RefreshIndicator(
+                      onRefresh: () async => _reload(),
+                      child: ListView(
+                        key: const Key('group-production-list'),
+                        padding: const EdgeInsets.fromLTRB(Tokens.md, Tokens.md, Tokens.md, 96),
+                        children: [
+                          if (canCreate)
+                            Wrap(
+                              spacing: Tokens.sm,
+                              runSpacing: Tokens.sm,
+                              children: [
+                                FilledButton.icon(
+                                  key: const Key('group-session'),
+                                  onPressed: () async {
+                                    await context.push('/livestock/group/${g.id}/session');
+                                    _reload();
+                                  },
+                                  icon: const Icon(Icons.water_drop_outlined),
+                                  label: Text(l.productionSession),
+                                ),
+                                OutlinedButton.icon(
+                                  key: const Key('group-record-production'),
+                                  onPressed: () async {
+                                    if (await ProductionForms(
+                                      ref,
+                                      context,
+                                    ).record(groupId: g.id, product: g.kind == 'flock' ? 'eggs' : 'milk')) {
+                                      _reload();
+                                    }
+                                  },
+                                  icon: const Icon(Icons.add),
+                                  label: Text(l.recordProduction),
+                                ),
+                                if (canSell && g.json['head_count'] != null)
+                                  OutlinedButton.icon(
+                                    key: const Key('group-sell-count'),
+                                    onPressed: () async {
+                                      if (await ProductionForms(ref, context).sell(g.id)) _reload();
+                                    },
+                                    icon: const Icon(Icons.sell_outlined),
+                                    label: Text(l.sellAnimals),
+                                  ),
+                              ],
+                            ),
+                          ProductionList(filter: 'group_id', id: g.id),
+                        ],
+                      ),
+                    ),
+                  ),
                   ContentWidth(
                     child: RefreshIndicator(
                       onRefresh: () async => _reload(),

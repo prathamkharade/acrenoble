@@ -40,6 +40,7 @@ import 'package:app/features/insights/presentation/insights_page.dart';
 import 'package:app/features/livestock/presentation/animal_page.dart';
 import 'package:app/features/livestock/presentation/group_page.dart';
 import 'package:app/features/livestock/presentation/livestock_page.dart';
+import 'package:app/features/livestock/presentation/production.dart';
 import 'package:app/features/media/media_page.dart';
 import 'package:app/features/money/data/money_repository.dart';
 import 'package:app/features/money/presentation/money_page.dart';
@@ -158,6 +159,7 @@ class _Work extends WorkRepository {
         'animals' => cursor == null
             ? PageData([for (var i = 1; i <= 12; i++) WorkRow(_animal('an$i'))], hasMore: true, nextCursor: 'c')
             : PageData([for (var i = 13; i <= 20; i++) WorkRow(_animal('an$i'))]),
+        'production_records' => const PageData([]),
         'animal_groups' => PageData([WorkRow(_group('g1')), WorkRow({..._group('g2'), 'kind': 'flock', 'head_count': 24500})]),
         _ => PageData([WorkRow(_task('w1')), WorkRow({..._task('w2'), 'name': _long, 'kind': 'disease', 'date': '2026-12-06', 'severity': 4})]),
       };
@@ -185,6 +187,11 @@ class _Work extends WorkRepository {
       WorkRow({'id': 'ev3', 'kind': 'treatment', 'date': '2026-10-01', 'item_name': 'Oxytetracycline LA 20% $_long', 'qty': 20,
         'withdrawal_milk_until': '2026-10-04', 'withdrawal_meat_until': '2026-10-22', 'next_due_on': '2027-04-01', 'version': 1}),
       WorkRow({'id': 'ev2', 'kind': 'weight', 'date': '2026-11-01', 'measures': {'weight_kg': 412.5}, 'version': 1}),
+    ] else if (table == 'production_records') ...[
+      for (var i = 1; i <= 4; i++)
+        WorkRow({'id': 'pr$i', 'product': 'milk', 'qty': 12.75, 'unit': 'l', 'date': '2026-12-0$i', 'session': 'am',
+          'animal_tag': 'IN-27-0412-000$i', 'rejected': 0.5, 'withheld': i == 2, 'lot_code': 'L26120$i-001',
+          'notes': _long, 'version': 1}),
     ] else
       WorkRow({'id': 'st1', 'stage': 't-spray', 'date': '2026-12-01', 'condition': 3, 'version': 1}),
   ];
@@ -798,6 +805,9 @@ void main() {
     'Animals tab: due': () => const LivestockPage(),
     'Animal page: health form': () => const AnimalPage(animalId: 'an1'),
     'Animal page: breeding + birth form': () => const AnimalPage(animalId: 'an1'),
+    // M12-B3 production
+    'Production session': () => const ProductionSessionPage(groupId: 'g1'),
+    'Group page: production': () => const GroupPage(groupId: 'g1'),
     // M10c-B9: the last two pages outside the matrix
     'Settings': () => const SettingsPage(),
     'Files': () => const MediaPage(),
@@ -1413,7 +1423,7 @@ void main() {
             await t.pumpAndSettle();
             await t.drag(_vertical, const Offset(0, 3000)); // back to the top: "Select all"
             await t.pumpAndSettle();
-            for (final k in ['select-all', 'bulk-record', 'bulk-move', 'bulk-exit', 'selection-clear']) {
+            for (final k in ['select-all', 'bulk-record', 'bulk-move', 'bulk-exit', 'bulk-sell', 'selection-clear']) {
               expect(find.byKey(Key(k)).hitTestable(), findsOneWidget, reason: k);
             }
             await t.tap(find.byKey(const Key('select-all')));
@@ -1430,6 +1440,26 @@ void main() {
             await t.ensureVisible(find.byKey(const Key('bulk-save')));
             await t.pumpAndSettle();
             expect(find.byKey(const Key('bulk-save')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Production session') {
+            expect(find.byKey(const Key('session-save')).hitTestable(), findsOneWidget);
+            expect(find.byKey(const Key('session-total')), findsOneWidget);
+            await t.scrollUntilVisible(find.byKey(const Key('qty-an1')), 100, scrollable: _vertical);
+            await t.pumpAndSettle();
+            await t.enterText(find.byKey(const Key('qty-an1')), '12.5');
+            await t.pumpAndSettle();
+            await t.scrollUntilVisible(find.byKey(const Key('qty-an20')), 150, scrollable: _vertical);
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('qty-an20')).hitTestable(), findsOneWidget);
+            expect(find.byKey(const Key('session-save')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Group page: production') {
+            await t.tap(find.byKey(const Key('group-tab-production')));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('group-session')).hitTestable(), findsOneWidget);
+            await t.scrollUntilVisible(find.byKey(const Key('prod-pr4')), 150, scrollable: _vertical);
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('prod-pr4')).hitTestable(), findsOneWidget);
           }
           if (p.key == 'Group page: history') {
             await t.tap(find.byKey(const Key('group-tab-history')));

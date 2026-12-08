@@ -256,7 +256,11 @@ func returnSale(ctx context.Context, tx pgx.Tx, org, id, by uuid.UUID) error {
 		if err := lotStock(ctx, tx, org, by, l.Lot, l.Qty, "return", "sales", id, ""); err != nil {
 			return err
 		}
-
+	}
+	for _, fn := range saleReturned {
+		if err := fn(ctx, tx, org, id, by); err != nil {
+			return err
+		}
 	}
 	return nil
 }
