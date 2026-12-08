@@ -29,6 +29,7 @@ lawful basis; if you can't name both, drop the field. Keep this file in sync wit
 | Task / observation free text (UI asks not to name people) | activities.notes, observations.notes | T1 | contract (org is fiduciary, we process) | org lifetime + grace |
 | Livestock free text (UI asks not to name people) | animal_groups.notes, animals.notes, animal_events.notes | T1 | contract (org is fiduciary, we process) | org lifetime + grace; events the member recorded exported under `animal_events_recorded`. Tags (ear tag / Pashu Aadhaar) identify animals, not people |
 | Vet on an animal event (reference to a party, may be a person) | animal_events.party_id | T1 | contract | org lifetime + grace; the party row itself is catalogued above |
+| Reason for selling/culling an animal inside its meat withdrawal (free text, may name a person) | animals.withdrawal_override | T1 | legal obligation (food safety record) | org lifetime + grace; also in the animal history; exported under `animal_withdrawal_overrides` |
 | Task assignee (reference to a member) | activities.assignee_id, schedules.assignee_id | T1 | contract | org lifetime + grace; exported under `activities_assigned` |
 | Party (supplier/buyer…) name, contact person | parties.name, parties.contact_name | T1 | contract (org is fiduciary, we process) | org lifetime + grace |
 | Party phone | parties.phone_enc | T2 | contract (org is fiduciary, we process) | org lifetime + grace; never in record_history |

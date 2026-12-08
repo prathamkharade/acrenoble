@@ -41,6 +41,10 @@ people.view / attendance.create / expenses.view; Today and Settings always); Mor
 Optional modules (M12: livestock → Animals tab, branch 5) are listed in `/v1/org/access` `modules_off` while switched
 off; `OrgAccess.can` then refuses their codes even for owners, and their tab shows only once the codes are known.
 `tabOrder` puts branch 5 before Settings. The switch is in Settings → Farm settings ("Things we do on this farm").
+Animals tab = Animals · Groups · Due (doses due in 14 days, births expected in 30). Animal page: Health (medicine from
+stock, withdrawal overrides) and, for females, Breeding (service, pregnancy check, birth with up to two young, dry-off);
+withheld milk/meat shows in red on the card. A sale/cull answered `meat_withdrawal` asks for the reason and sends it
+again (`LivestockForms._withReason`, single and bulk). The drug label is edited from the item page (`item-label`).
 `seeMoneyProvider` = false hides amount fields, balances and money entry (the server also omits the amounts).
 People to pick (absences, cover) come from `GET /v1/org/directory`, not `/v1/org/members`.
 

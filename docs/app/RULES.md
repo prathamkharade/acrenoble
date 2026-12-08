@@ -231,8 +231,16 @@ The code is public, so security must never depend on it being secret.
 - **Withdrawal periods** (safety, like PHI): a treatment/vaccination with a drug whose label has milk/meat
   withdrawal days sets `withdrawal_*_until`. Milk/eggs recorded for that animal/group inside it are `withheld`
   and are not added to a saleable lot; selling an animal for meat inside it needs a reason (logged).
+  Built in B2: days from the event's measures, else the item's label; 0 days = none; until = date + days (the product
+  of that date onwards to `until` inclusive is withheld); the animal's effective date is the later of its own and its
+  group's; selling/culling with exit_on ≤ that date needs `withdrawal_override` (422 `meat_withdrawal`, also in bulk).
+  The medicine is issued from stock (qty per animal).
+- Doses repeat: `next_due_on` (default date + item `repeat_days`); the due list is the latest dose per animal/group,
+  kind and item with a next date (Animals → Due: next 14 days, overdue first; births expected in 30 days).
 - Breeding: heat → service (AI or bull) → pregnancy check → expected birth (species gestation from the catalogue:
   cattle 283 d, buffalo 310 d, goat/sheep 150 d) → birth creates the offspring with dam/sire filled in.
+  Built in B2: services/checks/births/dry-offs only for females; status follows the latest pregnancy check / birth /
+  dry-off (a dry cow keeps her expected birth); deleting a birth removes its young unless they have own records.
 - Production: one row per target per day/session/product; the daily total of saleable milk/eggs goes to a lot
   `L<yymmdd>-NNN` (product, group) automatically, so sales/receivables/trace work unchanged.
 - Metrics (RULES §5 style, with missing-data reasons): milk per animal per day, lactation yield, days in milk,

@@ -47,6 +47,9 @@ const bulkEventKinds = [
   'note',
 ];
 
+/// Doses with a medicine / vaccine: withdrawal and next dose (M12-B2).
+const healthKinds = ['vaccination', 'deworming', 'treatment'];
+
 /// Animals per "add" request: a larger flock goes in several requests (the server's guard per request is 1,000,000).
 const bulkChunk = 100000;
 
@@ -151,6 +154,45 @@ class LivestockForms {
   Future<FieldOptions> _farms() => _api.options('/v1/farms', (x) => x['name'] as String? ?? '');
   Future<FieldOptions> _groups() =>
       _api.options('/v1/animal-groups?filter[open]=true&sort=name', (x) => x['name'] as String? ?? '');
+
+  Future<FieldOptions> _items() =>
+      _api.options('/v1/items?sort=name&limit=200', (x) => '${x['name']} (${x['unit'] ?? ''})');
+  Future<FieldOptions> _bulls() => _api.options(
+    '/v1/animals?filter[sex]=m&filter[status][in]=active,dry&sort=tag',
+    (x) => '${x['tag']} ${x['name'] ?? ''}'.trim(),
+  );
+
+  /// Medicine, dose, next dose and withdrawal overrides (empty = the medicine's label). Optional on every form
+  /// that records a vaccination / deworming / treatment.
+  List<FieldSpec> _doseFields() => [
+    FieldSpec('item_id', l.medicineOrVaccine, FieldKind.ref, load: _items),
+    FieldSpec('qty', l.doseQty, FieldKind.number, min: 0, helper: l.doseQtyHelp),
+    FieldSpec('next_due_on', l.nextDoseOn, FieldKind.date),
+    FieldSpec(
+      'milk_withdrawal_days',
+      l.milkWithdrawalDays,
+      FieldKind.integer,
+      min: 0,
+      max: 365,
+      helper: l.withdrawalFromLabel,
+    ),
+    FieldSpec(
+      'meat_withdrawal_days',
+      l.meatWithdrawalDays,
+      FieldKind.integer,
+      min: 0,
+      max: 365,
+      helper: l.withdrawalFromLabel,
+    ),
+  ];
+
+  /// Moves the withdrawal overrides of a form body into measures (with [extra] measures).
+  static Map<String, dynamic> withDose(Map<String, dynamic> body, [Map<String, dynamic> extra = const {}]) {
+    final b = {...body};
+    final milk = b.remove('milk_withdrawal_days'), meat = b.remove('meat_withdrawal_days');
+    final m = {...extra, 'milk_withdrawal_days': ?milk, 'meat_withdrawal_days': ?meat};
+    return {...b, if (m.isNotEmpty || b.containsKey('measures')) 'measures': {...?(b['measures'] as Map?), ...m}};
+  }
 
   List<FieldSpec> groupFields() => [
     FieldSpec('name', l.name, FieldKind.text, required: true),
@@ -359,6 +401,7 @@ class LivestockForms {
         ),
         FieldSpec('date', l.date, FieldKind.date, required: true),
         FieldSpec('result', l.resultLabel, FieldKind.text),
+        ..._doseFields(),
         FieldSpec('notes', l.notesLabel, FieldKind.multiline),
       ],
       creating: true,
@@ -366,7 +409,7 @@ class LivestockForms {
       keyPrefix: 'bulk-event-form',
     );
     if (body == null) return false;
-    return _bulk(groupId, {'action': 'event', ...body}, ids);
+    return _bulk(groupId, {'action': 'event', ...withDose(body)}, ids);
   }
 
   Future<bool> bulkMove(String groupId, Set<String>? ids) async {
@@ -422,12 +465,34 @@ class LivestockForms {
         'notes': ?body['notes'],
       }, ids);
     }
-    return _bulk(groupId, {
+    final req = {
       'action': 'status',
       'status': body['status'],
       'exit_on': body['exit_on'],
       'exit_reason': ?body['exit_reason'],
-    }, ids);
+    };
+    try {
+      await _withReason((reason) => _repo.animalBulk(groupId, {...req, 'withdrawal_override': ?reason, 'animal_ids': ?ids?.toList()}));
+      _afterBulk();
+      return true;
+    } catch (e) {
+      _error(e);
+      return false;
+    }
+  }
+
+  /// Runs [send]; when the server answers meat_withdrawal (RULES §16) asks for the reason and sends again with it.
+  /// Throws what [send] throws otherwise, or a cancelled exception when the user gives no reason.
+  Future<T> _withReason<T>(Future<T> Function(String? reason) send) async {
+    try {
+      return await send(null);
+    } catch (e) {
+      final x = ApiException.from(e);
+      if (x.code != 'meat_withdrawal' || !context.mounted) rethrow;
+      final reason = await askWithdrawalReason(context, x.message);
+      if (reason == null) throw ApiException('cancelled', x.message);
+      return send(reason);
+    }
   }
 
   /// Change or delete a recorded event. The server recomputes what it changed (weight, group, death, flock count);
@@ -443,10 +508,29 @@ class LivestockForms {
         if (kind == 'weight') FieldSpec('weight_kg', l.weightKg, FieldKind.number, required: true, min: 0),
         if (kind == 'move') FieldSpec('to_group_id', l.moveToGroup, FieldKind.ref, required: true, load: _groups),
         if (e.json['group_id'] != null) FieldSpec('count', l.countLabel, FieldKind.integer, min: 0),
-        FieldSpec('result', l.resultLabel, FieldKind.text),
+        if (kind == 'pregnancy_check')
+          FieldSpec(
+            'result',
+            l.resultLabel,
+            FieldKind.choice,
+            required: true,
+            options: [('pregnant', l.pregnant), ('open', l.notPregnant)],
+          )
+        else
+          FieldSpec('result', l.resultLabel, FieldKind.text),
+        if (kind == 'service' || kind == 'pregnancy_check')
+          FieldSpec('expected_on', l.expectedOn, FieldKind.date, helper: l.expectedOnHelp),
+        if (healthKinds.contains(kind)) ..._doseFields(),
         FieldSpec('notes', l.notesLabel, FieldKind.multiline),
       ],
-      initial: {...e.json, 'weight_kg': ?m['weight_kg'], 'to_group_id': ?m['to_group_id'], 'count': ?m['count']},
+      initial: {
+        ...e.json,
+        'weight_kg': ?m['weight_kg'],
+        'to_group_id': ?m['to_group_id'],
+        'count': ?m['count'],
+        'milk_withdrawal_days': ?m['milk_withdrawal_days'],
+        'meat_withdrawal_days': ?m['meat_withdrawal_days'],
+      },
       canDelete: true,
       keyPrefix: 'event-edit',
     );
@@ -457,7 +541,9 @@ class LivestockForms {
       } else {
         final changes = {...body};
         final w = changes.remove('weight_kg'), to = changes.remove('to_group_id'), n = changes.remove('count');
-        if (body.containsKey('weight_kg') || body.containsKey('to_group_id') || body.containsKey('count')) {
+        final milk = changes.remove('milk_withdrawal_days'), meat = changes.remove('meat_withdrawal_days');
+        const mKeys = ['weight_kg', 'to_group_id', 'count', 'milk_withdrawal_days', 'meat_withdrawal_days'];
+        if (mKeys.any(body.containsKey)) {
           final user = {
             for (final x in m.entries)
               if (!x.key.startsWith('_')) x.key: x.value,
@@ -467,7 +553,9 @@ class LivestockForms {
             if (body.containsKey('weight_kg')) 'weight_kg': w,
             if (body.containsKey('to_group_id')) 'to_group_id': to,
             if (body.containsKey('count')) 'count': n,
-          };
+            if (body.containsKey('milk_withdrawal_days')) 'milk_withdrawal_days': milk,
+            if (body.containsKey('meat_withdrawal_days')) 'meat_withdrawal_days': meat,
+          }..removeWhere((k, v) => v == null && k.endsWith('_withdrawal_days'));
         }
         await _repo.patch('animal_events', e, changes);
       }
@@ -536,6 +624,7 @@ class LivestockForms {
         if (animalId != null) FieldSpec('weight_kg', l.weightKg, FieldKind.number, min: 0),
         if (groupId != null) FieldSpec('count', l.countLabel, FieldKind.integer, min: 0),
         FieldSpec('result', l.resultLabel, FieldKind.text),
+        ..._doseFields(),
         FieldSpec('notes', l.notesLabel, FieldKind.multiline),
       ],
       creating: true,
@@ -545,11 +634,156 @@ class LivestockForms {
     if (body == null) return false;
     final w = body.remove('weight_kg'), n = body.remove('count');
     return _event({
-      ...body,
+      ...withDose(body, {'weight_kg': ?w, 'count': ?n}),
       'animal_id': ?animalId,
       'group_id': ?groupId,
-      'measures': {'weight_kg': ?w, 'count': ?n},
     });
+  }
+
+  /// Vaccination / deworming / treatment of an animal or a whole group, with the medicine from stock.
+  Future<bool> recordHealth({String? animalId, String? groupId}) async {
+    final body = await showRecordForm(
+      context,
+      title: l.healthAction,
+      fields: [
+        FieldSpec(
+          'kind',
+          l.eventKind,
+          FieldKind.choice,
+          required: true,
+          options: [for (final k in healthKinds) (k, eventKindLabel(l, k))],
+        ),
+        FieldSpec('date', l.date, FieldKind.date, required: true),
+        ..._doseFields(),
+        FieldSpec('result', l.resultLabel, FieldKind.text),
+        FieldSpec('notes', l.notesLabel, FieldKind.multiline),
+      ],
+      creating: true,
+      initial: {'kind': 'treatment', 'date': ymd(DateTime.now())},
+      keyPrefix: 'health-form',
+    );
+    if (body == null) return false;
+    return _event({...withDose(body), 'animal_id': ?animalId, 'group_id': ?groupId});
+  }
+
+  /// Service → pregnancy check → birth (young created by the server) → dry-off, for a female.
+  Future<bool> breeding(WorkRow animal) async {
+    final kind = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            for (final k in const ['service', 'pregnancy_check', 'birth', 'dry_off'])
+              ListTile(
+                key: Key('breed-$k'),
+                leading: Icon(eventIcon(k)),
+                title: Text(eventKindLabel(l, k)),
+                onTap: () => Navigator.of(c).pop(k),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (kind == null || !context.mounted) return false;
+    final today = {'date': ymd(DateTime.now())};
+    final (List<FieldSpec> fields, Map<String, dynamic> initial, String prefix) = switch (kind) {
+      'service' => (
+        [
+          FieldSpec('date', l.date, FieldKind.date, required: true),
+          FieldSpec(
+            'method',
+            l.serviceMethod,
+            FieldKind.choice,
+            required: true,
+            options: [('ai', l.methodAi), ('bull', l.methodBull)],
+          ),
+          FieldSpec('sire_id', l.sireAnimal, FieldKind.ref, load: _bulls),
+          FieldSpec('item_id', l.semenStraw, FieldKind.ref, load: _items),
+          FieldSpec('qty', l.doseQty, FieldKind.number, min: 0, helper: l.doseQtyHelp),
+          FieldSpec('sire_text', l.sireText, FieldKind.text),
+          FieldSpec('expected_on', l.expectedOn, FieldKind.date, helper: l.expectedOnHelp),
+          FieldSpec('notes', l.notesLabel, FieldKind.multiline),
+        ],
+        {...today, 'method': 'ai'},
+        'service-form',
+      ),
+      'pregnancy_check' => (
+        [
+          FieldSpec('date', l.date, FieldKind.date, required: true),
+          FieldSpec(
+            'result',
+            l.resultLabel,
+            FieldKind.choice,
+            required: true,
+            options: [('pregnant', l.pregnant), ('open', l.notPregnant)],
+          ),
+          FieldSpec('expected_on', l.expectedOn, FieldKind.date, helper: l.expectedOnHelp),
+          FieldSpec('notes', l.notesLabel, FieldKind.multiline),
+        ],
+        {...today, 'result': 'pregnant'},
+        'pc-form',
+      ),
+      'birth' => (
+        [
+          FieldSpec('date', l.date, FieldKind.date, required: true),
+          for (final n in const [1, 2]) ...[
+            FieldSpec('tag$n', l.youngTag(n), FieldKind.text, required: n == 1),
+            FieldSpec('sex$n', l.youngSex(n), FieldKind.choice, options: [('f', l.female), ('m', l.male)]),
+            FieldSpec('name$n', l.youngName(n), FieldKind.text),
+          ],
+          FieldSpec('result', l.resultLabel, FieldKind.text),
+          FieldSpec('notes', l.notesLabel, FieldKind.multiline),
+        ],
+        {...today, 'sex1': 'f', 'sex2': 'f'},
+        'birth-form',
+      ),
+      _ => (
+        [
+          FieldSpec('date', l.date, FieldKind.date, required: true),
+          FieldSpec('notes', l.notesLabel, FieldKind.multiline),
+        ],
+        today,
+        'dryoff-form',
+      ),
+    };
+    final body = await showRecordForm(
+      context,
+      title: eventKindLabel(l, kind),
+      fields: fields,
+      creating: true,
+      initial: initial,
+      keyPrefix: prefix,
+    );
+    if (body == null) return false;
+    final b = {...body};
+    final measures = <String, dynamic>{};
+    if (kind == 'service') {
+      for (final k in const ['method', 'sire_id', 'sire_text']) {
+        final v = b.remove(k);
+        if (v != null && v != '') measures[k] = v;
+      }
+    }
+    if (kind == 'birth') {
+      measures['offspring'] = [
+        for (final n in const [1, 2])
+          if ((b['tag$n'] as String? ?? '').trim().isNotEmpty)
+            {'tag': (b['tag$n'] as String).trim(), 'sex': b['sex$n'] ?? 'f', 'name': ?b['name$n']},
+      ];
+      for (final n in const [1, 2]) {
+        b
+          ..remove('tag$n')
+          ..remove('sex$n')
+          ..remove('name$n');
+      }
+    }
+    final ok = await _event({...b, 'kind': kind, 'animal_id': animal.id, 'measures': measures});
+    if (ok && kind == 'birth') {
+      ref.invalidate(workListProvider('animals'));
+      ref.invalidate(groupAnimalsProvider);
+    }
+    return ok;
   }
 
   Future<bool> _event(Map<String, dynamic> body) async {
@@ -622,17 +856,76 @@ class LivestockForms {
       return true;
     }
     try {
-      await _repo.patch('animals', animal, {
-        'status': body['status'],
-        'exit_on': body['exit_on'],
-        'exit_reason': ?body['exit_reason'],
-      });
+      await _withReason(
+        (reason) => _repo.patch('animals', animal, {
+          'status': body['status'],
+          'exit_on': body['exit_on'],
+          'exit_reason': ?body['exit_reason'],
+          'withdrawal_override': ?reason,
+        }),
+      );
       ref.invalidate(workListProvider('animals'));
       return true;
     } catch (e) {
       _error(e);
       return false;
     }
+  }
+}
+
+/// Asks why an animal in its meat withdrawal must leave now; null when cancelled.
+Future<String?> askWithdrawalReason(BuildContext context, String message) =>
+    showDialog<String>(context: context, builder: (_) => _ReasonDialog(message: message));
+
+class _ReasonDialog extends StatefulWidget {
+  const _ReasonDialog({required this.message});
+  final String message;
+  @override
+  State<_ReasonDialog> createState() => _ReasonDialogState();
+}
+
+class _ReasonDialogState extends State<_ReasonDialog> {
+  final _c = TextEditingController();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return AlertDialog(
+      title: Text(l.withdrawalReasonTitle),
+      scrollable: true,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(widget.message),
+          const SizedBox(height: 8),
+          Text(l.withdrawalReasonHelp),
+          TextField(
+            key: const Key('withdrawal-reason'),
+            controller: _c,
+            maxLength: 300,
+            decoration: InputDecoration(labelText: l.withdrawalReason),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(l.cancel)),
+        FilledButton(
+          key: const Key('withdrawal-reason-save'),
+          onPressed: () {
+            final t = _c.text.trim();
+            if (t.isNotEmpty) Navigator.of(context).pop(t);
+          },
+          child: Text(l.save),
+        ),
+      ],
+    );
   }
 }
 

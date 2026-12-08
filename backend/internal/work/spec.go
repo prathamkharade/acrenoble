@@ -38,6 +38,7 @@ const (
 	tGroup               // animal_groups id in the org
 	tAnimal              // animals id in the org
 	tParty               // parties id in the org
+	tItem                // items id in the org (drug / vaccine / semen)
 )
 
 type col struct {
@@ -230,14 +231,15 @@ var entities = map[string]*entity{
 			{name: "sire_text", t: tText, max: 80}, {name: "origin", t: tEnum, opts: []string{"born", "bought", "gift"}},
 			{name: "entry_party_id", t: tParty}, {name: "entry_price", t: tNum},
 			{name: "status", t: tEnum, opts: animalStatuses}, {name: "exit_on", t: tDate},
-			{name: "exit_reason", t: tLookup, list: "animal_exit_reason"}, {name: "last_weight_kg", t: tNum}, notesCol},
+			{name: "exit_reason", t: tLookup, list: "animal_exit_reason"}, {name: "last_weight_kg", t: tNum},
+			{name: "withdrawal_override", t: tText, max: 300}, notesCol},
 		required: []string{"tag", "sex", "species_id"},
 		sorts: map[string]sortDef{"tag": {"t.tag", 0}, "name": {"t.name", 0}, "born_on": {"t.born_on", 1},
-			"updated_at": {"t.updated_at", 1}},
+			"updated_at": {"t.updated_at", 1}, "expected_birth_on": {"t.expected_birth_on", 1}},
 		defSort: "tag",
 		filters: map[string]filterDef{"farm_id": {"t.farm_id", 1}, "species_id": {"t.species_id", 1}, "breed_id": {"t.breed_id", 1},
 			"group_id": {"t.group_id", 1}, "status": {"t.status", 0}, "sex": {"t.sex", 0}, "born_on": {"t.born_on", 2},
-			"dam_id": {"t.dam_id", 1}},
+			"dam_id": {"t.dam_id", 1}, "expected_birth_on": {"t.expected_birth_on", 2}},
 		search: true,
 		fuzzy:  "t.tag",
 	},
@@ -245,13 +247,16 @@ var entities = map[string]*entity{
 		table: "animal_events", module: "livestock", target: "farm", maxLevel: "farm",
 		cols: []col{{name: "animal_id", t: tAnimal}, {name: "group_id", t: tGroup}, {name: "date", t: tDate},
 			{name: "kind", t: tEnum, opts: eventKinds}, {name: "measures", t: tObject, max: 2000}, {name: "qty", t: tNum},
-			{name: "party_id", t: tParty}, {name: "result", t: tText, max: 200}, {name: "activity_id", t: tActivity}, notesCol},
+			{name: "party_id", t: tParty}, {name: "result", t: tText, max: 200}, {name: "activity_id", t: tActivity},
+			{name: "item_id", t: tItem}, {name: "expected_on", t: tDate}, {name: "next_due_on", t: tDate}, notesCol},
 		required: []string{"kind"},
 		todayCol: "date",
-		sorts:    map[string]sortDef{"date": {"t.date", 1}, "updated_at": {"t.updated_at", 1}},
-		defSort:  "-date",
+		sorts: map[string]sortDef{"date": {"t.date", 1}, "updated_at": {"t.updated_at", 1},
+			"next_due_on": {"t.next_due_on", 1}},
+		defSort: "-date",
 		filters: map[string]filterDef{"farm_id": {"t.farm_id", 1}, "animal_id": {"t.animal_id", 1}, "group_id": {"t.group_id", 1},
-			"kind": {"t.kind", 0}, "date": {"t.date", 2}},
+			"kind": {"t.kind", 0}, "date": {"t.date", 2}, "item_id": {"t.item_id", 1}, "next_due_on": {"t.next_due_on", 2},
+			"due": {dueSQL, 3}},
 		search: true,
 	},
 }
@@ -400,6 +405,8 @@ func decode(ctx context.Context, q db.Querier, org uuid.UUID, c col, raw json.Ra
 		err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM animal_groups WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL)`, id, org).Scan(&ok)
 	case tAnimal:
 		err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM animals WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL)`, id, org).Scan(&ok)
+	case tItem:
+		err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM items WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL)`, id, org).Scan(&ok)
 	case tParty:
 		err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM parties WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL)`, id, org).Scan(&ok)
 	}

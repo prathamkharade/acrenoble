@@ -1780,6 +1780,7 @@ Future<void> _flow(WidgetTester t) async {
     await pumpUntil(t, find.byKey(const Key('bulk-event-form-kind')));
     await settle(t);
     await pick('bulk-event-form-kind', 'Vaccination');
+    await scrollTo(find.byKey(const Key('bulk-event-form-notes')));
     await typeInto(t, find.byKey(const Key('bulk-event-form-notes')), 'Ranikhet $run');
     await scrollTo(find.byKey(const Key('bulk-event-form-save')));
     await t.tap(find.byKey(const Key('bulk-event-form-save')));
@@ -1836,6 +1837,120 @@ Future<void> _flow(WidgetTester t) async {
     await settle(t);
     await t.tap(find.byKey(const Key('exit-form-save')));
     await pollApi('/v1/animals/$henId', (o) => o['status'] == 'sold' && o['exit_on'] != null, 'sold');
+
+    // ---- M12-B2 health & breeding
+    step('livestock UI: treat a cow with a 3-day milk withdrawal (drug from stock)');
+    final (_, cattleLs) = await a.call('GET', '/v1/catalog?filter[kind]=species&q=Cattle');
+    final (_, catVet) = await a.call('GET', '/v1/ref/lookups/item_category');
+    final vetCat = (catVet['items'] as List).cast<Map<String, dynamic>>().firstWhere((v) => v['code'] == 'vet_medicine');
+    final (stDrug, drugLs) = await a.call('POST', '/v1/items', {
+      'name': 'Oxytet $run',
+      'category': vetCat['id'],
+      'unit': 'ml',
+      'milk_withdrawal_days': 3,
+      'meat_withdrawal_days': 21,
+    });
+    expect(stDrug, 201, reason: '$drugLs');
+    expect((await a.call('POST', '/v1/stock-moves', {'item_id': drugLs['id'], 'kind': 'purchase_in', 'qty': 100})).$1, 201);
+    final (stCow, cowLs) = await a.call('POST', '/v1/animals', {
+      'group_id': herdLs['id'],
+      'species_id': ((cattleLs['items'] as List).first as Map)['id'],
+      'tag': 'COW$run',
+      'sex': 'f',
+    });
+    expect(stCow, 201, reason: '$cowLs');
+    final cowId = cowLs['id'] as String;
+    await noSnackBar(t);
+    unawaited(GoRouter.of(t.element(find.byType(Scaffold).last)).push('/livestock/animal/$cowId'));
+    await pumpUntil(t, find.byKey(const Key('animal-health')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('animal-health')));
+    await pumpUntil(t, find.byKey(const Key('health-form-item_id')));
+    await settle(t);
+    await pick('health-form-item_id', 'Oxytet $run (ml)');
+    await scrollTo(find.byKey(const Key('health-form-qty')));
+    await typeInto(t, find.byKey(const Key('health-form-qty')), '10');
+    await scrollTo(find.byKey(const Key('health-form-save')));
+    await t.tap(find.byKey(const Key('health-form-save')));
+    final treatEv = await pollApi(
+      '/v1/animal-events?filter[animal_id]=$cowId&filter[kind]=treatment',
+      (o) => (o['items'] as List).isNotEmpty,
+      'treatment',
+    ).then((o) => (o['items'] as List).single as Map);
+    final cowNow = await pollApi('/v1/animals/$cowId', (o) => o['milk_withheld'] != null, 'milk withheld');
+    expect(cowNow['milk_withheld'], treatEv['withdrawal_milk_until']);
+    expect(DateTime.parse('${treatEv['withdrawal_milk_until']}').difference(DateTime.parse('${treatEv['date']}')).inDays, 3);
+    expect((await a.call('GET', '/v1/items/${drugLs['id']}')).$2['balance'], 90, reason: '10 ml issued');
+    await pumpUntil(t, find.byKey(const Key('withheld-milk_withheld')));
+
+    step('livestock UI: service, pregnancy check, birth creates the calf with its dam');
+    Future<void> breed(String kind, String prefix) async {
+      await noSnackBar(t);
+      await scrollTo(find.byKey(const Key('animal-breeding')));
+      await t.tap(find.byKey(const Key('animal-breeding')));
+      await pumpUntil(t, find.byKey(Key('breed-$kind')));
+      await settle(t);
+      await t.tap(find.byKey(Key('breed-$kind')));
+      await pumpUntil(t, find.byKey(Key('$prefix-date')));
+      await settle(t);
+    }
+
+    await breed('service', 'service-form');
+    await scrollTo(find.byKey(const Key('service-form-sire_text')));
+    await typeInto(t, find.byKey(const Key('service-form-sire_text')), 'HF-778');
+    await scrollTo(find.byKey(const Key('service-form-save')));
+    await t.tap(find.byKey(const Key('service-form-save')));
+    await pollApi(
+      '/v1/animal-events?filter[animal_id]=$cowId&filter[kind]=service',
+      (o) => (o['items'] as List).isNotEmpty && ((o['items'] as List).first as Map)['expected_on'] != null,
+      'service with expected birth',
+    );
+    await breed('pregnancy_check', 'pc-form');
+    await scrollTo(find.byKey(const Key('pc-form-save')));
+    await t.tap(find.byKey(const Key('pc-form-save')));
+    await pollApi('/v1/animals/$cowId', (o) => o['status'] == 'pregnant' && o['expected_birth_on'] != null, 'pregnant');
+    await breed('birth', 'birth-form');
+    await scrollTo(find.byKey(const Key('birth-form-tag1')));
+    await typeInto(t, find.byKey(const Key('birth-form-tag1')), 'CALF$run');
+    await scrollTo(find.byKey(const Key('birth-form-save')));
+    await t.tap(find.byKey(const Key('birth-form-save')));
+    final calfLs = await pollApi(
+      '/v1/animals?q=CALF$run',
+      (o) => (o['items'] as List).isNotEmpty,
+      'calf created',
+    ).then((o) => (o['items'] as List).single as Map);
+    expect(calfLs['dam_id'], cowId);
+    expect(calfLs['sire_text'], 'HF-778');
+    expect(calfLs['group_id'], herdLs['id']);
+    await pollApi('/v1/animals/$cowId', (o) => o['status'] == 'active' && o['expected_birth_on'] == null, 'calved');
+
+    step('livestock UI: selling the cow inside the meat withdrawal asks for a reason');
+    await noSnackBar(t);
+    await scrollTo(find.byKey(const Key('animal-exit')));
+    await t.tap(find.byKey(const Key('animal-exit')));
+    await pumpUntil(t, find.byKey(const Key('exit-form-save')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('exit-form-save')));
+    await pumpUntil(t, find.byKey(const Key('withdrawal-reason')));
+    await typeInto(t, find.byKey(const Key('withdrawal-reason')), 'Vet advised, not for food $run');
+    await t.tap(find.byKey(const Key('withdrawal-reason-save')));
+    await pollApi(
+      '/v1/animals/$cowId',
+      (o) => o['status'] == 'sold' && o['withdrawal_override'] == 'Vet advised, not for food $run',
+      'sold with a reason',
+    );
+
+    step('livestock UI: Due tab lists an overdue vaccination');
+    final (stVac, vacLs) = await a.call('POST', '/v1/animal-events', {
+      'animal_id': calfLs['id'],
+      'kind': 'vaccination',
+      'date': '2026-01-01',
+      'next_due_on': '2026-01-02',
+    });
+    expect(stVac, 201, reason: '$vacLs');
+    await goAnimals();
+    await t.tap(find.byKey(const Key('tab-due')));
+    await pumpUntil(t, find.byKey(Key('due-${vacLs['id']}')));
 
     step('settings UI: switch livestock off again: tab hidden, nothing lost');
     await openMore('more-farm-settings', const Key('settings-module-livestock'));

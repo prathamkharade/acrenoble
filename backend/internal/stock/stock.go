@@ -132,6 +132,9 @@ type itemIn struct {
 	PackName     opt[string]    `json:"pack_name"`
 	PackQty      opt[float64]   `json:"pack_qty"`
 	Density      opt[float64]   `json:"density"`
+	MilkWithdraw opt[int]       `json:"milk_withdrawal_days"` // drug label (M12-B2): milk and eggs
+	MeatWithdraw opt[int]       `json:"meat_withdrawal_days"`
+	RepeatDays   opt[int]       `json:"repeat_days"` // vaccine / dewormer: next dose after
 	Notes        opt[string]    `json:"notes"`
 	ID           opt[uuid.UUID] `json:"id"`
 	Version      int            `json:"version"`
@@ -226,6 +229,18 @@ func (m *Module) checkItem(c fiber.Ctx, in *itemIn, creating bool) (map[string]a
 	}{"pack_qty": {in.PackQty, 1e9}, "density": {in.Density, 100}} {
 		if o.x.Set {
 			if !o.x.Null && (o.x.V <= 0 || o.x.V > o.max) {
+				f[k] = "invalid"
+			}
+			v[k] = o.x.val()
+		}
+	}
+	for k, o := range map[string]struct {
+		x        opt[int]
+		min, max int
+	}{"milk_withdrawal_days": {in.MilkWithdraw, 0, 365}, "meat_withdrawal_days": {in.MeatWithdraw, 0, 365},
+		"repeat_days": {in.RepeatDays, 1, 3650}} {
+		if o.x.Set {
+			if !o.x.Null && (o.x.V < o.min || o.x.V > o.max) {
 				f[k] = "invalid"
 			}
 			v[k] = o.x.val()

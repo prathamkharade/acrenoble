@@ -205,6 +205,14 @@ class _GroupPageState extends ConsumerState<GroupPage> with TickerProviderStateM
                     icon: const Icon(Icons.edit_note),
                     label: Text(l.record),
                   ),
+                  TextButton.icon(
+                    key: const Key('group-health'),
+                    onPressed: () async {
+                      if (await forms.recordHealth(groupId: g.id)) _reload();
+                    },
+                    icon: const Icon(Icons.vaccines_outlined),
+                    label: Text(l.healthAction),
+                  ),
                   if (count > 0)
                     TextButton.icon(
                       key: const Key('group-select'),

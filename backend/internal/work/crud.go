@@ -68,6 +68,15 @@ func (e *entity) rowExpr() string {
 		return "(" + rowJSON + ") || jsonb_build_object('animal_count', (SELECT count(*) FROM animals a WHERE a.group_id=t.id" +
 			" AND a.deleted_at IS NULL AND a.status NOT IN ('sold','dead','culled')))"
 	}
+	if e.table == "animals" { // withheld: the later of the animal's own and its group's withdrawal (RULES §16)
+		return "(" + rowJSON + ") || (SELECT jsonb_build_object('milk_withheld', greatest(t.milk_withheld_until, g.milk_withheld_until)," +
+			" 'meat_withheld', greatest(t.meat_withheld_until, g.meat_withheld_until))" +
+			" FROM (SELECT 1) x LEFT JOIN animal_groups g ON g.id=t.group_id)"
+	}
+	if e.table == "animal_events" { // names for lists (the due list, timelines) without a second request
+		return "(" + rowJSON + ") || jsonb_build_object('animal_tag', (SELECT tag FROM animals WHERE id=t.animal_id)," +
+			" 'group_name', (SELECT name FROM animal_groups WHERE id=t.group_id), 'item_name', (SELECT name FROM items WHERE id=t.item_id))"
+	}
 	return rowJSON
 }
 

@@ -14,6 +14,7 @@ import (
 	"app/internal/platform/history"
 	"app/internal/platform/httpx"
 	"app/internal/platform/perm"
+	"app/internal/stock"
 )
 
 // Animal by animal at any size (RULES §16): a flock of 20,000 hens can be kept per bird like plants in a plot. One
@@ -92,8 +93,8 @@ func (m *Module) animalBulk(c fiber.Ctx) error {
 	}
 	known := map[string][]string{
 		"add":    {"species_id", "breed_id", "sex", "born_on", "born_on_est", "origin"},
-		"event":  {"kind", "date", "measures", "qty", "party_id", "result", "notes"},
-		"status": {"status", "exit_on", "exit_reason"},
+		"event":  {"kind", "date", "measures", "qty", "party_id", "result", "notes", "item_id", "next_due_on"},
+		"status": {"status", "exit_on", "exit_reason", "withdrawal_override"},
 	}
 	fields, ok := known[in.Action]
 	if !ok {
@@ -240,6 +241,34 @@ func bulkEvent(c fiber.Ctx, q db.Querier, org, by, gid uuid.UUID, in bulkCtl, va
 	}
 	meas, _ := measuresOf(vals)
 	meas = clientMeasures(meas)
+	if err := prepEvent(c, q, kind, nil, vals, meas); err != nil {
+		return 0, err
+	}
+	// Withdrawal days are the same for every animal of the call (item label unless given in measures).
+	var milkDays, meatDays int
+	if slices.Contains(withdrawKinds, kind) {
+		var lm, lt *int
+		if item, ok := vals["item_id"].(uuid.UUID); ok {
+			if err := q.QueryRow(c, `SELECT milk_withdrawal_days, meat_withdrawal_days FROM items WHERE id=$1`, item).Scan(&lm, &lt); err != nil {
+				return 0, err
+			}
+		}
+		for _, x := range []struct {
+			k   string
+			lbl *int
+			dst *int
+		}{{"milk_withdrawal_days", lm, &milkDays}, {"meat_withdrawal_days", lt, &meatDays}} {
+			if n, ok, _ := intMeasure(meas, x.k, 0, 365); ok {
+				*x.dst = n
+			} else if x.lbl != nil {
+				*x.dst = *x.lbl
+			}
+		}
+	}
+	female := ""
+	if slices.Contains(femaleKinds, kind) {
+		female = " AND a.sex='f'"
+	}
 	if kind == "move" {
 		t, err := uuid.Parse(str(meas["to_group_id"]))
 		if err != nil {
@@ -254,32 +283,40 @@ func bulkEvent(c fiber.Ctx, q db.Querier, org, by, gid uuid.UUID, in bulkCtl, va
 	res, _ := vals["result"].(string)
 	notes, _ := vals["notes"].(string)
 	rows, err := q.Query(c, `INSERT INTO animal_events(org_id, farm_id, animal_id, date, kind, measures, qty, party_id, result, notes,
-			created_by, updated_by, device_time)
-		SELECT $2, a.farm_id, a.id, $4::date, $5, $6::jsonb || CASE $5
-				WHEN 'move' THEN jsonb_build_object('_from_group_id', a.group_id)
-				WHEN 'death' THEN jsonb_build_object('_prev_status', CASE WHEN a.status='dead' THEN 'active' ELSE a.status END,
+			created_by, updated_by, device_time, item_id, next_due_on, withdrawal_milk_until, withdrawal_meat_until)
+		SELECT $2, a.farm_id, a.id, $4::date, $5, $6::jsonb || CASE
+				WHEN $5='move' THEN jsonb_build_object('_from_group_id', a.group_id)
+				WHEN $5='death' THEN jsonb_build_object('_prev_status', CASE WHEN a.status='dead' THEN 'active' ELSE a.status END,
 					'_prev_exit_on', a.exit_on)
+				WHEN $5 IN ('pregnancy_check','birth','dry_off') THEN jsonb_build_object('_prev_status',
+					CASE WHEN a.status IN ('active','dry','pregnant') THEN a.status ELSE 'active' END,
+					'_prev_expected_birth_on', a.expected_birth_on)
 				ELSE '{}'::jsonb END,
-			$7, $8, $9, $10, $11, $11, $12
-		FROM animals a WHERE `+selectSQL+` RETURNING animal_id`,
-		gid, org, ids(in), vals["date"], kind, string(mb), vals["qty"], vals["party_id"], res, notes, by, in.DeviceTime)
+			$7, $8, $9, $10, $11, $11, $12, $13, $14::date,
+			$4::date + nullif($15::int, 0), $4::date + nullif($16::int, 0)
+		FROM animals a WHERE `+selectSQL+female+` RETURNING id, animal_id`,
+		gid, org, ids(in), vals["date"], kind, string(mb), vals["qty"], vals["party_id"], res, notes, by, in.DeviceTime,
+		vals["item_id"], vals["next_due_on"], milkDays, meatDays)
 	if err != nil {
 		return 0, err
 	}
-	var animals []uuid.UUID
+	var animals, events []uuid.UUID
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var ev, id uuid.UUID
+		if err := rows.Scan(&ev, &id); err != nil {
 			rows.Close()
 			return 0, err
 		}
-		animals = append(animals, id)
+		events, animals = append(events, ev), append(animals, id)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
 	diff["kind"], diff["date"] = kind, vals["date"]
+	if err := bulkHealth(c, q, org, by, kind, vals, animals, events, milkDays+meatDays > 0, diff); err != nil {
+		return 0, err
+	}
 	switch kind {
 	case "move": // same rule as recomputeAnimal: the latest move by date decides
 		_, err = q.Exec(c, `UPDATE animals a SET group_id=l.to_group, farm_id=g.farm_id, version=a.version+1, updated_by=$2
@@ -316,9 +353,71 @@ func bulkStatus(c fiber.Ctx, q db.Querier, org, by, gid uuid.UUID, in bulkCtl, v
 	} else {
 		exitOn = nil
 	}
+	// Meat withdrawal (RULES §16): selling / culling animals still inside it needs a reason, kept on each of them.
+	override, _ := vals["withdrawal_override"].(string)
+	if st == "sold" || st == "culled" {
+		var n int64
+		if err := q.QueryRow(c, `SELECT count(*) FROM animals a LEFT JOIN animal_groups g ON g.id=a.group_id
+			WHERE `+selectSQL+` AND greatest(a.meat_withheld_until, g.meat_withheld_until) >= $4::date`, gid, org, ids(in), exitOn).Scan(&n); err != nil {
+			return 0, err
+		}
+		if n > 0 && override == "" {
+			return 0, &httpx.APIError{Status: 422, Code: "meat_withdrawal",
+				Message: strconv.FormatInt(n, 10) + " of these animals are in a meat withdrawal period: give a reason to sell or cull them",
+				Fields:  map[string]string{"withdrawal_override": "required"}}
+		}
+		if n > 0 {
+			diff["withdrawal_override"], diff["in_withdrawal"] = override, n
+		}
+	}
 	tag, err := q.Exec(c, `UPDATE animals a SET status=$4, exit_on=$5::date, exit_reason=coalesce($6, a.exit_reason),
+			withdrawal_override = CASE WHEN $9 <> '' AND greatest(a.meat_withheld_until,
+				(SELECT meat_withheld_until FROM animal_groups WHERE id=a.group_id)) >= $5::date THEN $9 ELSE a.withdrawal_override END,
 			version=a.version+1, updated_by=$7, device_time=coalesce($8, a.device_time)
-		WHERE `+selectSQL, gid, org, ids(in), st, exitOn, vals["exit_reason"], by, in.DeviceTime)
+		WHERE `+selectSQL, gid, org, ids(in), st, exitOn, vals["exit_reason"], by, in.DeviceTime, override)
 	diff["status"], diff["exit_on"] = st, exitOn
 	return tag.RowsAffected(), err
+}
+
+// bulkHealth applies the B2 effects of one bulk event call: withheld dates, pregnancy / dry status, one stock issue
+// for every dose (qty per animal), stamped on each event so a later edit or delete of one event moves only its share.
+func bulkHealth(c fiber.Ctx, q db.Querier, org, by uuid.UUID, kind string, vals map[string]any, animals, events []uuid.UUID,
+	withdrawal bool, diff map[string]any) error {
+	if len(animals) == 0 {
+		return nil
+	}
+	if withdrawal {
+		if _, err := q.Exec(c, `UPDATE animals a SET milk_withheld_until=greatest(a.milk_withheld_until, e.withdrawal_milk_until),
+				meat_withheld_until=greatest(a.meat_withheld_until, e.withdrawal_meat_until), version=a.version+1, updated_by=$2
+			FROM animal_events e WHERE e.id = ANY($1) AND a.id=e.animal_id
+			  AND (e.withdrawal_milk_until > coalesce(a.milk_withheld_until, '-infinity') OR e.withdrawal_meat_until > coalesce(a.meat_withheld_until, '-infinity'))`,
+			events, by); err != nil {
+			return err
+		}
+	}
+	if slices.Contains(reproKinds, kind) {
+		if err := recomputeRepro(c, q, org, by, animals); err != nil {
+			return err
+		}
+	}
+	item, ok := vals["item_id"].(uuid.UUID)
+	qty, _ := vals["qty"].(float64)
+	if !ok || qty <= 0 {
+		return nil
+	}
+	date, _ := vals["date"].(string)
+	total := qty * float64(len(events))
+	unit, err := stock.Post(c, q, org, by, stock.Move{ItemID: item, Kind: "issue", Qty: total, RefEntity: "animal_events",
+		RefID: &events[0], Date: date, Notes: "bulk " + strconv.Itoa(len(events))})
+	if err != nil {
+		return err
+	}
+	stamp := map[string]any{"_issued_item": item, "_issued_qty": qty}
+	if unit != nil {
+		stamp["_issued_cost"] = *unit * qty
+	}
+	b, _ := json.Marshal(stamp)
+	diff["issued_qty"] = total
+	_, err = q.Exec(c, `UPDATE animal_events SET measures = measures || $2::jsonb WHERE id = ANY($1)`, events, string(b))
+	return err
 }

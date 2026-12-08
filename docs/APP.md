@@ -661,6 +661,27 @@ daily sale, no co-op integration).
   vaccinated in 2.8 s, route coverage complete) + vet; Flutter 2966 (m12_b1_test 9, screen matrix +6 livestock
   screens × 9 sizes × 3 text/lang); analyze clean; Android e2e green with 8 livestock steps (10:40).
   Open TODOs: none. Next: **M12-B2**.
+- **M12-B2 done (2026-12-08)**: migration 0028 (item label `milk_withdrawal_days` / `meat_withdrawal_days` /
+  `repeat_days`; item categories vet_medicine, vaccine, semen, feed, fodder, mineral; animal_events `item_id` FK,
+  `expected_on`, `next_due_on`; animals `milk_withheld_until` / `meat_withheld_until` / `expected_birth_on` /
+  `withdrawal_override` (pii free_text, DATA_CATALOG + export `animal_withdrawal_overrides`); groups withheld dates).
+  `internal/work/livestock_health.go`: withdrawal from measures or the label (animal = later of own and group's), drug
+  issued from stock and returned on edit/delete (bulk: one issue, share stamped per event), next dose + `filter[due]`,
+  service → expected birth (species gestation), status/expected birth follow the latest pregnancy check / birth /
+  dry-off (with baseline on delete), birth creates up to 20 young with dam/sire/breed (delete removes them unless they
+  have records), females only for breeding kinds, sale/cull inside the meat withdrawal needs a reason (single + bulk).
+  Event rows carry animal_tag / group_name / item_name. Flutter: animal page Health + Breeding (female) actions,
+  withheld milk/meat and expected birth on the card, timeline shows medicine/withdrawal/next dose, Due tab (doses due
+  14 d, births 30 d), group Health button, dose fields on the record and bulk forms, reason dialog on
+  `meat_withdrawal`, item page "Animal medicine label"; en+hi (33 keys).
+  Checks: Go all incl. API e2e on PG 18 (new TestLivestockHealthB2: 3-day withdrawal withholds the cow's milk, stock
+  issue/return, meat-withdrawal reason, due list, service → pregnant → birth creates the calf with dam and sire,
+  bulk dosing of 300 birds, other org → item invalid / event 404; route coverage complete) + vet + govulncheck;
+  Flutter 3058 (m12_b2_test 11, screen matrix + 3 livestock screens × 9 sizes × 3 text/lang); analyze clean.
+  Matrix found and fixed: a due row with a long medicine name grew taller than a small phone (title capped at 2 lines).
+  Android e2e green with 4 new livestock steps (treat → withheld + stock, service → pregnant → calf, sale needs a
+  reason, Due tab) (11:12; run 1 failed only because the flock form's Notes moved below the new dose fields: scroll).
+  Open TODOs: none. Next: **M12-B3** (production; uses `milk_withheld` to keep withheld milk out of lots).
 - Before launch (owner): buy the India VPS, follow DEPLOYMENT.md, set
   `DEMO_ENABLED/DEMO_PASSWORD`, make the Play upload key, fill the Play forms from STORE.md.
 - M11 follow-up (2026-12-08): Lighthouse run (results in FRONTEND.md#web-performance): app perf 0 → mobile 58 /

@@ -182,6 +182,12 @@ Built in M12-B1 (migration 0027): animal_groups, animals, animal_events (all col
 animal_purpose + animal_exit_reason, feature types coop + pasture (shed existed), `orgs.modules_on`. Tag uniqueness
 is case-insensitive among animals not sold/dead/culled. Served by the work CRUD (`internal/work/spec.go` +
 `livestock.go`).
+Built in M12-B2 (migration 0028): items `milk_withdrawal_days` (milk and eggs), `meat_withdrawal_days`, `repeat_days`
+(the drug label); item categories vet_medicine, vaccine, semen, feed, fodder, mineral; animal_events `item_id` (FK items),
+`expected_on`, `next_due_on`; animals `milk_withheld_until`, `meat_withheld_until`, `expected_birth_on`,
+`withdrawal_override` (reason, pii free_text); animal_groups `milk_withheld_until`, `meat_withheld_until`. Rules in
+`internal/work/livestock_health.go` (RULES §16). Vaccination/deworming schedules = `next_due_on` + `filter[due]` (no
+separate table).
 Feed given = `activity_inputs` on an activity targeting a group (cost by FIFO, as for crops). Animal mortality and
 counts for flocks: `animal_events` kind death/birth/move on the group with `measures.count`. Personal data: none
 expected (tags identify animals, not people); any column that turns out personal follows the CLAUDE.md rule.

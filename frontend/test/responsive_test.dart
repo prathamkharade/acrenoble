@@ -106,6 +106,10 @@ Map<String, dynamic> _animal(String id) => {
   'sire_text': 'HF-AI-778 (Sabarmati semen station)',
   'dam_id': 'an9',
   'notes': _long,
+  // M12-B2
+  'milk_withheld': '2099-01-03',
+  'meat_withheld': '2099-01-21',
+  'expected_birth_on': '2099-05-01',
 };
 
 Map<String, dynamic> _group(String id) => {
@@ -143,6 +147,13 @@ class _Work extends WorkRepository {
   @override
   Future<PageData<WorkRow>> list(String table, ListQuery q, String? cursor, {Map<String, String> extra = const {}}) async =>
       switch (table) {
+        // M12-B2: doses due
+        'animal_events' when q.filters['due'] == 'true' => PageData([
+          for (var i = 1; i <= 6; i++)
+            WorkRow({'id': 'd$i', 'kind': 'vaccination', 'animal_id': 'an$i', 'animal_tag': 'IN-27-0412-000$i',
+              'item_name': 'Foot and mouth disease vaccine (Raksha Ovac) $_long', 'next_due_on': '2026-12-0$i',
+              'date': '2026-06-0$i', 'version': 1}),
+        ]),
         // M12-B1 follow-up
         'animals' => cursor == null
             ? PageData([for (var i = 1; i <= 12; i++) WorkRow(_animal('an$i'))], hasMore: true, nextCursor: 'c')
@@ -171,6 +182,8 @@ class _Work extends WorkRepository {
   Future<List<WorkRow>> children(String table, Map<String, String> filter, {String sort = '-date'}) async => [
     if (table == 'animal_events') ...[
       WorkRow({'id': 'ev1', 'kind': 'pregnancy_check', 'date': '2026-12-01', 'result': 'Pregnant, about 4 months', 'notes': _long, 'version': 1}),
+      WorkRow({'id': 'ev3', 'kind': 'treatment', 'date': '2026-10-01', 'item_name': 'Oxytetracycline LA 20% $_long', 'qty': 20,
+        'withdrawal_milk_until': '2026-10-04', 'withdrawal_meat_until': '2026-10-22', 'next_due_on': '2027-04-01', 'version': 1}),
       WorkRow({'id': 'ev2', 'kind': 'weight', 'date': '2026-11-01', 'measures': {'weight_kg': 412.5}, 'version': 1}),
     ] else
       WorkRow({'id': 'st1', 'stage': 't-spray', 'date': '2026-12-01', 'condition': 3, 'version': 1}),
@@ -781,6 +794,10 @@ void main() {
     'Group page: animals + selection': () => const GroupPage(groupId: 'g1'),
     'Group page: add several': () => const GroupPage(groupId: 'g1'),
     'Group page: history': () => const GroupPage(groupId: 'g1'),
+    // M12-B2 health & breeding
+    'Animals tab: due': () => const LivestockPage(),
+    'Animal page: health form': () => const AnimalPage(animalId: 'an1'),
+    'Animal page: breeding + birth form': () => const AnimalPage(animalId: 'an1'),
     // M10c-B9: the last two pages outside the matrix
     'Settings': () => const SettingsPage(),
     'Files': () => const MediaPage(),
@@ -1163,6 +1180,8 @@ void main() {
                 'Batch page + stage dialog': 'batch-detail',
                 'Schedule form': 'schedule-form',
                 'Plant page': 'plant-list',
+                'Animal page: health form': 'animal-list',
+                'Animal page: breeding + birth form': 'animal-list',
               };
               final list = find.descendant(of: find.byKey(Key(lists[p.key] ?? '')), matching: find.byType(Scrollable)).first;
               try {
@@ -1336,7 +1355,7 @@ void main() {
           }
           if (p.key == 'Animal page') {
             expect(find.byKey(const Key('animal-record')).hitTestable(), findsOneWidget);
-            for (final k in ['animal-move', 'animal-exit', 'event-ev2']) {
+            for (final k in ['withheld-meat_withheld', 'animal-health', 'animal-breeding', 'animal-move', 'animal-exit', 'event-ev3', 'event-ev2']) {
               await t.scrollUntilVisible(find.byKey(Key(k)), 150, scrollable: find.byType(Scrollable).first);
               await t.pumpAndSettle();
             }
@@ -1344,6 +1363,46 @@ void main() {
             await t.drag(find.byType(Scrollable).first, const Offset(0, -2000));
             await t.pumpAndSettle();
             expect(find.byKey(const Key('event-ev2')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Animals tab: due') {
+            await t.tap(find.byKey(const Key('tab-due')));
+            await t.pumpAndSettle();
+            await t.ensureVisible(find.byKey(const Key('due-d1')));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('due-d1')).hitTestable(), findsOneWidget);
+            await t.scrollUntilVisible(find.byKey(const Key('due-birth-an12')), 200, scrollable: _vertical);
+            await t.pumpAndSettle();
+            await t.drag(_vertical, const Offset(0, -3000));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('due-birth-an12')).hitTestable(), findsOneWidget, reason: 'last row not cut off');
+          }
+          // in the open form / sheet (the newest route's vertical list)
+          Future<void> reachTop(String k) async {
+            final f = find.byKey(Key(k));
+            if (f.evaluate().isEmpty) {
+              final top = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).last;
+              await t.scrollUntilVisible(f, 120, scrollable: top, maxScrolls: 60);
+            }
+            await t.ensureVisible(f);
+            await t.pumpAndSettle();
+            expect(f.hitTestable(), findsOneWidget, reason: k);
+          }
+          if (p.key == 'Animal page: health form') {
+            await tapKey('animal-health');
+            for (final k in ['health-form-item_id', 'health-form-meat_withdrawal_days', 'health-form-save']) {
+              await reachTop(k);
+            }
+          }
+          if (p.key == 'Animal page: breeding + birth form') {
+            await tapKey('animal-breeding');
+            for (final k in ['breed-service', 'breed-pregnancy_check', 'breed-birth', 'breed-dry_off']) {
+              await reachTop(k);
+            }
+            await t.tap(find.byKey(const Key('breed-birth')));
+            await t.pumpAndSettle();
+            for (final k in ['birth-form-tag1', 'birth-form-name2', 'birth-form-save']) {
+              await reachTop(k);
+            }
           }
           if (p.key == 'Group page: animals + selection') {
             await t.scrollUntilVisible(find.byKey(const Key('animal-an1')), 150, scrollable: _vertical);

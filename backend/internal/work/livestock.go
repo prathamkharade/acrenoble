@@ -155,6 +155,11 @@ func checkLivestock(c fiber.Ctx, q db.Querier, e *entity, id *uuid.UUID, farm uu
 				}
 				vals["exit_on"] = today
 			}
+			if id != nil {
+				if err := meatWithdrawalCheck(c, q, *id, vals); err != nil {
+					return nil, err
+				}
+			}
 		}
 	case "animal_events":
 		if id != nil {
@@ -177,6 +182,18 @@ func checkLivestock(c fiber.Ctx, q db.Querier, e *entity, id *uuid.UUID, farm uu
 				return nil, validation(map[string]string{"measures.to_group_id": "required"})
 			}
 			if err := checkTargetGroup(c, q, to, "measures.to_group_id"); err != nil {
+				return nil, err
+			}
+		}
+		var ap *uuid.UUID
+		if hasAnimal {
+			ap = &animal
+		}
+		if err := prepEvent(c, q, kind, ap, vals, m); err != nil {
+			return nil, err
+		}
+		if hasAnimal && slices.Contains(reproKinds, kind) {
+			if err := stampRepro(c, q, animal, m); err != nil {
 				return nil, err
 			}
 		}
@@ -215,6 +232,9 @@ func checkLivestock(c fiber.Ctx, q db.Querier, e *entity, id *uuid.UUID, farm uu
 func checkEventEdit(c fiber.Ctx, q db.Querier, id uuid.UUID, vals map[string]any) (*eventRow, error) {
 	old, err := loadEvent(c, q, id)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkHealthEdit(c, q, id, old, vals); err != nil {
 		return nil, err
 	}
 	for _, k := range []string{"kind", "animal_id", "group_id"} {
@@ -275,6 +295,9 @@ func count(m map[string]any) int {
 func afterEvent(c fiber.Ctx, q db.Querier, org, by, id uuid.UUID, old *eventRow) error {
 	cur, err := loadEvent(c, q, id)
 	if err != nil {
+		return err
+	}
+	if err := afterHealth(c, q, org, by, id, cur, old); err != nil {
 		return err
 	}
 	if cur.Animal != nil {

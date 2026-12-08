@@ -55,6 +55,28 @@ class ItemPage extends ConsumerWidget {
         actions: [
           if (row != null && ref.watch(canProvider('stock.edit')))
             IconButton(
+              key: const Key('item-label'),
+              tooltip: l.medicineLabel,
+              icon: const Icon(Icons.vaccines_outlined),
+              onPressed: () async {
+                final ok = await editEntity(
+                  context,
+                  ref,
+                  base: '/v1/items',
+                  title: l.medicineLabel,
+                  row: ApiRow(row.json),
+                  fields: [
+                    FieldSpec('milk_withdrawal_days', l.milkWithdrawalDays, FieldKind.integer, min: 0, max: 365),
+                    FieldSpec('meat_withdrawal_days', l.meatWithdrawalDays, FieldKind.integer, min: 0, max: 365),
+                    FieldSpec('repeat_days', l.repeatDays, FieldKind.integer, min: 1, max: 3650),
+                  ],
+                  keyPrefix: 'item-label',
+                );
+                if (ok) ref.invalidate(itemProvider(itemId));
+              },
+            ),
+          if (row != null && ref.watch(canProvider('stock.edit')))
+            IconButton(
               key: const Key('item-pack'),
               tooltip: l.packAndDensity,
               icon: const Icon(Icons.inventory_2_outlined),

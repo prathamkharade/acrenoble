@@ -4,9 +4,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../core/access/org_access.dart';
+import '../../../core/network/api_exception.dart';
+import '../../../core/pagination/paged.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../../../shared/widgets/adaptive_fab.dart';
 import '../../../shared/widgets/paged_list_view.dart';
+import '../../../shared/widgets/record_form.dart';
 import '../../work/application/work_controllers.dart';
 import '../../work/data/work_repository.dart';
 import 'livestock_specs.dart';
@@ -19,7 +22,7 @@ class LivestockPage extends ConsumerStatefulWidget {
 }
 
 class _LivestockPageState extends ConsumerState<LivestockPage> with TickerProviderStateMixin {
-  late final TabController _tc = TabController(length: 2, vsync: this)..addListener(() => setState(() {}));
+  late final TabController _tc = TabController(length: 3, vsync: this)..addListener(() => setState(() {}));
 
   @override
   void dispose() {
@@ -40,10 +43,11 @@ class _LivestockPageState extends ConsumerState<LivestockPage> with TickerProvid
           tabs: [
             Tab(key: const Key('tab-animals'), text: l.animals),
             Tab(key: const Key('tab-groups'), text: l.animalGroups),
+            Tab(key: const Key('tab-due'), text: l.dueTab),
           ],
         ),
       ),
-      floatingActionButton: !canCreate
+      floatingActionButton: !canCreate || _tc.index == 2
           ? null
           : _tc.index == 0
           ? AdaptiveFab(
@@ -86,6 +90,7 @@ class _LivestockPageState extends ConsumerState<LivestockPage> with TickerProvid
               ),
             ),
           ),
+          const DueList(),
         ],
       ),
     );
@@ -186,6 +191,101 @@ class _List extends ConsumerWidget {
         ),
         empty: empty,
         itemBuilder: item,
+      ),
+    );
+  }
+}
+
+String _inDays(int n) => ymd(DateTime.now().add(Duration(days: n)));
+
+/// Doses due in the next 14 days (overdue first) and births expected in the next 30 (M12-B2). Cached for offline.
+final livestockDueProvider = FutureProvider.autoDispose<(List<WorkRow>, List<WorkRow>)>((ref) async {
+  final repo = ref.read(workRepositoryProvider);
+  final doses = await repo.list(
+    'animal_events',
+    ListQuery(sort: 'next_due_on', limit: 100, filters: {'due': 'true', 'next_due_on][lte': _inDays(14)}),
+    null,
+  );
+  final births = await repo.list(
+    'animals',
+    ListQuery(
+      sort: 'expected_birth_on',
+      limit: 100,
+      filters: {'expected_birth_on][lte': _inDays(30), 'status][in': 'pregnant,dry'},
+    ),
+    null,
+  );
+  return (
+    [for (final r in doses.items) if (!r.pending) r],
+    [for (final r in births.items) if (!r.pending) r],
+  );
+});
+
+class DueList extends ConsumerWidget {
+  const DueList({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = AppLocalizations.of(context);
+    final today = ymd(DateTime.now());
+    final async = ref.watch(livestockDueProvider);
+    Widget head(String t) => Padding(
+      padding: const EdgeInsets.fromLTRB(0, Tokens.md, 0, Tokens.xs),
+      child: Text(t, style: Theme.of(context).textTheme.titleMedium),
+    );
+    Widget none() => Padding(padding: const EdgeInsets.all(Tokens.sm), child: Text(l.nothingDueLivestock));
+    return ContentWidth(
+      child: RefreshIndicator(
+        onRefresh: () async => ref.invalidate(livestockDueProvider),
+        child: async.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) =>
+              ErrorState(message: ApiException.from(e).message, onRetry: () => ref.invalidate(livestockDueProvider)),
+          data: (d) => ListView(
+            padding: const EdgeInsets.fromLTRB(Tokens.md, 0, Tokens.md, 96),
+            children: [
+              head(l.dosesDue),
+              if (d.$1.isEmpty) none(),
+              for (final e in d.$1)
+                Card(
+                  child: ListTile(
+                    key: Key('due-${e.id}'),
+                    leading: Icon(eventIcon(e.kind ?? 'note')),
+                    title: Text(
+                      [
+                        e.json['animal_tag'] ?? e.json['group_name'] ?? '',
+                        eventKindLabel(l, e.kind ?? 'note'),
+                        ?e.json['item_name'],
+                      ].join(' · '),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      '${l.nextDoseOn}: ${e.json['next_due_on']}'
+                      '${(e.json['next_due_on'] as String).compareTo(today) < 0 ? ' · ${l.overdue}' : ''}',
+                    ),
+                    onTap: () => context.push(
+                      e.json['animal_id'] != null
+                          ? '/livestock/animal/${e.json['animal_id']}'
+                          : '/livestock/group/${e.json['group_id']}',
+                    ),
+                  ),
+                ),
+              head(l.birthsExpected),
+              if (d.$2.isEmpty) none(),
+              for (final a in d.$2)
+                Card(
+                  child: ListTile(
+                    key: Key('due-birth-${a.id}'),
+                    leading: const Icon(Icons.child_friendly_outlined),
+                    title: Text('${a.json['tag']} ${a.json['name'] ?? ''}'.trim()),
+                    subtitle: Text(l.expectedBirthOn('${a.json['expected_birth_on']}')),
+                    onTap: () => context.push('/livestock/animal/${a.id}'),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
