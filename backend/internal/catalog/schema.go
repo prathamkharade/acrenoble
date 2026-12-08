@@ -46,6 +46,10 @@ var Schemas = map[string]schema{
 	"disease":       {"scientific_name": tText, "pathogen": tText, "crops": tText},
 	"weed":          {"scientific_name": tText},
 	"pollinator":    {"scientific_name": tText},
+	// M12 livestock. code: stable key (cattle, buffalo, goat, sheep, poultry, pig); per_animal: kept with tags
+	// (false = flock count); gestation/incubation days drive the expected birth (RULES §16).
+	"species": {"code": tText, "gestation_days": tInt, "incubation_days": tInt, "per_animal": tBool, "milk": tBool},
+	"breed":   {"origin": tText, "notes": tText},
 }
 
 // Kinds returns the catalogue kinds, sorted.
@@ -58,8 +62,16 @@ func Kinds() []string {
 	return k
 }
 
-// childKinds must name a crop as parent.
-var childKinds = []string{"variety", "rootstock"}
+// childKinds must name a parent: a crop, or a species for breeds.
+var childKinds = []string{"variety", "rootstock", "breed"}
+
+// parentKind is the kind a child kind's parent must have.
+func parentKind(kind string) string {
+	if kind == "breed" {
+		return "species"
+	}
+	return "crop"
+}
 
 // validateAttrs checks attrs against the kind's schema and returns field errors.
 func validateAttrs(kind string, attrs map[string]any) map[string]string {

@@ -34,6 +34,10 @@ const (
 	tBatch               // crop_batches id in the org
 	tActivity            // activities id in the org
 	tSOP                 // knowledge id (SOP/protocol) in the org
+	tFeature             // features id in the org (shed / coop / pasture)
+	tGroup               // animal_groups id in the org
+	tAnimal              // animals id in the org
+	tParty               // parties id in the org
 )
 
 type col struct {
@@ -200,16 +204,74 @@ var entities = map[string]*entity{
 		search: true,
 		owners: []string{"created_by"},
 	},
+	// ---- livestock (M12, RULES §16): farm-level rows, reference data for every member who can view the module.
+	"animal_groups": {
+		table: "animal_groups", module: "livestock", target: "farm", maxLevel: "farm",
+		cols: []col{{name: "kind", t: tEnum, opts: []string{"herd", "flock", "pen", "batch"}},
+			{name: "species_id", t: tCatalog, opts: []string{"species"}}, {name: "name", t: tText, max: 120},
+			{name: "purpose", t: tLookup, list: "animal_purpose"}, {name: "feature_id", t: tFeature},
+			{name: "started_on", t: tDate}, {name: "closed_on", t: tDate},
+			{name: "head_count", t: tInt, min: 0, max: 10_000_000}, notesCol},
+		required: []string{"kind", "species_id", "name"},
+		todayCol: "started_on",
+		sorts:    map[string]sortDef{"name": {"t.name", 0}, "started_on": {"t.started_on", 1}, "updated_at": {"t.updated_at", 1}},
+		defSort:  "name",
+		filters: map[string]filterDef{"farm_id": {"t.farm_id", 1}, "species_id": {"t.species_id", 1}, "purpose": {"t.purpose", 1},
+			"kind": {"t.kind", 0}, "feature_id": {"t.feature_id", 1}, "open": {"(t.closed_on IS NULL)", 3}},
+		search: true,
+		fuzzy:  "t.name",
+	},
+	"animals": {
+		table: "animals", module: "livestock", target: "farm", maxLevel: "farm",
+		cols: []col{{name: "group_id", t: tGroup}, {name: "species_id", t: tCatalog, opts: []string{"species"}},
+			{name: "breed_id", t: tCatalog, opts: []string{"breed"}}, {name: "tag", t: tText, max: 40},
+			{name: "name", t: tText, max: 120}, {name: "sex", t: tEnum, opts: []string{"f", "m"}},
+			{name: "born_on", t: tDate}, {name: "born_on_est", t: tBool}, {name: "dam_id", t: tAnimal}, {name: "sire_id", t: tAnimal},
+			{name: "sire_text", t: tText, max: 80}, {name: "origin", t: tEnum, opts: []string{"born", "bought", "gift"}},
+			{name: "entry_party_id", t: tParty}, {name: "entry_price", t: tNum},
+			{name: "status", t: tEnum, opts: animalStatuses}, {name: "exit_on", t: tDate},
+			{name: "exit_reason", t: tLookup, list: "animal_exit_reason"}, {name: "last_weight_kg", t: tNum}, notesCol},
+		required: []string{"tag", "sex", "species_id"},
+		sorts: map[string]sortDef{"tag": {"t.tag", 0}, "name": {"t.name", 0}, "born_on": {"t.born_on", 1},
+			"updated_at": {"t.updated_at", 1}},
+		defSort: "tag",
+		filters: map[string]filterDef{"farm_id": {"t.farm_id", 1}, "species_id": {"t.species_id", 1}, "breed_id": {"t.breed_id", 1},
+			"group_id": {"t.group_id", 1}, "status": {"t.status", 0}, "sex": {"t.sex", 0}, "born_on": {"t.born_on", 2},
+			"dam_id": {"t.dam_id", 1}},
+		search: true,
+		fuzzy:  "t.tag",
+	},
+	"animal_events": {
+		table: "animal_events", module: "livestock", target: "farm", maxLevel: "farm",
+		cols: []col{{name: "animal_id", t: tAnimal}, {name: "group_id", t: tGroup}, {name: "date", t: tDate},
+			{name: "kind", t: tEnum, opts: eventKinds}, {name: "measures", t: tObject, max: 2000}, {name: "qty", t: tNum},
+			{name: "party_id", t: tParty}, {name: "result", t: tText, max: 200}, {name: "activity_id", t: tActivity}, notesCol},
+		required: []string{"kind"},
+		todayCol: "date",
+		sorts:    map[string]sortDef{"date": {"t.date", 1}, "updated_at": {"t.updated_at", 1}},
+		defSort:  "-date",
+		filters: map[string]filterDef{"farm_id": {"t.farm_id", 1}, "animal_id": {"t.animal_id", 1}, "group_id": {"t.group_id", 1},
+			"kind": {"t.kind", 0}, "date": {"t.date", 2}},
+		search: true,
+	},
 }
+
+var (
+	animalStatuses = []string{"active", "dry", "pregnant", "sold", "dead", "culled", "missing"}
+	exitStatuses   = []string{"sold", "dead", "culled"}
+	eventKinds     = []string{"weight", "heat", "service", "pregnancy_check", "birth", "dry_off", "vaccination", "deworming",
+		"treatment", "illness", "injury", "vet_visit", "move", "death", "note"}
+)
 
 func init() {
 	for t, cs := range map[string][]string{"crop_batches": {"season", "planting_method"}, "stage_logs": {"stage"},
-		"schedules": {"type"}, "activities": {"type"}} {
+		"schedules": {"type"}, "activities": {"type"}, "animal_groups": {"purpose"}, "animals": {"exit_reason"}} {
 		for _, c := range cs {
 			refs.Declare(refs.Lookup, refs.Column{Table: t, Column: c})
 		}
 	}
-	for t, cs := range map[string][]string{"crop_batches": {"crop_id", "variety_id"}, "observations": {"subject_id"}} {
+	for t, cs := range map[string][]string{"crop_batches": {"crop_id", "variety_id"}, "observations": {"subject_id"},
+		"animal_groups": {"species_id"}, "animals": {"species_id", "breed_id"}} {
 		for _, c := range cs {
 			refs.Declare(refs.Catalog, refs.Column{Table: t, Column: c})
 		}
@@ -239,7 +301,7 @@ func decode(ctx context.Context, q db.Querier, org uuid.UUID, c col, raw json.Ra
 				return nil, "required", nil
 			}
 		case tCatalog:
-			if c.name == "crop_id" {
+			if c.name == "crop_id" || c.name == "species_id" {
 				return nil, "required", nil
 			}
 		}
@@ -332,6 +394,14 @@ func decode(ctx context.Context, q db.Querier, org uuid.UUID, c col, raw json.Ra
 		err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM activities WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL)`, id, org).Scan(&ok)
 	case tSOP:
 		err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM knowledge WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL)`, id, org).Scan(&ok)
+	case tFeature:
+		err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM features WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL)`, id, org).Scan(&ok)
+	case tGroup:
+		err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM animal_groups WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL)`, id, org).Scan(&ok)
+	case tAnimal:
+		err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM animals WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL)`, id, org).Scan(&ok)
+	case tParty:
+		err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM parties WHERE id=$1 AND org_id=$2 AND deleted_at IS NULL)`, id, org).Scan(&ok)
 	}
 	if err != nil {
 		return nil, "", err

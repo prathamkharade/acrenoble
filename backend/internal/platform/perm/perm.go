@@ -2,6 +2,7 @@ package perm
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -68,20 +69,43 @@ type Access struct {
 	PlanState     string // ok | grace | expired
 	PlanExpiresAt *time.Time
 	perms         map[string]bool
+	off           map[string]bool // optional modules this org has not switched on
 }
 
 // Can reports whether the caller holds code. Owners hold every code.
-func (a *Access) Can(code string) bool { return a != nil && (a.IsOwner || a.perms[code]) }
+// Codes of an optional module the org switched off are held by nobody.
+func (a *Access) Can(code string) bool {
+	if a == nil {
+		return false
+	}
+	if len(a.off) > 0 {
+		if mod, _, ok := strings.Cut(code, "."); ok && a.off[mod] {
+			return false
+		}
+	}
+	return a.IsOwner || a.perms[code]
+}
+
+// ModuleOn reports whether an optional module is switched on for the org (always true for other modules).
+func (a *Access) ModuleOn(key string) bool { return a != nil && !a.off[key] }
+
+// OffModules lists the optional modules the org has switched off.
+func (a *Access) OffModules() []string {
+	out := []string{}
+	for _, k := range Optional {
+		if a.off[k] {
+			out = append(out, k)
+		}
+	}
+	return out
+}
 
 // Codes returns the effective permission codes.
 func (a *Access) Codes() []string {
-	if a.IsOwner {
-		return All()
-	}
 	out := make([]string, 0, len(a.perms))
 	for _, m := range Registry {
 		for _, act := range m.Actions {
-			if c := m.Key + "." + act; a.perms[c] {
+			if c := m.Key + "." + act; a.Can(c) {
 				out = append(out, c)
 			}
 		}
@@ -126,16 +150,17 @@ func Load(pool *pgxpool.Pool) fiber.Handler {
 			orgStatus  string
 			codes      []string
 			version    int
+			modulesOn  []string
 		)
 		err := pool.QueryRow(c, `SELECT m.org_id, m.role_id, m.active, m.scope, o.status, u.must_change_password,
-				r.is_owner, r.permissions, r.see_money, r.visibility, r.version, o.plan_expires_at
+				r.is_owner, r.permissions, r.see_money, r.visibility, r.version, o.plan_expires_at, o.modules_on
 			FROM users u
 			JOIN memberships m ON m.user_id = u.id AND m.deleted_at IS NULL
 			JOIN orgs o ON o.id = m.org_id AND o.deleted_at IS NULL
 			JOIN roles r ON r.id = m.role_id
 			WHERE u.id = $1 AND u.status = 'active'`, a.UserID).
 			Scan(&a.OrgID, &a.RoleID, &active, &a.Scope, &orgStatus, &mustChange,
-				&a.IsOwner, &codes, &a.SeeMoney, &a.Visibility, &version, &a.PlanExpiresAt)
+				&a.IsOwner, &codes, &a.SeeMoney, &a.Visibility, &version, &a.PlanExpiresAt, &modulesOn)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoOrg
 		}
@@ -155,10 +180,24 @@ func Load(pool *pgxpool.Pool) fiber.Handler {
 			return ErrPlanExpired
 		}
 		a.perms = permSet(a.RoleID, version, codes)
+		a.off = offModules(modulesOn)
 		c.Locals(ctxKey{}, a)
 		httpx.SetOrgID(c, a.OrgID)
 		return c.Next()
 	}
+}
+
+func offModules(on []string) map[string]bool {
+	var off map[string]bool
+	for _, k := range Optional {
+		if !slices.Contains(on, k) {
+			if off == nil {
+				off = map[string]bool{}
+			}
+			off[k] = true
+		}
+	}
+	return off
 }
 
 // Require gates a route on one permission code. A missing ".view" answers 404

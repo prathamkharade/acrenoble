@@ -35,7 +35,8 @@ type Module struct{ d *kit.Deps }
 // runs Auth + perm.Load + Idempotency.
 func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 	m := &Module{d}
-	for _, name := range []string{"crop_batches", "batch_areas", "stage_logs", "schedules", "activities", "observations"} {
+	for _, name := range []string{"crop_batches", "batch_areas", "stage_logs", "schedules", "activities", "observations",
+		"animal_groups", "animals", "animal_events"} {
 		e := entities[name]
 		r := group("/" + strings.ReplaceAll(name, "_", "-"))
 		r.Get("/", perm.Require(e.module+".view"), m.list(e))
@@ -85,7 +86,7 @@ func where(a *perm.Access, e *entity, read bool, next int) (string, []any) {
 			parts = append(parts, "(t.farm_id = ANY("+ph(next)+") OR EXISTS (SELECT 1 FROM batch_areas ba WHERE ba.batch_id=t.id AND ba.deleted_at IS NULL AND (ba.block_id = ANY("+ph(next+1)+") OR ba.field_id = ANY("+ph(next+2)+"))))")
 		} else {
 			cols := perm.ScopeCols{Farm: "t.farm_id", Block: "t.block_id", Field: "t.field_id"}
-			if e.table == "crop_batches" {
+			if e.maxLevel == "farm" {
 				cols = perm.ScopeCols{Farm: "t.farm_id"}
 			}
 			sql, sargs := perm.ScopeSQL(a, cols, next)
@@ -382,6 +383,11 @@ func (m *Module) create(e *entity) fiber.Handler {
 			}
 			cols, args = append(cols, e.parent), append(args, pid)
 		}
+		if isLivestock(e) {
+			if err := livestockFarm(c, tx, e, in); err != nil {
+				return err
+			}
+		}
 		p, ok, err := m.resolvePlace(c, tx, e, in)
 		if err != nil {
 			return err
@@ -465,6 +471,11 @@ func (m *Module) create(e *entity) fiber.Handler {
 				}
 			}
 		}
+		if isLivestock(e) {
+			if err := checkLivestock(c, tx, e, nil, *p.Farm, vals, "active"); err != nil {
+				return err
+			}
+		}
 		for _, cl := range e.cols {
 			if v, ok := vals[cl.name]; ok {
 				cols, args = append(cols, cl.name), append(args, v)
@@ -488,6 +499,11 @@ func (m *Module) create(e *entity) fiber.Handler {
 		}
 		if e.table == "schedules" {
 			if err := generate(c, tx, &id); err != nil {
+				return err
+			}
+		}
+		if e.table == "animal_events" {
+			if err := afterAnimalEvent(c, tx, org, by, id); err != nil {
 				return err
 			}
 		}
@@ -560,6 +576,11 @@ func (m *Module) update(e *entity) fiber.Handler {
 				return err
 			}
 		}
+		if isLivestock(e) {
+			if err := checkLivestock(c, tx, e, &id, meta.FarmID, vals, meta.Status); err != nil {
+				return err
+			}
+		}
 		if e.table == "activities" {
 			if st, ok := vals["status"].(string); ok && st != meta.Status {
 				if _, given := vals["done_at"]; !given {
@@ -584,6 +605,9 @@ func (m *Module) update(e *entity) fiber.Handler {
 			}
 		}
 		if _, err := tx.Exec(c, `UPDATE `+e.table+` SET `+strings.Join(sets, ", ")+` WHERE id=$1 AND org_id=$2`, args...); err != nil {
+			if strings.Contains(err.Error(), "SQLSTATE 23505") {
+				return httpx.Err(409, "already_exists", "This record already exists")
+			}
 			return err
 		}
 		if err := history.Record(c, tx, history.Entry{OrgID: org, Entity: e.table, EntityID: id, Op: "update", By: by,
@@ -631,6 +655,11 @@ func (m *Module) delete(e *entity) fiber.Handler {
 		defer tx.Rollback(c)
 		if _, err := m.fetch(c, tx, e, id, false); err != nil {
 			return err
+		}
+		if e.table == "animal_groups" {
+			if err := groupInUse(c, tx, id); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(c, `UPDATE `+e.table+` SET deleted_at=now(), updated_by=$3, version=version+1 WHERE id=$1 AND org_id=$2`, id, org, by); err != nil {
 			return err

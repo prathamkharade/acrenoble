@@ -219,6 +219,9 @@ The code is public, so security must never depend on it being secret.
 ## 16. Livestock (M12, planned 2026-12-08)
 - Module `livestock` (view/create/edit/delete/export) behind Settings → "Things we do on this farm" (off by
   default; nothing else changes when it is off). Scope by farm like the rest (animals/groups carry `farm_id`).
+  Built in B1 as a generic switch: `orgs.modules_on` + `perm.Optional`; while off nobody holds the module's codes.
+  Seeded roles: Partner/Manager all, Supervisor view/create/edit, Field worker view/create, Accountant view/export,
+  Viewer view (migration 0027 grants them to existing orgs' roles of those names).
 - Two ways to keep animals: **per animal** (cattle, buffalo, goats, sheep: tag required) or **per group count**
   (poultry flocks, broiler batches: `head_count` changed by birth/purchase/death/sale events). Both can mix.
 - **Withdrawal periods** (safety, like PHI): a treatment/vaccination with a drug whose label has milk/meat

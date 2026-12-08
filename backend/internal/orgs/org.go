@@ -62,12 +62,13 @@ func (m *orgModule) access(c fiber.Ctx) error {
 	a := perm.FromCtx(c)
 	return c.JSON(fiber.Map{"org_id": a.OrgID, "role_id": a.RoleID, "is_owner": a.IsOwner, "see_money": a.SeeMoney,
 		"visibility": a.Visibility, "scope": a.Scope, "permissions": a.Codes(),
-		"plan_state": a.PlanState, "plan_expires_at": a.PlanExpiresAt})
+		"modules_off": a.OffModules(),
+		"plan_state":  a.PlanState, "plan_expires_at": a.PlanExpiresAt})
 }
 
 func (m *orgModule) permissions(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "private, max-age=3600")
-	return c.JSON(fiber.Map{"modules": perm.Registry,
+	return c.JSON(fiber.Map{"modules": perm.Registry, "optional": perm.Optional,
 		"groups": []string{"farm", "work", "stock", "money", "people", "assets", "records", "admin"}})
 }
 

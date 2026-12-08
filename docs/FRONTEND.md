@@ -38,6 +38,9 @@ lacks (from `GET /v1/org/access`, cached offline). Unknown (loading/offline, no 
 everything anyway, so a hidden button is convenience, never security. Tests override `orgAccessProvider`.
 Shell tabs follow `tabViewCodes` → `visibleTabsProvider` (Farm needs structure.view, Work activities.view, Money any of
 people.view / attendance.create / expenses.view; Today and Settings always); More items check their module's `.view`.
+Optional modules (M12: livestock → Animals tab, branch 5) are listed in `/v1/org/access` `modules_off` while switched
+off; `OrgAccess.can` then refuses their codes even for owners, and their tab shows only once the codes are known.
+`tabOrder` puts branch 5 before Settings. The switch is in Settings → Farm settings ("Things we do on this farm").
 `seeMoneyProvider` = false hides amount fields, balances and money entry (the server also omits the amounts).
 People to pick (absences, cover) come from `GET /v1/org/directory`, not `/v1/org/members`.
 

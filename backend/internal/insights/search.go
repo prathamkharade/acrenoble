@@ -33,6 +33,8 @@ var sources = []source{
 	{"person", "people.view", "people", "t.name", "t.type", "'/money/worker/' || t.id", perm.ScopeCols{}, false},
 	{"document", "documents.view", "documents", "t.title", "array_to_string(t.tags, ', ')", "'/settings/records'", perm.ScopeCols{}, false},
 	{"knowledge", "knowledge.view", "knowledge", "t.title", "t.kind", "'/settings/records'", perm.ScopeCols{}, false},
+	{"animal", "livestock.view", "animals", "t.tag || coalesce(nullif(' ' || t.name, ' '), '')", "t.status", "'/livestock/animal/' || t.id", perm.ScopeCols{Farm: "t.farm_id"}, false},
+	{"animal_group", "livestock.view", "animal_groups", "t.name", "t.kind", "'/livestock/group/' || t.id", perm.ScopeCols{Farm: "t.farm_id"}, false},
 	{"asset", "assets.view", "assets", "t.name", "t.code", "'/settings/assets'", perm.ScopeCols{Farm: "t.farm_id"}, false},
 }
 

@@ -176,6 +176,12 @@ fodder crops are `crop_batches`; milk/eggs/meat/wool become `lots` and are sold 
 | animal_events | animal_id or group_id*, date*, kind*(weight/heat/service/pregnancy_check/birth/dry_off/vaccination/deworming/treatment/illness/injury/vet_visit/move/death/note), measures jsonb (weight_kg, bcs, temp…), item_id (vaccine/drug/semen) + qty, party_id (vet), result (pregnant/open, born count…), offspring_ids[], withdrawal_milk_until, withdrawal_meat_until (from the drug label, like PHI), activity_id | timeline per animal/group · filters: kind, date, due · offline yes |
 | production_records | group_id or animal_id*, date*, session(am/pm/day), product*(milk/eggs/meat/wool/manure), qty*, unit*, count (eggs), rejected/broken, quality jsonb (fat, snf, temp), withheld (in withdrawal → not saleable), lot_id (daily lot) | unique(target, date, session, product) · bulk entry screen · offline yes |
 | grazing_moves | group_id*, field_id or feature_id (pasture)*, in_on*, out_on, head_count, notes | rest days per pasture derived · filters: field, open |
+Built in M12-B1 (migration 0027): animal_groups, animals, animal_events (all columns above; `offspring_ids`,
+`withdrawal_*_until`, `item_id` and `exit_sale_id` exist but are filled from B2/B3), catalogue kinds `species`
+(attrs code, gestation_days / incubation_days, per_animal, milk) and `breed` (parent = species), lookups
+animal_purpose + animal_exit_reason, feature types coop + pasture (shed existed), `orgs.modules_on`. Tag uniqueness
+is case-insensitive among animals not sold/dead/culled. Served by the work CRUD (`internal/work/spec.go` +
+`livestock.go`).
 Feed given = `activity_inputs` on an activity targeting a group (cost by FIFO, as for crops). Animal mortality and
 counts for flocks: `animal_events` kind death/birth/move on the group with `measures.count`. Personal data: none
 expected (tags identify animals, not people); any column that turns out personal follows the CLAUDE.md rule.

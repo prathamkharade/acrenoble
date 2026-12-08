@@ -53,6 +53,21 @@ var exports = map[string]export{
 		sql: `SELECT t.id::text, t.date::text, (SELECT code FROM lookup_values WHERE id=t.category), t.amount::text, coalesce(t.method,''),
 			coalesce(t.target_type,''), t.status
 			FROM expenses t WHERE t.org_id=$1 AND t.deleted_at IS NULL AND t.date BETWEEN $2 AND $3`},
+	// M12 livestock: the herd register (animals on the farm in the period) and the event log.
+	"animals": {perm: "livestock.export", farmCol: "t.farm_id",
+		header: []string{"id", "tag", "name", "species", "breed", "sex", "born_on", "group", "farm", "origin", "status", "exit_on", "dam_tag", "sire", "last_weight_kg"},
+		sql: `SELECT t.id::text, t.tag, t.name, (SELECT name FROM catalog_items WHERE id=t.species_id), coalesce((SELECT name FROM catalog_items WHERE id=t.breed_id),''),
+			t.sex, coalesce(t.born_on::text,''), coalesce((SELECT name FROM animal_groups WHERE id=t.group_id),''), (SELECT name FROM farms WHERE id=t.farm_id),
+			t.origin, t.status, coalesce(t.exit_on::text,''), coalesce((SELECT tag FROM animals WHERE id=t.dam_id),''),
+			coalesce((SELECT tag FROM animals WHERE id=t.sire_id), t.sire_text), coalesce(t.last_weight_kg::text,'')
+			FROM animals t WHERE t.org_id=$1 AND t.deleted_at IS NULL AND coalesce(t.born_on, t.created_at::date) <= $3
+			AND (t.exit_on IS NULL OR t.exit_on >= $2)`},
+	"animal_events": {perm: "livestock.export", farmCol: "t.farm_id",
+		header: []string{"id", "date", "kind", "animal_tag", "group", "farm", "measures", "qty", "result", "notes"},
+		sql: `SELECT t.id::text, t.date::text, t.kind, coalesce((SELECT tag FROM animals WHERE id=t.animal_id),''),
+			coalesce((SELECT name FROM animal_groups WHERE id=t.group_id),''), (SELECT name FROM farms WHERE id=t.farm_id),
+			t.measures::text, coalesce(t.qty::text,''), t.result, t.notes
+			FROM animal_events t WHERE t.org_id=$1 AND t.deleted_at IS NULL AND t.date BETWEEN $2 AND $3`},
 	"metric_facts": {perm: "reports.export", money: moneyKeys,
 		header: []string{"period", "period_key", "level", "entity_id", "key", "value", "unit", "completeness", "computed_at"},
 		sql: `SELECT t.period, t.period_key, t.level, t.entity_id::text, t.key, coalesce(t.value::text,''), t.unit, t.completeness::text, t.computed_at::text

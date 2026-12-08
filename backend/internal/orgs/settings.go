@@ -2,6 +2,7 @@ package orgs
 
 import (
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -10,6 +11,7 @@ import (
 	"app/internal/platform/audit"
 	"app/internal/platform/history"
 	"app/internal/platform/httpx"
+	"app/internal/platform/perm"
 )
 
 // Format is the org's effective display settings: country defaults with the
@@ -51,6 +53,7 @@ func (m *orgModule) orgInfo(c fiber.Ctx) error {
 		Overrides   Overrides  `json:"overrides"`
 		Format      Format     `json:"format"`
 		Approval    bool       `json:"approval_enabled"`
+		ModulesOn   []string   `json:"modules_on"` // optional modules switched on (perm.Optional)
 		Version     int        `json:"version"`
 		// DeletionPurgeAt: the owner asked to delete the farm; everything is erased at this time unless cancelled.
 		DeletionPurgeAt *time.Time `json:"deletion_purge_at"`
@@ -63,7 +66,7 @@ func (m *orgModule) orgInfo(c fiber.Ctx) error {
 	}
 	f := &o.Format
 	err := m.d.DB.QueryRow(c, `SELECT o.id, o.code, o.name, o.country_code, o.region_id, o.district_id, o.language, o.overrides,
-			o.approval_enabled, o.version, o.deletion_requested_at + make_interval(secs => $2),
+			o.approval_enabled, o.modules_on, o.version, o.deletion_requested_at + make_interval(secs => $2),
 			coalesce(o.overrides->>'currency', k.currency), coalesce(o.overrides->>'currency_symbol', k.currency_symbol),
 			k.locale, coalesce(o.overrides->>'date_format', k.date_format),
 			coalesce((o.overrides->>'time_format')::int, k.time_format), coalesce((o.overrides->>'week_start')::int, k.week_start),
@@ -72,7 +75,7 @@ func (m *orgModule) orgInfo(c fiber.Ctx) error {
 			(SELECT count(*) FROM memberships ms WHERE ms.org_id=o.id AND ms.deleted_at IS NULL)::int
 		FROM orgs o JOIN countries k ON k.code=o.country_code LEFT JOIN plans p ON p.id=o.plan_id
 		WHERE o.id=$1`, httpx.OrgID(c), m.d.Cfg.DeletionGrace.Seconds()).Scan(&o.ID, &o.Code, &o.Name, &o.CountryCode, &o.RegionID, &o.DistrictID,
-		&o.Language, &o.Overrides, &o.Approval, &o.Version, &o.DeletionPurgeAt,
+		&o.Language, &o.Overrides, &o.Approval, &o.ModulesOn, &o.Version, &o.DeletionPurgeAt,
 		&f.Currency, &f.CurrencySymbol, &f.Locale, &f.DateFormat, &f.TimeFormat, &f.WeekStart, &f.AreaUnit,
 		&f.WeightUnit, &f.VolumeUnit, &f.TaxName, &o.Plan.Name, &o.Plan.MaxMembers, &o.Plan.ExpiresAt, &o.Plan.Members)
 	if err != nil {
@@ -88,6 +91,7 @@ func (m *orgModule) updateSettings(c fiber.Ctx) error {
 		Language        *string    `json:"language" validate:"omitempty,oneof=en hi"`
 		ApprovalEnabled *bool      `json:"approval_enabled"`
 		Overrides       *Overrides `json:"overrides"`
+		ModulesOn       *[]string  `json:"modules_on"` // replaces the list; only perm.Optional keys
 		Version         int        `json:"version" validate:"required"`
 	}
 	if err := httpx.Bind(c, &in); err != nil {
@@ -112,10 +116,23 @@ func (m *orgModule) updateSettings(c fiber.Ctx) error {
 			}
 		}
 	}
+	var modules []string
+	if in.ModulesOn != nil {
+		modules = []string{}
+		for _, k := range *in.ModulesOn {
+			if !perm.IsOptional(k) {
+				return &httpx.APIError{Status: 422, Code: "validation_failed", Message: "Unknown module", Fields: map[string]string{"modules_on": "invalid"}}
+			}
+			if !slices.Contains(modules, k) {
+				modules = append(modules, k)
+			}
+		}
+	}
 	org, by := httpx.OrgID(c), httpx.UserID(c)
 	tag, err := m.d.DB.Exec(c, `UPDATE orgs SET language=coalesce($3,language), approval_enabled=coalesce($4,approval_enabled),
-		overrides=coalesce($5::jsonb,overrides), version=version+1, updated_by=$6 WHERE id=$1 AND version=$2`,
-		org, in.Version, in.Language, in.ApprovalEnabled, in.Overrides, by)
+		overrides=coalesce($5::jsonb,overrides), modules_on=coalesce($7::text[],modules_on), version=version+1, updated_by=$6
+		WHERE id=$1 AND version=$2`,
+		org, in.Version, in.Language, in.ApprovalEnabled, in.Overrides, by, modules)
 	if err != nil {
 		return err
 	}
@@ -123,7 +140,7 @@ func (m *orgModule) updateSettings(c fiber.Ctx) error {
 		return httpx.ErrConflict
 	}
 	_ = history.Record(c, m.d.DB, history.Entry{OrgID: org, Entity: "orgs", EntityID: org, Op: "update", By: by,
-		Diff: map[string]any{"language": in.Language, "approval_enabled": in.ApprovalEnabled, "overrides": in.Overrides}})
+		Diff: map[string]any{"language": in.Language, "approval_enabled": in.ApprovalEnabled, "overrides": in.Overrides, "modules_on": in.ModulesOn}})
 	audit.Log(c, m.d.DB, m.d.Log, by, audit.OrgSettingsChanged, m.d.IPHash(c), map[string]any{"org_id": org})
 	return m.orgInfo(c)
 }

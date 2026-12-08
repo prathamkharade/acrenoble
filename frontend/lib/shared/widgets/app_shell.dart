@@ -172,6 +172,7 @@ String _tabLabel(BuildContext context, String key) {
     'Work' => l.work,
     'Money' => l.money,
     'Settings' => l.settings,
+    'Animals' => l.animals,
     _ => key,
   };
 }

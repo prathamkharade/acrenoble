@@ -27,6 +27,8 @@ lawful basis; if you can't name both, drop the field. Keep this file in sync wit
 | OTP | otp_codes | hashed | contract | 1 d |
 | Uploaded files | media + object storage | T1 (T3 if health docs) | contract | until deleted / account |
 | Task / observation free text (UI asks not to name people) | activities.notes, observations.notes | T1 | contract (org is fiduciary, we process) | org lifetime + grace |
+| Livestock free text (UI asks not to name people) | animal_groups.notes, animals.notes, animal_events.notes | T1 | contract (org is fiduciary, we process) | org lifetime + grace; events the member recorded exported under `animal_events_recorded`. Tags (ear tag / Pashu Aadhaar) identify animals, not people |
+| Vet on an animal event (reference to a party, may be a person) | animal_events.party_id | T1 | contract | org lifetime + grace; the party row itself is catalogued above |
 | Task assignee (reference to a member) | activities.assignee_id, schedules.assignee_id | T1 | contract | org lifetime + grace; exported under `activities_assigned` |
 | Party (supplier/buyer…) name, contact person | parties.name, parties.contact_name | T1 | contract (org is fiduciary, we process) | org lifetime + grace |
 | Party phone | parties.phone_enc | T2 | contract (org is fiduciary, we process) | org lifetime + grace; never in record_history |

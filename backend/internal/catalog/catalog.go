@@ -126,9 +126,9 @@ func check(ctx context.Context, q db.Querier, kind string, in *input, visibleTo 
 	}
 	if in.ParentID != nil {
 		var ok bool
-		if err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM catalog_items WHERE id=$1 AND kind='crop'
+		if err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM catalog_items WHERE id=$1 AND kind=$3
 			AND (status='approved' OR ($2::uuid IS NOT NULL AND origin_org_id=$2 AND status IN ('private','pending'))
-			     OR $2::uuid IS NULL AND status<>'merged'))`, *in.ParentID, visibleTo).Scan(&ok); err != nil {
+			     OR $2::uuid IS NULL AND status<>'merged'))`, *in.ParentID, visibleTo, parentKind(kind)).Scan(&ok); err != nil {
 			return err
 		}
 		if !ok {

@@ -65,10 +65,10 @@ func TestAdminCatalogFlow(t *testing.T) {
 	require.Equal(t, "unknown", item["reg_status"], "farmers cannot self-certify registration")
 	pid := item["id"].(string)
 
-	st, list := call(t, app, "GET", "/v1/catalog?kind=pesticide&q=neem", a, nil)
+	st, list := call(t, app, "GET", "/v1/catalog?filter[kind]=pesticide&q=neem", a, nil)
 	require.Equal(t, http.StatusOK, st, list)
 	require.True(t, ids(list)[pid], "own org sees its pending item at once")
-	_, list = call(t, app, "GET", "/v1/catalog?kind=pesticide", b, nil)
+	_, list = call(t, app, "GET", "/v1/catalog?filter[kind]=pesticide", b, nil)
 	require.False(t, ids(list)[pid], "other orgs do not see it before approval")
 	st, _ = call(t, app, "GET", "/v1/catalog/"+pid, b, nil)
 	require.Equal(t, http.StatusNotFound, st)
@@ -76,13 +76,13 @@ func TestAdminCatalogFlow(t *testing.T) {
 		require.NotEqual(t, "Endosulfan", it.(map[string]any)["name"], "banned products are not offered")
 	}
 
-	st, queue := call(t, app, "GET", "/v1/admin/catalog?status=pending", admin, nil)
+	st, queue := call(t, app, "GET", "/v1/admin/catalog?filter[status]=pending", admin, nil)
 	require.Equal(t, http.StatusOK, st)
 	require.True(t, ids(queue)[pid])
 	st, item = call(t, app, "POST", "/v1/admin/catalog/"+pid+"/approve", admin, nil)
 	require.Equal(t, http.StatusOK, st, item)
 	require.Equal(t, "approved", item["status"])
-	_, list = call(t, app, "GET", "/v1/catalog?kind=pesticide", b, nil)
+	_, list = call(t, app, "GET", "/v1/catalog?filter[kind]=pesticide", b, nil)
 	require.True(t, ids(list)[pid], "approved item is visible to every org")
 	require.Nil(t, list["items"].([]any)[0].(map[string]any)["origin_org_id"], "origin org stays hidden from other orgs")
 

@@ -300,7 +300,17 @@ class WorkRepository {
     final store = (LocalCache.getJson<Map<String, dynamic>>('work-sync:rows') ?? {}).map(
       (k, v) => MapEntry(k, (v as Map).cast<String, dynamic>()),
     );
-    for (final t in const ['crop_batches', 'batch_areas', 'stage_logs', 'schedules', 'activities', 'observations']) {
+    for (final t in const [
+      'crop_batches',
+      'batch_areas',
+      'stage_logs',
+      'schedules',
+      'activities',
+      'observations',
+      'animal_groups',
+      'animals',
+      'animal_events',
+    ]) {
       final rows = store.putIfAbsent(t, () => <String, dynamic>{});
       for (final row in (data[t] as List? ?? const [])) {
         final m = (row as Map).cast<String, dynamic>();

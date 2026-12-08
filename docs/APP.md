@@ -631,7 +631,22 @@ daily sale, no co-op integration).
   limits +15 %); COST.md audit + India hosting; DEPLOYMENT.md India region + demo step.
   Checks: Go all incl. API e2e on PG 18 (new TestDemoSeedM11 = demo login smoke test, determinism, clean purge;
   TestOrgDeletionM11) + vet; Flutter 2795/2795 incl. m11_test; analyze clean; size budget green; Android e2e: run 1 failed (401 on an API step, not reproduced), run 2 cut off by an outer timeout, run 3 passed (8.8 min on this machine, was ~2.5).
-- M12 planned (2026-12-08): spec in DATA_MODEL "Livestock", RULES §16, batch plan above. Next: **M12-B1**.
+- M12 planned (2026-12-08): spec in DATA_MODEL "Livestock", RULES §16, batch plan above.
+- **M12-B1 done (2026-12-08)**: migration 0027 (`orgs.modules_on`; catalogue kinds species (6, with gestation
+  days) + breed (25 Indian breeds); lookups animal_purpose, animal_exit_reason; feature types coop, pasture;
+  animal_groups, animals, animal_events; livestock.* granted to existing roles by template name). Generic optional
+  module switch (`perm.Optional`, PATCH /v1/org/settings `modules_on`, access `modules_off`; off = codes held by
+  nobody, owners included). Livestock tables served by the work CRUD (`internal/work/livestock.go`: farm from
+  group/animal, other_farm check, exit date default, events → last weight / move (scope-checked) / death / flock
+  head count, group_not_empty), in work-sync, search, CSV export, users.export (`animal_events_recorded`).
+  Flutter: Animals tab (branch 5, before Settings, only when on), animals/groups lists (on farm / left), animal page
+  (details, record, move, sold/died, edit, history), group page (animals, add, add several with numbered tags,
+  group events), switch in Farm settings; writes via Outbox; en+hi (80 keys).
+  Checks: Go all incl. API e2e on PG 18 (new TestLivestockB1; TestAdminCatalogFlow fixed to use `filter[...]`, it
+  only passed while the catalogue fit one page) + vet + govulncheck; Flutter 2801 incl. m12_b1_test; analyze clean;
+  Android e2e green (8.8 min; no livestock steps yet: B6).
+  Open TODOs: Android e2e + screen matrix for livestock screens (B6); events are applied on create only (editing a
+  move/death event does not undo it); bulk add is ≤ 200 per go. Next: **M12-B2**.
 - Before launch (owner): buy the India VPS, follow DEPLOYMENT.md, set
   `DEMO_ENABLED/DEMO_PASSWORD`, make the Play upload key, fill the Play forms from STORE.md.
 - M11 follow-up (2026-12-08): Lighthouse run (results in FRONTEND.md#web-performance): app perf 0 → mobile 58 /

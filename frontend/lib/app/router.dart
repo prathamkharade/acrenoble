@@ -24,6 +24,9 @@ import '../features/harvest/presentation/lot_trace_page.dart' deferred as lot_tr
 import '../features/harvest/presentation/recall_page.dart' deferred as recall;
 import '../features/insights/presentation/ask_page.dart' deferred as ask;
 import '../features/insights/presentation/insights_page.dart' deferred as insights;
+import '../features/livestock/presentation/animal_page.dart' deferred as animal_page;
+import '../features/livestock/presentation/group_page.dart' deferred as group_page;
+import '../features/livestock/presentation/livestock_page.dart' deferred as livestock;
 import '../features/media/media_page.dart' deferred as media;
 import '../features/money/presentation/money_page.dart' deferred as money;
 import '../features/money/presentation/payment_form_page.dart' deferred as payment_form;
@@ -54,6 +57,8 @@ const destinations = [
   (icon: Icons.task_alt_outlined, selected: Icons.task_alt, label: 'Work'),
   (icon: Icons.account_balance_wallet_outlined, selected: Icons.account_balance_wallet, label: 'Money'),
   (icon: Icons.settings_outlined, selected: Icons.settings, label: 'Settings'),
+  // Branch 5 (M12, optional module): shown before Settings, see tabOrder in core/access/org_access.dart.
+  (icon: Icons.pets_outlined, selected: Icons.pets, label: 'Animals'),
 ];
 
 const _publicPaths = {'/sign-in'};
@@ -320,6 +325,27 @@ final routerProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'approvals',
                     builder: (_, _) => DeferredPage(approvals.loadLibrary, () => approvals.ApprovalsPage()),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          // Branch 5: Animals (M12 livestock, optional module).
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/livestock',
+                builder: (_, _) => DeferredPage(livestock.loadLibrary, () => livestock.LivestockPage()),
+                routes: [
+                  GoRoute(
+                    path: 'animal/:id',
+                    builder: (_, s) =>
+                        DeferredPage(animal_page.loadLibrary, () => animal_page.AnimalPage(animalId: s.pathParameters['id']!)),
+                  ),
+                  GoRoute(
+                    path: 'group/:id',
+                    builder: (_, s) =>
+                        DeferredPage(group_page.loadLibrary, () => group_page.GroupPage(groupId: s.pathParameters['id']!)),
                   ),
                 ],
               ),

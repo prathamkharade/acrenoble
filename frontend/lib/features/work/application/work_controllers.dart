@@ -93,6 +93,8 @@ class WorkListController extends PagedNotifier<WorkRow> {
     'activities' => const ListQuery(sort: 'due_at', filters: {'status][in': 'todo,in_progress,blocked'}),
     'observations' => const ListQuery(sort: '-date'),
     'schedules' => const ListQuery(sort: 'next_run'),
+    'animals' => const ListQuery(sort: 'tag', filters: {'status][in': 'active,dry,pregnant,missing'}),
+    'animal_groups' => const ListQuery(sort: 'name', filters: {'open': 'true'}),
     _ => const ListQuery(sort: '-start_date'),
   };
 

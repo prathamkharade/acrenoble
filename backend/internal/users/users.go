@@ -244,9 +244,12 @@ func (m *Module) export(c fiber.Ctx) error {
 		"sale_complaints_recorded": `SELECT c.date, c.kind, c.details, c.status, c.resolution, c.created_at FROM sale_complaints c
 			WHERE c.created_by=$1 AND c.deleted_at IS NULL ORDER BY c.created_at`,
 		"sales_transport_recorded": `SELECT s.date, s.vehicle_no, s.freight, s.created_at FROM sales s WHERE s.created_by=$1 AND s.vehicle_no<>'' AND s.deleted_at IS NULL ORDER BY s.date`,
-		"push_devices":             `SELECT platform, created_at, last_seen_at FROM push_devices WHERE user_id=$1 ORDER BY created_at`,
-		"notify_prefs":             `SELECT notify_prefs FROM users WHERE id=$1`,
-		"alerts_assigned":          `SELECT al.rule, al.title, al.status, al.opened_at, al.resolved_at FROM alerts al WHERE al.assignee_id=$1 ORDER BY al.opened_at`,
+		// Livestock (M12): animal events this member recorded (free-text notes may name people).
+		"animal_events_recorded": `SELECT e.date, e.kind, e.result, e.notes, e.created_at FROM animal_events e
+			WHERE e.created_by=$1 AND e.deleted_at IS NULL ORDER BY e.date`,
+		"push_devices":    `SELECT platform, created_at, last_seen_at FROM push_devices WHERE user_id=$1 ORDER BY created_at`,
+		"notify_prefs":    `SELECT notify_prefs FROM users WHERE id=$1`,
+		"alerts_assigned": `SELECT al.rule, al.title, al.status, al.opened_at, al.resolved_at FROM alerts al WHERE al.assignee_id=$1 ORDER BY al.opened_at`,
 	}
 	for key, q := range sections {
 		rows, err := m.d.DB.Query(c, q, uid)

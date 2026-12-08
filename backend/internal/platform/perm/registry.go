@@ -60,6 +60,7 @@ var Registry = []Module{
 	{"knowledge", "records", crud, false},
 	{"waste", "records", crud, false},
 	{"ecology", "records", crud, false},
+	{"livestock", "farm", crud, false}, // M12: herds, flocks, animals (optional module, off until switched on)
 	{"compliance", "records", crud, false},
 	{"risks", "records", crud, false},
 	{"reports", "records", []string{View, Export}, false},
@@ -79,6 +80,13 @@ var known = func() map[string]bool {
 	}
 	return m
 }()
+
+// Optional modules are off for an org until its owner switches them on (orgs.modules_on, Settings → "Things we do
+// on this farm"). While off, no member holds any of their codes; switching back on loses nothing.
+var Optional = []string{"livestock"}
+
+// IsOptional reports whether module key can be switched on and off.
+func IsOptional(key string) bool { return slices.Contains(Optional, key) }
 
 // Known reports whether code is in the registry.
 func Known(code string) bool { return known[code] }
@@ -144,13 +152,14 @@ func Templates() []Template {
 		{Name: "Manager", SeeMoney: true, Visibility: "all",
 			Permissions: except(pick(allMods, nil), "roles.create", "roles.edit", "roles.delete", "settings.edit", "members.delete")},
 		{Name: "Supervisor", Visibility: "all",
-			Permissions: append(pick(fieldMods, rw), pick([]string{"tasks_assign", "people", "stock", "assets", "water", "energy", "documents", "knowledge", "alerts", "cover", "compliance"}, []string{View, Create, Edit})...)},
+			Permissions: append(pick(slices.Concat(fieldMods, []string{"livestock"}), rw), pick([]string{"tasks_assign", "people", "stock", "assets", "water", "energy", "documents", "knowledge", "alerts", "cover", "compliance"}, []string{View, Create, Edit})...)},
 		{Name: "Field worker", Visibility: "assigned",
 			Permissions: append(append(pick([]string{"activities", "observations", "harvest", "attendance"}, []string{View, Create}),
 				"activities.edit"), // tick own tasks done; visibility=assigned limits it to their rows
-				pick([]string{"catalog", "structure", "plants", "crops", "knowledge", "weather"}, []string{View})...)},
+				append(pick([]string{"catalog", "structure", "plants", "crops", "knowledge", "weather"}, []string{View}),
+					pick([]string{"livestock"}, []string{View, Create})...)...)},
 		{Name: "Accountant", SeeMoney: true, Visibility: "all",
-			Permissions: append(pick(moneyMods, nil), pick([]string{"people", "stock", "catalog", "reports", "documents", "alerts"}, []string{View, Export})...)},
+			Permissions: append(pick(moneyMods, nil), pick([]string{"people", "stock", "catalog", "reports", "documents", "alerts", "livestock"}, []string{View, Export})...)},
 		{Name: "Storekeeper", Visibility: "all",
 			Permissions: append(pick([]string{"stock", "parties", "catalog"}, rw), pick([]string{"purchases", "harvest", "assets"}, []string{View, Create})...)},
 		{Name: "Viewer", Visibility: "all", Permissions: pick(except(allMods, "members", "roles", "settings", "approvals"), []string{View})},

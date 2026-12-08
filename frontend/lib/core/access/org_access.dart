@@ -8,7 +8,14 @@ import '../storage/local_cache.dart';
 /// The signed-in member's effective rights (`GET /v1/org/access`, RULES §1). The UI uses it only to
 /// hide what the role cannot do; the server enforces every rule regardless.
 class OrgAccess {
-  const OrgAccess({this.codes, this.isOwner = false, this.seeMoney = true, this.planState = 'ok', this.planExpiresAt});
+  const OrgAccess({
+    this.codes,
+    this.isOwner = false,
+    this.seeMoney = true,
+    this.planState = 'ok',
+    this.planExpiresAt,
+    this.modulesOff = const {},
+  });
 
   /// null = not known yet (loading, offline with no copy): everything is shown and the server decides.
   final Set<String>? codes;
@@ -19,7 +26,14 @@ class OrgAccess {
   final String planState;
   final DateTime? planExpiresAt;
 
-  bool can(String code) => isOwner || codes == null || codes!.contains(code);
+  /// Optional modules the org has not switched on (Settings, Farm settings): hidden for everyone, owners included.
+  final Set<String> modulesOff;
+
+  bool can(String code) {
+    final dot = code.indexOf('.');
+    if (dot > 0 && modulesOff.contains(code.substring(0, dot))) return false;
+    return isOwner || codes == null || codes!.contains(code);
+  }
 
   factory OrgAccess.fromJson(Map<String, dynamic> j) => OrgAccess(
     codes: {for (final c in (j['permissions'] as List? ?? const [])) c as String},
@@ -27,6 +41,7 @@ class OrgAccess {
     seeMoney: j['see_money'] != false,
     planState: j['plan_state'] as String? ?? 'ok',
     planExpiresAt: DateTime.tryParse(j['plan_expires_at'] as String? ?? '')?.toLocal(),
+    modulesOff: {for (final m in (j['modules_off'] as List? ?? const [])) m as String},
   );
 }
 
@@ -62,13 +77,23 @@ const tabViewCodes = <int, List<String>>{
   1: ['structure.view'],
   2: ['activities.view'],
   3: ['people.view', 'attendance.create', 'expenses.view'],
+  5: ['livestock.view'],
 };
+
+/// Shell branches in display order: Animals (branch 5, added in M12) sits before Settings.
+const tabOrder = [0, 1, 2, 3, 5, 4];
+
+/// Tabs of optional modules: shown only once the codes are known (server or cached copy) and the module is on.
+const _optionalTabs = {5};
 
 /// Branch indexes of the shell tabs the member may open, in order.
 final visibleTabsProvider = Provider<List<int>>((ref) {
   final a = ref.watch(orgAccessProvider).value;
   return [
-    for (var i = 0; i < 5; i++)
-      if (a == null || (tabViewCodes[i]?.any(a.can) ?? true)) i,
+    for (final i in tabOrder)
+      if (_optionalTabs.contains(i)
+          ? a?.codes != null && tabViewCodes[i]!.any(a!.can)
+          : (a == null || (tabViewCodes[i]?.any(a.can) ?? true)))
+        i,
   ];
 });
