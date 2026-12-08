@@ -41,6 +41,10 @@ final _herd = {
 };
 
 class _FakeRepo extends WorkRepository {
+  // M12-B5: no numbers in these tests (the card hides itself)
+  @override
+  Future<Map<String, dynamic>> animalNumbers(String animalId) async => {'metrics': <Object>[]};
+
   _FakeRepo() : super(Dio(), Outbox(Dio()));
   final lists = <(String, ListQuery)>[];
   final recorded = <(String, Map<String, dynamic>)>[];
@@ -226,6 +230,10 @@ void main() {
 
   testWidgets('a history event can be edited: the new weight is sent as measures', (t) async {
     final repo = await _pump(t, const AnimalPage(animalId: 'c1'));
+    await t.scrollUntilVisible(find.byKey(const Key('event-e1')), 150, scrollable: find.byType(Scrollable).first);
+    // centred, so the Record button does not take the tap
+    await Scrollable.ensureVisible(t.element(find.byKey(const Key('event-e1'))), alignment: 0.5);
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('event-e1')));
     await t.pumpAndSettle();
     await t.enterText(find.byKey(const Key('event-edit-weight_kg')), '420');

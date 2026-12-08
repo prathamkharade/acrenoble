@@ -48,6 +48,10 @@ Map<String, dynamic> _cow(String id, String tag, {String sex = 'f', String? with
 };
 
 class _FakeRepo extends WorkRepository {
+  // M12-B5: no numbers in these tests (the card hides itself)
+  @override
+  Future<Map<String, dynamic>> animalNumbers(String animalId) async => {'metrics': <Object>[]};
+
   _FakeRepo() : super(Dio(), Outbox(Dio()));
   final sessions = <Map<String, dynamic>>[];
   final sales = <(String, Map<String, dynamic>)>[];

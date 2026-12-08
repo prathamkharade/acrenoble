@@ -725,6 +725,23 @@ daily sale, no co-op integration).
   escaping, version conflict, validation, audit keys only, roles) + vet; Flutter admin_legal_test 5, admin matrix
   +18 (Legal pages × 9 sizes × 2 text scales; the multi-line prices field scrolls itself, so the page is dragged
   from its margin).
+- **M12-B5 done (2026-12-08)**: migration 0032 (meter kinds activity, rumination, milk_yield, barn_temp, barn_humidity,
+  module livestock; device/meter targets animal + animal_group; models livestock_collar, milk_meter, barn_climate; no
+  pii). `internal/insights/livestock_formulas.go` (THI, milk drop, activity change, mortality, laying %, FCR,
+  conception, calving interval, days in milk; unit-tested), `livestock_metrics.go` (`GET /v1/insights/animals/:id`;
+  herd metrics added to the group endpoint), `livestock_alerts.go` (milk_drop, no_heat, birth_due, dose_due,
+  flock_mortality, withheld_sale; sensor rules barn_thi, collar_heat, collar_illness; only while the module is on).
+  8 new thresholds; PUT settings now keeps threshold keys left out. Ingest re-runs sensor alerts on livestock readings
+  (at most one queued job per org). `work.DueSQL` exported. Simulator `-ago`. Demo: five-cow dairy + 300 layers
+  showing milk_drop/no_heat/birth_due/dose_due. Flutter: animal numbers card, herd numbers card on the Feed tab,
+  "Put a sensor on" (animal page), livestock thresholds section, livestock alerts open the animal/group; en+hi (26 keys).
+  DATA_CATALOG/COMPLIANCE checked: device placement on animals noted, no new personal data.
+  Checks: Go all incl. API e2e on PG 18 (new TestLivestockInsightsB5: every rule, sim collar spike → heat alert,
+  illness, THI, coalesced jobs, thresholds, module off; TestDemoSeedM11 asserts the livestock alerts) + vet; Flutter
+  3243 (m12_b5_test 8; matrix scrolls to the new cards; older B1–B3/record_lines tests scroll past the taller page);
+  analyze clean; Android e2e green with 2 new steps (collar on a cow in the UI → baseline + spike → collar_heat alert
+  opens her page) (12:38; run 1 failed: the hen's history moved below the fold, the step now scrolls).
+  Open TODOs: none. Next: **M12-B6** (battle test).
 - Before launch (owner): buy the India VPS, follow DEPLOYMENT.md, set
   `DEMO_ENABLED/DEMO_PASSWORD`, make the Play upload key, fill the Play forms from STORE.md.
 - M11 follow-up (2026-12-08): Lighthouse run (results in FRONTEND.md#web-performance): app perf 0 → mobile 58 /

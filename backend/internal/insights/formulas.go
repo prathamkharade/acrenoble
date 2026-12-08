@@ -102,11 +102,22 @@ type Thresholds struct {
 	WorkerOwedDays int     `json:"worker_owed_days"`    // farm owes a worker more than N days' wage (7)
 	AttendanceHour int     `json:"attendance_hour"`     // no attendance recorded by this org-local hour (18)
 	SolarLowPct    float64 `json:"solar_low_pct"`       // solar day below this % of the 7-day median (70)
+	// livestock (M12-B5, RULES §16)
+	MilkDropPct       float64 `json:"milk_drop_pct"`       // an animal's milk ≥ N % below her 7-day average (25)
+	NoHeatDays        int     `json:"no_heat_days"`        // no heat or service seen N days after a birth (60)
+	BirthDueDays      int     `json:"birth_due_days"`      // expected birth within N days (7)
+	DoseDueDays       int     `json:"dose_due_days"`       // vaccination/deworming due within N days (3)
+	FlockMortalityPct float64 `json:"flock_mortality_pct"` // deaths in a day above N % of the group (1)
+	THIMax            float64 `json:"thi_max"`             // barn temperature-humidity index above (72)
+	ActivitySpikePct  float64 `json:"activity_spike_pct"`  // collar activity ≥ N % above its baseline: heat (80)
+	ActivityDropPct   float64 `json:"activity_drop_pct"`   // collar activity/rumination ≥ N % below: illness (40)
 }
 
 func DefaultThresholds() Thresholds {
 	return Thresholds{PlantDropPct: 40, YieldDropPct: 25, InputOverPct: 150, BudgetWarnPct: 90, ExpiryDays: 30, OverdueTaskDay: 1,
-		SilentHours: 6, BatteryLowPct: 20, WorkerOwedDays: 7, AttendanceHour: 18, SolarLowPct: 70}
+		SilentHours: 6, BatteryLowPct: 20, WorkerOwedDays: 7, AttendanceHour: 18, SolarLowPct: 70,
+		MilkDropPct: 25, NoHeatDays: 60, BirthDueDays: 7, DoseDueDays: 3, FlockMortalityPct: 1, THIMax: 72,
+		ActivitySpikePct: 80, ActivityDropPct: 40}
 }
 
 // WorkerOwed: the farm owes the worker (negative ledger balance) more than days × the day wage.

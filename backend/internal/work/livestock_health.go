@@ -44,8 +44,8 @@ var (
 	femaleKinds   = []string{"service", "pregnancy_check", "birth", "dry_off"}
 )
 
-// dueSQL: the event is the latest of its target, kind and item, has a next dose and its target is still on the farm.
-const dueSQL = `(t.next_due_on IS NOT NULL AND NOT EXISTS (SELECT 1 FROM animal_events l WHERE l.deleted_at IS NULL
+// DueSQL (alias t = animal_events; also used by the dose_due alert): the event is the latest of its target, kind and item, has a next dose and its target is still on the farm.
+const DueSQL = `(t.next_due_on IS NOT NULL AND NOT EXISTS (SELECT 1 FROM animal_events l WHERE l.deleted_at IS NULL
 	AND l.kind=t.kind AND l.item_id IS NOT DISTINCT FROM t.item_id AND l.animal_id IS NOT DISTINCT FROM t.animal_id
 	AND l.group_id IS NOT DISTINCT FROM t.group_id AND (l.date > t.date OR (l.date = t.date AND l.created_at > t.created_at)))
 	AND (t.animal_id IS NULL OR EXISTS (SELECT 1 FROM animals a WHERE a.id=t.animal_id AND a.deleted_at IS NULL

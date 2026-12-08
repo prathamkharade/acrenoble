@@ -53,6 +53,10 @@ final _herd = {
 };
 
 class _FakeRepo extends WorkRepository {
+  // M12-B5: no numbers in these tests (the card hides itself)
+  @override
+  Future<Map<String, dynamic>> animalNumbers(String animalId) async => {'metrics': <Object>[]};
+
   _FakeRepo() : super(Dio(), Outbox(Dio()));
   final lists = <(String, ListQuery)>[];
   final recorded = <(String, Map<String, dynamic>)>[];
@@ -205,6 +209,7 @@ void main() {
     expect(find.text('Expected birth: ${_d(150)}'), findsOneWidget);
     expect(find.byKey(const Key('animal-health')), findsOneWidget);
     expect(find.byKey(const Key('animal-breeding')), findsOneWidget);
+    await t.scrollUntilVisible(find.textContaining('Oxytetracycline × 20'), 150, scrollable: find.byType(Scrollable).first);
     expect(find.textContaining('Oxytetracycline × 20'), findsOneWidget, reason: 'timeline names the medicine');
   });
 

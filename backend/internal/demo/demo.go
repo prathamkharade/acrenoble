@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -389,4 +390,118 @@ func (s *seeder) farm(worker string) {
 	s.req("PATCH", fmt.Sprintf("/v1/items/%v", id(urea)), obj{"min_stock": 400, "version": urea["version"]}, 200) // low stock alert
 	s.post("/v1/budgets", obj{"name": "Mango next season", "period_from": s.day(20), "period_to": s.today.AddDate(0, 0, 300).Format("2006-01-02"),
 		"target_type": "crop_batch", "target_id": id(cur), "amount": 60000})
+	s.livestock(farm)
+}
+
+// livestock (M12-B5): the livestock module on, a small dairy (five cows, a month of milking, feed, sales to the milk
+// collection centre) and a layer flock kept as a count (eggs, feed, two sample weighings, a vaccine). It is built so
+// the livestock alerts show: one cow's milk drops today, one has shown no heat 70 days after calving, one calves in
+// 5 days, the herd's FMD booster is due in 2 days.
+func (s *seeder) livestock(farm obj) {
+	org := s.req("GET", "/v1/org", nil, 200)
+	s.req("PATCH", "/v1/org/settings", obj{"modules_on": []string{"livestock"}, "version": org["version"]}, 200)
+	cattle, poultry := s.catalog("species", "Cattle"), s.catalog("species", "Poultry")
+	shed := s.post("/v1/features", obj{"farm_id": id(farm), "type": s.lookup("feature_type", "shed"), "name": "Cow shed"})
+	coop := s.post("/v1/features", obj{"farm_id": id(farm), "type": s.lookup("feature_type", "coop"), "name": "Layer shed"})
+	herd := s.post("/v1/animal-groups", obj{"farm_id": id(farm), "kind": "herd", "species_id": cattle, "name": "Milking herd",
+		"purpose": s.lookup("animal_purpose", "dairy"), "feature_id": id(shed), "started_on": s.day(400)})
+	cow := func(tag, name, breed string, bornDaysAgo int) obj {
+		return s.post("/v1/animals", obj{"group_id": id(herd), "species_id": cattle, "breed_id": s.catalog("breed", breed),
+			"tag": tag, "name": name, "sex": "f", "born_on": s.day(bornDaysAgo), "origin": "bought"})
+	}
+	gauri := cow("MH-101", "Gauri", "Gir", 2200)
+	ganga := cow("MH-102", "Ganga", "HF crossbred", 1900)
+	kamdhenu := cow("MH-103", "Kamdhenu", "Sahiwal", 2500)
+	laxmi := cow("MH-104", "Laxmi", "Jersey crossbred", 1600)
+	cow("MH-105", "Nandini", "Gir", 500) // heifer
+	event := func(a obj, kind string, daysAgo int, extra obj) {
+		body := obj{"animal_id": id(a), "kind": kind, "date": s.day(daysAgo)}
+		for k, v := range extra {
+			body[k] = v
+		}
+		s.post("/v1/animal-events", body)
+	}
+	calf := func(tag, sex string) obj {
+		return obj{"measures": obj{"offspring": []any{obj{"tag": tag, "sex": sex}}}, "result": "1 calf"}
+	}
+	// Gauri: calved 95 days ago, served 40 days ago and confirmed in calf (status pregnant: not milked in the alerts)
+	event(gauri, "birth", 95, calf("MH-101-6", "f"))
+	event(gauri, "heat", 62, nil)
+	event(gauri, "service", 40, obj{"measures": obj{"method": "ai"}})
+	// Ganga: calved 70 days ago, no heat since → no_heat alert
+	event(ganga, "birth", 70, calf("MH-102-5", "m"))
+	// Kamdhenu: served 278 days ago, pregnant, dried off → birth_due in 5 days
+	event(kamdhenu, "birth", 640, calf("MH-103-4", "f"))
+	event(kamdhenu, "service", 278, obj{"measures": obj{"method": "ai"}})
+	event(kamdhenu, "pregnancy_check", 220, obj{"result": "pregnant"})
+	event(kamdhenu, "dry_off", 60, nil)
+	// Laxmi: calved 30 days ago; her milk drops today → milk_drop alert
+	event(laxmi, "birth", 30, calf("MH-104-3", "f"))
+	event(gauri, "pregnancy_check", 5, obj{"result": "pregnant"})
+
+	// a month of milking, morning and evening; each day's lot goes to the collection centre
+	centre := s.post("/v1/parties", obj{"kind": "buyer", "name": "Village milk collection centre", "credit_days": 10})
+	for n := 29; n >= 0; n-- {
+		for _, session := range []string{"am", "pm"} {
+			l := s.vary(5.5, 0.08, 0.1)
+			if n == 0 {
+				l = 3.2 // Laxmi is off her feed
+			}
+			s.req("POST", "/v1/production-bulk", obj{"date": s.day(n), "session": session, "product": "milk", "rows": []any{
+				obj{"animal_id": id(gauri), "qty": s.vary(7.5, 0.06, 0.1), "quality": obj{"fat": s.vary(4.6, 0.05, 0.1)}},
+				obj{"animal_id": id(ganga), "qty": s.vary(9, 0.06, 0.1), "quality": obj{"fat": s.vary(3.6, 0.05, 0.1)}},
+				obj{"animal_id": id(laxmi), "qty": l, "quality": obj{"fat": s.vary(4.2, 0.05, 0.1)}}}}, 200)
+		}
+		if n > 0 { // today's milk is still in the can
+			lot := s.one(`SELECT id::text || '|' || qty_left::text FROM lots WHERE animal_group_id=$1 AND product='milk' AND date=$2::date`, id(herd), s.day(n))
+			if s.err == nil {
+				var lotID string
+				var qty float64
+				_, _ = fmt.Sscanf(strings.Replace(lot, "|", " ", 1), "%s %g", &lotID, &qty)
+				sale := s.post("/v1/sales", obj{"party_id": id(centre), "date": s.day(n), "lines": []any{obj{"lot_id": lotID, "qty": qty, "price": 38}}})
+				if total, ok := sale["total"].(float64); ok && n > 10 {
+					s.post("/v1/payments", obj{"party_id": id(centre), "direction": "in", "amount": total, "date": s.day(n - 10),
+						"allocations": []any{obj{"sale_id": id(sale), "amount": total}}})
+				}
+			}
+		}
+	}
+
+	// feed: concentrate and green fodder, given weekly; FMD vaccine with a booster due in 2 days
+	feed, vet := s.lookup("item_category", "feed"), s.lookup("item_category", "vaccine")
+	cattleFeed := s.post("/v1/items", obj{"name": "Cattle feed (pellets)", "category": feed, "unit": "kg"})
+	layerMash := s.post("/v1/items", obj{"name": "Layer mash", "category": feed, "unit": "kg"})
+	green := s.post("/v1/items", obj{"name": "Green fodder (Napier)", "category": s.lookup("item_category", "fodder"), "unit": "kg", "default_price": 2})
+	fmd := s.post("/v1/items", obj{"name": "FMD vaccine", "category": vet, "unit": "ml", "repeat_days": 180})
+	rd := s.post("/v1/items", obj{"name": "RD (Lasota) vaccine", "category": vet, "unit": "ml"})
+	for _, in := range []obj{{"item_id": id(cattleFeed), "qty": 1000, "unit_cost": s.vary(28, 0.05, 0.5)},
+		{"item_id": id(layerMash), "qty": 2000, "unit_cost": s.vary(32, 0.05, 0.5)}, {"item_id": id(green), "qty": 6000, "unit_cost": 2},
+		{"item_id": id(fmd), "qty": 50, "unit_cost": 12}, {"item_id": id(rd), "qty": 300, "unit_cost": 1.5}} {
+		in["kind"] = "purchase_in"
+		s.post("/v1/stock-moves", in)
+	}
+	t := s.lookup("activity_type", "feeding")
+	flock := s.post("/v1/animal-groups", obj{"farm_id": id(farm), "kind": "flock", "species_id": poultry, "name": "Layers (BV-300)",
+		"purpose": s.lookup("animal_purpose", "layer"), "feature_id": id(coop), "head_count": 300, "started_on": s.day(150)})
+	for w := 4; w >= 1; w-- {
+		n := w*7 - 3
+		s.post("/v1/activities", obj{"animal_group_id": id(herd), "type": t, "title": "Week's feed", "status": "done", "done_at": s.at(n, 8),
+			"due_at": s.at(n, 8), "inputs": []any{obj{"item_id": id(cattleFeed), "qty": 7 * 3 * 4}, obj{"item_id": id(green), "qty": 7 * 3 * 25}}})
+		s.post("/v1/activities", obj{"animal_group_id": id(flock), "type": t, "title": "Week's mash", "status": "done", "done_at": s.at(n, 8),
+			"due_at": s.at(n, 8), "inputs": []any{obj{"item_id": id(layerMash), "qty": s.vary(7*300*0.115, 0.03, 1)}}})
+	}
+	s.post("/v1/animal-events", obj{"group_id": id(herd), "kind": "vaccination", "item_id": id(fmd), "qty": 10, "date": s.day(178)})
+
+	// layers: eggs every day (about 87 % laying), a few deaths, sample weighings, RD vaccine
+	for n := 29; n >= 0; n-- {
+		s.req("POST", "/v1/production-bulk", obj{"date": s.day(n), "product": "eggs", "rows": []any{
+			obj{"group_id": id(flock), "qty": s.vary(261, 0.03, 1), "rejected": s.vary(4, 0.5, 1)}}}, 200)
+		if n%9 == 4 {
+			s.post("/v1/animal-events", obj{"group_id": id(flock), "kind": "death", "date": s.day(n), "measures": obj{"count": 1}})
+		}
+	}
+	s.post("/v1/animal-events", obj{"group_id": id(flock), "kind": "weight", "date": s.day(28), "measures": obj{"weight_kg": 1.62}})
+	s.post("/v1/animal-events", obj{"group_id": id(flock), "kind": "weight", "date": s.day(1), "measures": obj{"weight_kg": 1.71}})
+	s.post("/v1/animal-events", obj{"group_id": id(flock), "kind": "vaccination", "item_id": id(rd), "qty": 300, "date": s.day(20),
+		"next_due_on": s.today.AddDate(0, 0, 40).Format("2006-01-02")})
 }

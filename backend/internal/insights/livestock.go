@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -87,7 +86,8 @@ func GroupFeedMetrics(ctx context.Context, q db.Querier, org, group uuid.UUID, f
 	}, nil
 }
 
-// groupFeed: GET /v1/insights/animal-groups/:id?from=&to= (default: the last 30 days up to today).
+// groupFeed: GET /v1/insights/animal-groups/:id?from=&to= (default: the last 30 days up to today): feed metrics (B4)
+// and herd metrics (B5).
 func (m *Module) groupFeed(c fiber.Ctx) error {
 	id, err := idParam(c)
 	if err != nil {
@@ -105,18 +105,18 @@ func (m *Module) groupFeed(c fiber.Ctx) error {
 	} else if err != nil {
 		return err
 	}
-	to, from := c.Query("to", today), c.Query("from")
-	tt, err1 := time.Parse("2006-01-02", to)
-	if from == "" {
-		from = tt.AddDate(0, 0, -29).Format("2006-01-02")
-	}
-	ft, err2 := time.Parse("2006-01-02", from)
-	if err1 != nil || err2 != nil || ft.After(tt) || tt.Sub(ft) > 3660*24*time.Hour {
-		return &httpx.APIError{Status: 422, Code: "validation_failed", Message: "Choose a valid period", Fields: map[string]string{"from": "invalid"}}
+	from, to, err := period(c, today)
+	if err != nil {
+		return err
 	}
 	ms, err := GroupFeedMetrics(c, m.d.DB, org, id, from, to)
 	if err != nil {
 		return err
 	}
+	herd, err := GroupHerdMetrics(c, m.d.DB, org, id, from, to, ms[0])
+	if err != nil {
+		return err
+	}
+	ms = append(ms, herd...)
 	return c.JSON(fiber.Map{"level": "animal_group", "id": id, "from": from, "to": to, "metrics": visible(c, ms)})
 }

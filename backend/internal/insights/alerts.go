@@ -30,10 +30,11 @@ type found struct {
 type rule func(ctx context.Context, q db.Querier, org uuid.UUID, th Thresholds) ([]found, error)
 
 var rules = []rule{stockRules, budgetRule, overdueRule, receivableRule, yieldDropRule, expiryRule, sensorRules,
-	plantYieldRule, inputOveruseRule, chemRules, attendanceRule, workerBalanceRule, solarRule, repeatDiseaseRule, peerYieldRule}
+	plantYieldRule, inputOveruseRule, chemRules, attendanceRule, workerBalanceRule, solarRule, repeatDiseaseRule, peerYieldRule,
+	livestockRules, livestockSensorRules}
 
 // sensorRuleNames are the rules sensorRules can return (RunSensorAlerts resolves only these).
-var sensorRuleNames = []string{"reading_out_of_range", "sensor_silent", "sensor_battery"}
+var sensorRuleNames = append([]string{"reading_out_of_range", "sensor_silent", "sensor_battery"}, livestockSensorRuleNames...)
 
 // thresholds merges the org's overrides onto the defaults.
 func thresholds(ctx context.Context, q db.Querier, org uuid.UUID) (Thresholds, error) {
@@ -52,9 +53,9 @@ func RunAlerts(ctx context.Context, q db.Querier, org uuid.UUID) error {
 }
 
 // RunSensorAlerts evaluates only the sensor rules (ingest enqueues it when a value is outside a meter's
-// bounds or a silent device speaks again), so the alert opens or resolves within seconds, not overnight.
+// bounds, a silent device speaks again or a livestock meter reports), so the alert opens or resolves within seconds, not overnight.
 func RunSensorAlerts(ctx context.Context, q db.Querier, org uuid.UUID) error {
-	return run(ctx, q, org, []rule{sensorRules}, sensorRuleNames)
+	return run(ctx, q, org, []rule{sensorRules, livestockSensorRules}, sensorRuleNames)
 }
 
 // run upserts what the rules find and resolves live alerts that no longer match; only (onlyRules) when given.

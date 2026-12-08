@@ -255,6 +255,9 @@ class WorkRepository {
   /// cost per litre / per dozen, each with its missing-data reasons. Offline: the last copy.
   Future<Map<String, dynamic>> groupFeed(String groupId) => _cachedGet('/v1/insights/animal-groups/$groupId');
 
+  /// An animal's numbers (`GET /v1/insights/animals/:id`, M12-B5). Offline: the last copy.
+  Future<Map<String, dynamic>> animalNumbers(String animalId) => _cachedGet('/v1/insights/animals/$animalId');
+
   /// Pastures with the groups on them now and their rest days (`GET /v1/pastures`). Offline: the last copy.
   Future<Map<String, dynamic>> pastures() => _cachedGet('/v1/pastures');
 

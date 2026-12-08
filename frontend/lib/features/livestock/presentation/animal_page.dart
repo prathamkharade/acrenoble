@@ -9,6 +9,7 @@ import '../../../l10n/gen/app_localizations.dart';
 import '../../../shared/widgets/paged_list_view.dart';
 import '../../../shared/widgets/record_form.dart';
 import '../../work/data/work_repository.dart';
+import 'livestock_numbers.dart';
 import 'livestock_specs.dart';
 import 'production.dart';
 
@@ -20,6 +21,7 @@ class AnimalPage extends ConsumerWidget {
   void _reload(WidgetRef ref) {
     ref.invalidate(livestockRowProvider(('animals', animalId)));
     ref.invalidate(livestockChildrenProvider);
+    ref.invalidate(animalNumbersProvider(animalId));
   }
 
   @override
@@ -28,6 +30,7 @@ class AnimalPage extends ConsumerWidget {
     final async = ref.watch(livestockRowProvider(('animals', animalId)));
     final canCreate = ref.watch(canProvider('livestock.create'));
     final canEdit = ref.watch(canProvider('livestock.edit'));
+    final canSensor = ref.watch(canProvider('sensors.edit'));
     final forms = LivestockForms(ref, context);
     final r = async.value;
     final live = r != null && !exitStatuses.contains(r.status);
@@ -71,7 +74,7 @@ class AnimalPage extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(Tokens.md, Tokens.md, Tokens.md, 96),
               children: [
                 _Details(row: r),
-                if (live && (canCreate || canEdit))
+                if (live && (canCreate || canEdit || canSensor))
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: Tokens.sm),
                     child: Wrap(
@@ -114,6 +117,13 @@ class AnimalPage extends ConsumerWidget {
                             icon: const Icon(Icons.water_drop_outlined),
                             label: Text(l.recordProduction),
                           ),
+                        if (canSensor)
+                          OutlinedButton.icon(
+                            key: const Key('animal-sensor'),
+                            onPressed: () => attachSensor(context, ref, targetType: 'animal', targetId: r.id),
+                            icon: const Icon(Icons.sensors),
+                            label: Text(l.attachSensor),
+                          ),
                         if (canEdit)
                           OutlinedButton.icon(
                             key: const Key('animal-exit'),
@@ -126,6 +136,7 @@ class AnimalPage extends ConsumerWidget {
                       ],
                     ),
                   ),
+                AnimalNumbersCard(animalId: r.id, female: r.json['sex'] == 'f'),
                 const SizedBox(height: Tokens.sm),
                 Text(l.productionTab, style: Theme.of(context).textTheme.titleMedium),
                 ProductionList(filter: 'animal_id', id: r.id),

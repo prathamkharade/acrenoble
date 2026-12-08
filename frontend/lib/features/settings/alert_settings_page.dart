@@ -61,8 +61,30 @@ const thresholdKeys = [
   'sensor_silent_hours',
   'battery_low_pct',
   'solar_low_pct',
+  ...livestockThresholdKeys,
 ];
-const _intKeys = {'expiry_days', 'overdue_task_days', 'worker_owed_days', 'attendance_hour', 'sensor_silent_hours'};
+
+/// Livestock thresholds (M12-B5): shown only while the livestock module is on (they are kept either way).
+const livestockThresholdKeys = [
+  'milk_drop_pct',
+  'no_heat_days',
+  'birth_due_days',
+  'dose_due_days',
+  'flock_mortality_pct',
+  'thi_max',
+  'activity_spike_pct',
+  'activity_drop_pct',
+];
+const _intKeys = {
+  'expiry_days',
+  'overdue_task_days',
+  'worker_owed_days',
+  'attendance_hour',
+  'sensor_silent_hours',
+  'no_heat_days',
+  'birth_due_days',
+  'dose_due_days',
+};
 const costKeys = ['energy_rate', 'fuel_rate', 'water_rate', 'machine_hours_per_year'];
 
 String settingLabel(AppLocalizations l, String key) => switch (key) {
@@ -77,6 +99,14 @@ String settingLabel(AppLocalizations l, String key) => switch (key) {
   'worker_owed_days' => l.th_worker_owed_days,
   'attendance_hour' => l.th_attendance_hour,
   'solar_low_pct' => l.th_solar_low_pct,
+  'milk_drop_pct' => l.th_milk_drop_pct,
+  'no_heat_days' => l.th_no_heat_days,
+  'birth_due_days' => l.th_birth_due_days,
+  'dose_due_days' => l.th_dose_due_days,
+  'flock_mortality_pct' => l.th_flock_mortality_pct,
+  'thi_max' => l.th_thi_max,
+  'activity_spike_pct' => l.th_activity_spike_pct,
+  'activity_drop_pct' => l.th_activity_drop_pct,
   'energy_rate' => l.cost_energy_rate,
   'fuel_rate' => l.cost_fuel_rate,
   'water_rate' => l.cost_water_rate,
@@ -207,7 +237,15 @@ class _FormState extends ConsumerState<_Form> {
           padding: const EdgeInsets.fromLTRB(Tokens.md, Tokens.sm, Tokens.md, 0),
           child: Text(l.alertRules, style: head),
         ),
-        for (final k in thresholdKeys) _field(l, 't', k),
+        for (final k in thresholdKeys)
+          if (!livestockThresholdKeys.contains(k)) _field(l, 't', k),
+        if (ref.watch(canProvider('livestock.view'))) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Tokens.md, Tokens.md, Tokens.md, 0),
+            child: Text(l.livestockAlerts, style: head),
+          ),
+          for (final k in livestockThresholdKeys) _field(l, 't', k),
+        ],
         if (widget.settings.costs != null) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(Tokens.md, Tokens.md, Tokens.md, 0),

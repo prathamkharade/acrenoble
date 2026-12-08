@@ -47,6 +47,19 @@ func (m *Module) putSettings(c fiber.Ctx) error {
 	if err := c.Bind().Body(&in); err != nil {
 		return httpx.Err(400, "bad_request", "Malformed request body")
 	}
+	if in.Thresholds != nil { // threshold keys left out keep the stored (or default) value, so older apps keep working
+		cur, err := thresholds(c, m.d.DB, httpx.OrgID(c))
+		if err != nil {
+			return err
+		}
+		var raw struct {
+			Thresholds json.RawMessage `json:"thresholds"`
+		}
+		if json.Unmarshal(c.Body(), &raw) != nil || json.Unmarshal(raw.Thresholds, &cur) != nil {
+			return httpx.Err(400, "bad_request", "Malformed request body")
+		}
+		in.Thresholds = &cur
+	}
 	f := map[string]string{}
 	if in.Thresholds != nil {
 		for k, v := range in.Thresholds.Valid() {
@@ -87,7 +100,8 @@ func (m *Module) putSettings(c fiber.Ctx) error {
 func (t Thresholds) Valid() map[string]string {
 	f := map[string]string{}
 	pct := map[string]float64{"plant_drop_pct": t.PlantDropPct, "yield_drop_pct": t.YieldDropPct, "budget_warn_pct": t.BudgetWarnPct,
-		"battery_low_pct": t.BatteryLowPct, "solar_low_pct": t.SolarLowPct}
+		"battery_low_pct": t.BatteryLowPct, "solar_low_pct": t.SolarLowPct, "milk_drop_pct": t.MilkDropPct,
+		"flock_mortality_pct": t.FlockMortalityPct, "activity_drop_pct": t.ActivityDropPct}
 	for k, v := range pct {
 		if v <= 0 || v > 100 || math.IsNaN(v) {
 			f[k] = "invalid"
@@ -96,7 +110,14 @@ func (t Thresholds) Valid() map[string]string {
 	if t.InputOverPct <= 100 || t.InputOverPct > 1000 || math.IsNaN(t.InputOverPct) {
 		f["input_over_pct"] = "invalid"
 	}
-	ints := map[string][3]int{"expiry_days": {t.ExpiryDays, 1, 365}, "overdue_task_days": {t.OverdueTaskDay, 0, 60},
+	if t.ActivitySpikePct < 10 || t.ActivitySpikePct > 1000 || math.IsNaN(t.ActivitySpikePct) {
+		f["activity_spike_pct"] = "invalid"
+	}
+	if t.THIMax < 60 || t.THIMax > 95 || math.IsNaN(t.THIMax) {
+		f["thi_max"] = "invalid"
+	}
+	ints := map[string][3]int{"no_heat_days": {t.NoHeatDays, 20, 365}, "birth_due_days": {t.BirthDueDays, 1, 60},
+		"dose_due_days": {t.DoseDueDays, 0, 60}, "expiry_days": {t.ExpiryDays, 1, 365}, "overdue_task_days": {t.OverdueTaskDay, 0, 60},
 		"sensor_silent_hours": {t.SilentHours, 1, 168}, "worker_owed_days": {t.WorkerOwedDays, 1, 90}, "attendance_hour": {t.AttendanceHour, 10, 23}}
 	for k, v := range ints {
 		if v[0] < v[1] || v[0] > v[2] {

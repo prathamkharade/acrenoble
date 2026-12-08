@@ -38,7 +38,6 @@ import 'package:app/features/insights/data/insights_repository.dart';
 import 'package:app/features/insights/presentation/ask_page.dart';
 import 'package:app/features/insights/presentation/insights_page.dart';
 import 'package:app/features/livestock/presentation/animal_page.dart';
-import 'package:app/features/livestock/presentation/feed.dart';
 import 'package:app/features/livestock/presentation/group_page.dart';
 import 'package:app/features/livestock/presentation/livestock_page.dart';
 import 'package:app/features/livestock/presentation/production.dart';
@@ -215,6 +214,28 @@ class _Work extends WorkRepository {
       {'key': 'feed_cost_per_litre', 'value': 12.5, 'completeness': 0.5, 'missing': [
         {'code': 'feed_cost_missing', 'label': '3 of 12 feed lines have no cost (not done yet, or no price for $_long)'},
       ]},
+      // M12-B5 herd numbers
+      {'key': 'milk_per_animal_day', 'value': 12345.678, 'unit': 'l', 'completeness': 1, 'missing': []},
+      {'key': 'conception_rate', 'value': null, 'unit': '%', 'completeness': 0, 'missing': [
+        {'code': 'no_services', 'label': 'No services (AI or bull) recorded in this period $_long'},
+      ]},
+      {'key': 'mortality_pct', 'value': 100, 'unit': '%', 'completeness': 1, 'missing': []},
+      {'key': 'weight_gain', 'value': 9876543.21, 'unit': 'kg', 'completeness': 1, 'missing': []},
+      {'key': 'fcr', 'value': null, 'unit': 'kg/kg', 'completeness': 0, 'missing': [
+        {'code': 'no_weights', 'label': 'Weigh the animals (or a sample of the flock) at the start and end $_long'},
+      ]},
+    ],
+  };
+  @override
+  Future<Map<String, dynamic>> animalNumbers(String animalId) async => {
+    'metrics': [
+      {'key': 'milk_per_day', 'value': 12345.678, 'unit': 'l', 'completeness': 1, 'missing': []},
+      {'key': 'lactation_yield', 'value': 9876543.5, 'unit': 'l', 'completeness': 1, 'missing': []},
+      {'key': 'days_in_milk', 'value': 9999, 'unit': 'days', 'completeness': 1, 'missing': []},
+      {'key': 'calving_interval', 'value': null, 'unit': 'days', 'completeness': 0, 'missing': [
+        {'code': 'one_birth', 'label': 'Needs two births or more $_long'},
+      ]},
+      {'key': 'conception_rate', 'value': 66.667, 'unit': '%', 'completeness': 1, 'missing': []},
     ],
   };
   @override
@@ -1400,7 +1421,8 @@ void main() {
           }
           if (p.key == 'Animal page') {
             expect(find.byKey(const Key('animal-record')).hitTestable(), findsOneWidget);
-            for (final k in ['withheld-meat_withheld', 'animal-health', 'animal-breeding', 'animal-move', 'animal-exit', 'event-ev3', 'event-ev2']) {
+            for (final k in ['withheld-meat_withheld', 'animal-health', 'animal-breeding', 'animal-move', 'animal-sensor', 'animal-exit',
+                'animal-numbers', 'number-lactation_yield', 'event-ev3', 'event-ev2']) {
               await t.scrollUntilVisible(find.byKey(Key(k)), 150, scrollable: find.byType(Scrollable).first);
               await t.pumpAndSettle();
             }
@@ -1515,6 +1537,8 @@ void main() {
               expect(find.byKey(const Key('feed-form-notes')).hitTestable(), findsOneWidget);
             } else {
               expect(find.byKey(const Key('group-feed')).hitTestable(), findsOneWidget);
+              await t.scrollUntilVisible(find.byKey(const Key('number-fcr')), 150, scrollable: _vertical); // M12-B5
+              await t.pumpAndSettle();
               await t.scrollUntilVisible(find.byKey(const Key('fed-fa4')), 150, scrollable: _vertical);
               await t.pumpAndSettle();
               await t.drag(_vertical, const Offset(0, -3000));

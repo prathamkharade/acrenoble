@@ -1,7 +1,7 @@
 // Package meterkind is the one list of meter kinds (manual and sensor). Each kind names the permission
 // module that gates its meters and readings (water, energy, weather, assets, sensors) and whether its
 // readings are a running counter (rolled up as deltas) or a level (min/avg/max). The meters.kind CHECK
-// in the migrations must list the same keys (migration 0014 holds the current list).
+// in the migrations must list the same keys (migration 0032 holds the current list).
 package meterkind
 
 type Kind struct {
@@ -22,7 +22,13 @@ var Kinds = map[string]Kind{
 	"trunk_diameter": {"sensors", false}, "pest_count": {"sensors", false}, "door": {"sensors", false}, "smoke": {"sensors", false},
 	// M10b: valve/pump state (0 off, 1 on)
 	"actuator": {"sensors", false},
+	// M12-B5: livestock collars, milk meters, barn climate (migration 0032)
+	"activity": {"livestock", false}, "rumination": {"livestock", false}, "milk_yield": {"livestock", false},
+	"barn_temp": {"livestock", false}, "barn_humidity": {"livestock", false},
 }
+
+// Livestock lists the kinds whose new readings re-run the livestock sensor alerts at once.
+var Livestock = []string{"activity", "rumination", "barn_temp", "barn_humidity"}
 
 // Module returns the permission module of a kind ("" when unknown).
 func Module(kind string) string { return Kinds[kind].Module }

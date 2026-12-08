@@ -127,7 +127,8 @@ Our side (M10): `sensor_models` catalogue (admin adds new models + decoder), `de
 (HMAC hash), `POST /v1/ingest` (batched JSON), ChirpStack/TTN webhook adapters, per-org rate limits, rollups,
 90-day raw retention, device health (silent/battery) alerts, simulator CLI for every model. GPS trackers
 are excluded by the no-location rule. Before buying, verify the band (WPC) and get current vendor quotes.
-Built in M10 (see API.md): every row above except M12 collars is a seeded model; a new model = admin form (spec +
+Built in M10 (see API.md): every row above except M12 collars is a seeded model (the M12 row came in M12-B5:
+livestock_collar, milk_meter, barn_climate); a new model = admin form (spec +
 `fixed`/`json` decoder) or, for a new payload format, a decoder in `internal/sensors/decode`. Vendor-cloud pollers
 (solar, pump starters) are not built yet: those models take pushed JSON values.
 Built in M10b (automation): models with `commands` are actuators (seeded: LoRaWAN valve and pump controllers).
@@ -270,4 +271,25 @@ The code is public, so security must never depend on it being secret.
   temperature/THI over limit (sensor); collar activity spike (heat) or drop (illness).
 - Sensors (RULES §10 row M12): collars (activity/rumination, no GPS), milk meters, barn temp/RH as seeded
   `sensor_models`, readings attached to animal/group targets.
+- Built in B5 (migration 0032; formulas `internal/insights/livestock_formulas.go`, unit-tested; metrics
+  `livestock_metrics.go`; rules `livestock_alerts.go`; API.md has every definition):
+  - Metrics. Animal: milk per day (litres ÷ days with milk), lactation yield and days in milk (last birth → dry-off
+    after it, or today), calving interval (mean days between births), conception rate (services followed by a
+    "pregnant" check or a birth before the next service). Group: milk per animal-day (÷ cow-days with a record), laying %
+    (eggs ÷ birds now × days), mortality % (deaths ÷ heads now + those deaths), weight gain (each animal's last
+    weighing in the period − the one before; group sample weighings × heads), FCR (feed kg ÷ gain; feed only in g, kg,
+    quintal, t), feed cost per kg gained, conception rate. Milk kg ÷ 1.03 = litres. Pasture rest days: B4.
+  - Alerts (thresholds editable, defaults): milk_drop 25 % (session by session against the 7 days before, ≥ 3 days),
+    no_heat 60 d, birth_due 7 d, dose_due 3 d (one alert per group, not per hen), flock_mortality 1 %/day (flocks and
+    batches), withheld_sale (a lot flagged phi_ok=false still in store or sold in the last 14 days: tell the buyer),
+    barn_thi 72 (NRC THI; high from 79), collar_heat +80 % / collar_illness −40 % (mean of the last 2 h against the
+    earlier readings of 7 days, ≥ 12 of them). Livestock rules run only while the module is on; the sensor ones also
+    run seconds after a livestock reading (ingest enqueues `sensors.alerts`; at most one queued per org).
+  - Sensors: models `livestock_collar` (activity index, rumination min/h), `milk_meter` (litres per milking),
+    `barn_climate` (temp, RH); meter kinds activity, rumination, milk_yield, barn_temp, barn_humidity (module
+    livestock); a device may sit on an animal or a group (Animal page → Put a sensor on). Milk-meter readings stay
+    readings (milk for lots is still entered per session). Simulator `-ago` backfills a baseline.
+  - Demo org: livestock on, a dairy of five cows (a month of milking sold daily, weekly feed, breeding history) and a
+    layer flock of 300 (eggs, mortality, sample weighings, RD vaccine), built to show milk_drop, no_heat, birth_due,
+    dose_due.
 

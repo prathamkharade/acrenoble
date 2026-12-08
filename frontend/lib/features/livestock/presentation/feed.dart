@@ -10,6 +10,7 @@ import '../../../shared/data/entity_api.dart';
 import '../../../shared/widgets/paged_list_view.dart';
 import '../../../shared/widgets/record_form.dart';
 import '../../work/data/work_repository.dart';
+import 'livestock_numbers.dart';
 import 'livestock_specs.dart';
 
 /// Feed, rations and grazing (M12-B4, RULES §16). Feed given is a done activity on the group with input lines (issued
@@ -84,6 +85,7 @@ class FeedTab extends ConsumerWidget {
             ),
             const SizedBox(height: Tokens.sm),
             FeedCostCard(groupId: group.id, eggs: group.kind == 'flock'),
+            HerdNumbersCard(groupId: group.id, flock: group.kind == 'flock'),
             head(l.grazingTitle),
             _Children(
               table: 'grazing_moves',

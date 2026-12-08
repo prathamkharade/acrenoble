@@ -1810,7 +1810,7 @@ Future<void> _flow(WidgetTester t) async {
     await pollApi('/v1/animals/$henId', (o) => o['last_weight_kg'] == 2.1, 'weight 2.1');
     final (_, wEvents) = await a.call('GET', '/v1/animal-events?filter[animal_id]=$henId&filter[kind]=weight');
     final weighing = (wEvents['items'] as List).single as Map;
-    await pumpUntil(t, find.byKey(Key('event-${weighing['id']}')));
+    await settle(t); // the history sits below the numbers and buttons (M12-B5): scroll to the new row
     await scrollTo(find.byKey(Key('event-${weighing['id']}')));
     await t.tap(find.byKey(Key('event-${weighing['id']}')));
     await pumpUntil(t, find.byKey(const Key('event-edit-weight_kg')));
@@ -2078,6 +2078,74 @@ Future<void> _flow(WidgetTester t) async {
     await pumpUntil(t, find.byKey(Key('pasture-${pastLs['id']}')));
     expect(find.descendant(of: find.byKey(Key('pasture-${pastLs['id']}')), matching: find.textContaining('Herd $run')),
         findsOneWidget);
+
+    // ===== M12-B5: a collar on a cow (UI), a calm baseline and a heat spike through ingest, the worker's
+    // sensors.alerts job opens collar_heat, and the alert opens her page with her numbers.
+    step('livestock UI: put a collar on a cow; her numbers card shows');
+    final (stHc, heatCow) = await a.call('POST', '/v1/animals', {
+      'group_id': herdLs['id'],
+      'species_id': ((cattleLs['items'] as List).first as Map)['id'],
+      'tag': 'HEAT$run',
+      'sex': 'f',
+    });
+    expect(stHc, 201, reason: '$heatCow');
+    final (stCol, collar) = await a.call('POST', '/v1/devices', {
+      'model_id': modelId('livestock_collar'),
+      'ext_id': 'c84041${run.toString().padLeft(10, '0')}',
+      'name': 'Collar $run',
+    });
+    expect(stCol, 201, reason: '$collar');
+    await noSnackBar(t);
+    unawaited(GoRouter.of(t.element(find.byType(Scaffold).last)).push('/livestock/animal/${heatCow['id']}'));
+    await pumpUntil(t, find.byKey(const Key('animal-sensor')));
+    await settle(t);
+    await scrollTo(find.byKey(const Key('animal-sensor')));
+    await t.tap(find.byKey(const Key('animal-sensor')));
+    await pumpUntil(t, find.byKey(Key('attach-${collar['id']}')));
+    await settle(t);
+    await t.tap(find.byKey(Key('attach-${collar['id']}')));
+    await pollApi('/v1/devices/${collar['id']}', (o) => o['target_id'] == heatCow['id'], 'collar on the cow');
+    await scrollTo(find.byKey(const Key('animal-numbers')));
+    expect(find.byKey(const Key('number-milk_per_day')), findsOneWidget);
+
+    step('livestock: collar baseline then a heat spike -> collar_heat alert opens the cow');
+    final collarTok = collar['token'] as String;
+    final nowUtc = DateTime.now().toUtc();
+    final (stBase, base) = await Api.ingest(collarTok, {
+      'readings': [
+        for (var i = 0; i < 30; i++)
+          {
+            'ts': nowUtc.subtract(Duration(hours: 3, minutes: i)).toIso8601String(),
+            'values': {'activity': 300, 'rumination': 30},
+          },
+      ],
+    });
+    expect(stBase, 202, reason: '$base');
+    final (stSpike, spike) = await Api.ingest(collarTok, {
+      'readings': [
+        for (var i = 0; i < 3; i++)
+          {
+            'ts': nowUtc.subtract(Duration(minutes: i)).toIso8601String(),
+            'values': {'activity': 720, 'rumination': 29},
+          },
+      ],
+    });
+    expect(stSpike, 202, reason: '$spike');
+    await () async {
+      for (var i = 0; i < 75; i++) {
+        await t.pump(const Duration(milliseconds: 200));
+        final (_, al) = await a.call('GET', '/v1/alerts?rule=collar_heat');
+        if ((al['items'] as List).isNotEmpty) return;
+      }
+      throw TestFailure('no collar_heat alert (worker job sensors.alerts)');
+    }();
+    await openMore('more-insights', const Key('insights-recompute'));
+    await t.tap(find.text('Alerts'));
+    await pumpUntil(t, find.textContaining('HEAT$run: activity up 140%'));
+    await settle(t);
+    await t.tap(find.textContaining('HEAT$run: activity up 140%'));
+    await pumpUntil(t, find.byKey(const Key('animal-sensor')));
+    expect(find.text('HEAT$run'), findsWidgets, reason: 'the alert opened her page');
 
     step('settings UI: switch livestock off again: tab hidden, nothing lost');
     await openMore('more-farm-settings', const Key('settings-module-livestock'));

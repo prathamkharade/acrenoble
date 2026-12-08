@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"app/internal/platform/httpx"
 	"app/internal/platform/jobs"
 	"app/internal/platform/kit"
+	"app/internal/platform/meterkind"
 	"app/internal/platform/perm"
 	"app/internal/sensors/decode"
 )
@@ -281,7 +283,7 @@ func (m *Module) store(c context.Context, dv device, items []item, h health) (re
 	var ids []uuid.UUID
 	var tss []time.Time
 	var vals []float64
-	alert := false
+	alert, livestock := false, false
 	latest, latestTS := map[string]float64{}, map[string]time.Time{} // per metric, for command acks
 	for i, it := range items {
 		if it.values == nil && it.payload == nil {
@@ -335,6 +337,8 @@ func (m *Module) store(c context.Context, dv device, items []item, h health) (re
 			}
 			if (mt.min != nil && v < *mt.min) || (mt.max != nil && v > *mt.max) {
 				alert = true
+			} else if slices.Contains(meterkind.Livestock, mt.kind) {
+				livestock = true // collar heat/illness and barn THI are judged on every new reading (M12-B5)
 			}
 		}
 	}
@@ -379,6 +383,15 @@ func (m *Module) store(c context.Context, dv device, items []item, h health) (re
 		return res, err
 	}
 	wasSilent := dv.LastSeen == nil || dv.LastSeen.Before(now.Add(-6*time.Hour))
+	if !alert && !wasSilent && livestock {
+		// collars report every few minutes: one queued run per org is enough (it reads every collar's latest data)
+		var queued bool
+		if err := tx.QueryRow(c, `SELECT EXISTS (SELECT 1 FROM jobs WHERE kind=$1 AND status='queued' AND payload->>'org_id'=$2)`,
+			JobAlerts, dv.Org.String()).Scan(&queued); err != nil {
+			return res, err
+		}
+		alert = !queued
+	}
 	if alert || wasSilent {
 		if err := jobs.Enqueue(c, tx, JobAlerts, AlertJob{OrgID: dv.Org}); err != nil {
 			return res, err

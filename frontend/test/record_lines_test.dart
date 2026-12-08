@@ -228,11 +228,12 @@ void main() {
     await t.pumpAndSettle();
     final list = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
     await t.enterText(find.byKey(const Key('setting-worker_owed_days')), '10');
-    await t.ensureVisible(find.byKey(const Key('setting-fuel_rate')));
+    // the livestock thresholds (M12-B5) sit between: scroll, the list builds lazily
+    await t.scrollUntilVisible(find.byKey(const Key('setting-fuel_rate')), 200, scrollable: list);
     await t.enterText(find.byKey(const Key('setting-fuel_rate')), '92,5');
-    await t.ensureVisible(find.byKey(const Key('setting-overheads_share')));
+    await t.scrollUntilVisible(find.byKey(const Key('setting-overheads_share')), 200, scrollable: list);
     await t.tap(find.byKey(const Key('setting-overheads_share')));
-    await t.ensureVisible(find.byKey(const Key('settings-save')));
+    await t.scrollUntilVisible(find.byKey(const Key('settings-save')), 200, scrollable: list);
     await t.tap(find.byKey(const Key('settings-save')));
     await t.pumpAndSettle();
     expect((s.saved!['thresholds'] as Map)['worker_owed_days'], 10);
@@ -244,7 +245,9 @@ void main() {
 
     await t.scrollUntilVisible(find.byKey(const Key('setting-worker_owed_days')), -200, scrollable: list);
     await t.enterText(find.byKey(const Key('setting-worker_owed_days')), '3');
+    await t.scrollUntilVisible(find.byKey(const Key('settings-reset')), 200, scrollable: list);
     await t.ensureVisible(find.byKey(const Key('settings-reset')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('settings-reset')));
     await t.pumpAndSettle();
     await t.scrollUntilVisible(find.byKey(const Key('setting-worker_owed_days')), -200, scrollable: list);

@@ -37,6 +37,7 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 	r.Get("/months", perm.Require("reports.view"), m.months)
 	r.Get("/plants/:id", perm.Require("plants.view"), m.plantPage)
 	r.Get("/animal-groups/:id", perm.Require("livestock.view"), m.groupFeed)
+	r.Get("/animals/:id", perm.Require("livestock.view"), m.animalMetrics)
 	r.Get("/settings", perm.Require("alerts.view"), m.getSettings)
 	r.Put("/settings", perm.Require("settings.edit"), m.putSettings)
 

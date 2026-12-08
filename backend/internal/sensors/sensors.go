@@ -290,7 +290,8 @@ func normExt(s string) string {
 	return strings.ToLower(strings.ReplaceAll(strings.TrimSpace(s), ":", ""))
 }
 
-var targetTables = map[string]string{"feature": "features", "field": "fields", "plot": "plots", "asset": "assets"}
+var targetTables = map[string]string{"feature": "features", "field": "fields", "plot": "plots", "asset": "assets",
+	"animal": "animals", "animal_group": "animal_groups"} // animals since M12-B5 (collars)
 
 // target resolves the placement and returns its farm.
 func target(c fiber.Ctx, q db.Querier, typ *string, id *uuid.UUID, f map[string]string) (*uuid.UUID, error) {

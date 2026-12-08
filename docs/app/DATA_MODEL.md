@@ -201,6 +201,11 @@ per_head × the group's live animals or flock count on the day it is made), `cro
 batch posts harvest_in into the item unless it names another; fodder crops seeded: Napier, Berseem, fodder maize, fodder
 sorghum, lucerne), `grazing_moves` (columns above plus `farm_id`, `block_id` (the field's), `notes` pii free_text; one
 open move per group). Rules in `internal/work/livestock_feed.go`; feed metrics in `internal/insights/livestock.go`.
+Built in M12-B5 (migration 0032): meter kinds activity, rumination, milk_yield, barn_temp, barn_humidity (permission
+module livestock); `devices.target_type` and `meters.target_type` also take animal / animal_group; sensor models
+livestock_collar, milk_meter, barn_climate. No new tables: livestock metrics are computed on request
+(`internal/insights/livestock_metrics.go`) and livestock alerts live in `alerts` (module livestock, thresholds in
+`orgs.alert_thresholds`). No personal data.
 Feed given = `activity_inputs` on an activity targeting a group (cost by FIFO, as for crops). Animal mortality and
 counts for flocks: `animal_events` kind death/birth/move on the group with `measures.count`. Personal data: none
 expected (tags identify animals, not people); any column that turns out personal follows the CLAUDE.md rule.

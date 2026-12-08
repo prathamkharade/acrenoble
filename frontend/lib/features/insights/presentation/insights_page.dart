@@ -246,6 +246,12 @@ class _Alerts extends ConsumerWidget {
                             color: color,
                           ),
                           title: Text(a['title'] as String? ?? '', maxLines: 2, overflow: TextOverflow.ellipsis),
+                          // livestock alerts open the animal or group they are about (M12-B5)
+                          onTap: switch ((a['entity'], a['entity_id'])) {
+                            ('animals', final String id) => () => GoRouter.of(c).push('/livestock/animal/$id'),
+                            ('animal_groups', final String id) => () => GoRouter.of(c).push('/livestock/group/$id'),
+                            _ => null,
+                          },
                           subtitle: a['status'] == 'ack' ? Text(l.acknowledge) : null,
                           trailing: canEdit
                               ? PopupMenuButton<String>(

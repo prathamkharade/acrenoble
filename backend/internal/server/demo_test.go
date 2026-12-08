@@ -80,6 +80,15 @@ func TestDemoSeedM11(t *testing.T) {
 	}
 	require.GreaterOrEqual(t, withYield, 3, "three seasons of mango")
 	require.NotEmpty(t, get(rev, "/v1/alerts")["items"])
+	// M12-B5: the small dairy and layer flock, with their alerts
+	rules := map[string]bool{}
+	for _, x := range get(rev, "/v1/alerts?module=livestock")["items"].([]any) {
+		rules[x.(map[string]any)["rule"].(string)] = true
+	}
+	for _, r := range []string{"milk_drop", "no_heat", "birth_due", "dose_due"} {
+		require.True(t, rules[r], "demo shows %s", r)
+	}
+	require.Len(t, get(rev, "/v1/animal-groups")["items"], 2)
 	require.NotEmpty(t, get(rev, "/v1/sales")["items"])
 	require.NotEmpty(t, get(wk, "/v1/activities?filter[status]=todo")["items"])
 

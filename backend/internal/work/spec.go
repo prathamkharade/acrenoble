@@ -259,7 +259,7 @@ var entities = map[string]*entity{
 		defSort: "-date",
 		filters: map[string]filterDef{"farm_id": {"t.farm_id", 1}, "animal_id": {"t.animal_id", 1}, "group_id": {"t.group_id", 1},
 			"kind": {"t.kind", 0}, "date": {"t.date", 2}, "item_id": {"t.item_id", 1}, "next_due_on": {"t.next_due_on", 2},
-			"due": {dueSQL, 3}},
+			"due": {DueSQL, 3}},
 		search: true,
 	},
 }

@@ -38,7 +38,8 @@ func kindsFor(c fiber.Ctx, action string) []string {
 	return out
 }
 
-var targetTables = map[string]string{"feature": "features", "field": "fields", "plot": "plots", "asset": "assets"}
+var targetTables = map[string]string{"feature": "features", "field": "fields", "plot": "plots", "asset": "assets",
+	"animal": "animals", "animal_group": "animal_groups"} // animals since M12-B5 (collars)
 
 type meterIn struct {
 	ID         opt[uuid.UUID] `json:"id"`

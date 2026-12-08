@@ -3,7 +3,13 @@
 // encodes them with the model's decoder (raw payload, like a LoRaWAN uplink) or sends JSON values for value-only
 // models, and posts them to POST /v1/ingest (internal/sensors/sim).
 //
-//	go run ./cmd/simulate -token dv_… [-url http://localhost:8080] [-n 1] [-every 0] [-set moisture_15=9.5] [-json] [-dry] [-act]
+//	go run ./cmd/simulate -token dv_… [-url http://localhost:8080] [-n 1] [-every 0] [-ago 0] [-set moisture_15=9.5] [-json] [-dry] [-act]
+//
+// -ago moves the batch back in time (readings end that long before now), e.g. a cow collar's normal week before a
+// heat spike (M12-B5):
+//
+//	go run ./cmd/simulate -token dv_… -n 200 -ago 3h            # baseline, 1 min apart, ending 3 hours ago
+//	go run ./cmd/simulate -token dv_… -n 5 -set activity=900     # spike now → collar_heat alert
 //
 // -act (valve/pump controllers): first pulls queued commands (GET /v1/ingest/commands), acks them and reports
 // the state they set.
@@ -52,6 +58,7 @@ func main() {
 	asJSON := flag.Bool("json", false, "send JSON values even when the model has a binary decoder")
 	act := flag.Bool("act", false, "valve/pump controllers: carry out queued commands first and report the new state")
 	dry := flag.Bool("dry", false, "print the request instead of sending it")
+	ago := flag.Duration("ago", 0, "end the batch this long before now (backfill a baseline)")
 	set := setFlag{}
 	flag.Var(set, "set", "fix a metric's value, e.g. -set moisture_15=9.5 (repeatable)")
 	flag.Parse()
@@ -59,7 +66,12 @@ func main() {
 		fmt.Fprintln(os.Stderr, "simulate: a device token (dv_…) is required: -token or SIM_DEVICE_TOKEN")
 		os.Exit(2)
 	}
-	_, err := sim.Run(client(strings.TrimRight(*url, "/"), *token), sim.Options{N: *n, Every: *every, JSON: *asJSON, Dry: *dry, Act: *act, Set: set, Out: os.Stdout})
+	if *ago < 0 || *ago > 6*24*time.Hour || (*ago > 0 && *every > 0) {
+		fmt.Fprintln(os.Stderr, "simulate: -ago must be 0..144h and cannot be used with -every")
+		os.Exit(2)
+	}
+	now := func() time.Time { return time.Now().Add(-*ago) }
+	_, err := sim.Run(client(strings.TrimRight(*url, "/"), *token), sim.Options{N: *n, Every: *every, JSON: *asJSON, Dry: *dry, Act: *act, Set: set, Out: os.Stdout, Now: now})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "simulate:", err)
 		os.Exit(1)
