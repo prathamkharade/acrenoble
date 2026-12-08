@@ -307,7 +307,7 @@ class _FarmMapPageState extends ConsumerState<FarmMapPage> {
       ),
       floatingActionButton: !ref.watch(canProvider('structure.create'))
           ? null
-          : FloatingActionButton.extended(
+          : FloatingActionButton.extended(heroTag: null, 
         key: const Key('map-add'),
         onPressed: _add,
         icon: const Icon(Icons.add),

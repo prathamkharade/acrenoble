@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'app/session_scope.dart';
 import 'core/config/env.dart';
 import 'core/storage/local_cache.dart';
 
@@ -33,5 +33,5 @@ Future<void> bootstrap(Widget Function() app) async {
     return true;
   };
 
-  runApp(ProviderScope(child: app()));
+  runApp(SessionScope(child: app())); // a fresh provider container per signed-in session
 }

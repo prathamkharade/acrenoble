@@ -90,7 +90,7 @@ class CountriesTab extends ConsumerWidget {
     }
 
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: FloatingActionButton.extended(heroTag: null, 
         key: const Key('country-add'),
         onPressed: () => edit(null),
         icon: const Icon(Icons.add),
@@ -174,7 +174,7 @@ class _UnitsTabState extends ConsumerState<UnitsTab> {
   Widget build(BuildContext context) {
     final countries = ref.watch(_countriesProvider).value ?? const [];
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: FloatingActionButton.extended(heroTag: null, 
         key: const Key('unit-add'),
         onPressed: () => _edit(null),
         icon: const Icon(Icons.add),
@@ -314,7 +314,7 @@ class _RegionsTabState extends ConsumerState<RegionsTab> {
     final countries = ref.watch(_countriesProvider).value ?? const [];
     final key = (_country, _state?['id'] as String?);
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: FloatingActionButton.extended(heroTag: null, 
         key: const Key('region-add'),
         onPressed: _add,
         icon: const Icon(Icons.add),

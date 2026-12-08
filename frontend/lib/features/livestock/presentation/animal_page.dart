@@ -53,7 +53,7 @@ class AnimalPage extends ConsumerWidget {
         ],
       ),
       floatingActionButton: r != null && live && canCreate
-          ? FloatingActionButton.extended(
+          ? FloatingActionButton.extended(heroTag: null, 
               key: const Key('animal-record'),
               onPressed: () async {
                 if (await forms.recordEvent(animalId: r.id)) _reload(ref);

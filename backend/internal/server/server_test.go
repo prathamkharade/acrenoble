@@ -54,12 +54,19 @@ func setup(t *testing.T) (*fiber.App, *kit.Deps) {
 
 func call(t *testing.T, app *fiber.App, method, path, bearer string, body any) (int, map[string]any) {
 	t.Helper()
+	hit(app, method, path)
+	return probe(t, app, method, path, bearer, body)
+}
+
+// probe is call without counting toward route coverage: for permission sweeps (role_matrix_test,
+// platform_roles_test) that only check who may reach a route, with empty bodies.
+func probe(t *testing.T, app *fiber.App, method, path, bearer string, body any) (int, map[string]any) {
+	t.Helper()
 	var r io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
 		r = bytes.NewReader(b)
 	}
-	hit(app, method, path)
 	req := httptest.NewRequest(method, path, r)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Client", "mobile")

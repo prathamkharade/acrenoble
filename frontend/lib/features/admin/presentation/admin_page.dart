@@ -104,7 +104,7 @@ class _FarmsTab extends ConsumerWidget {
     final plans = ref.watch(plansProvider).value ?? const <Plan>[];
     String planName(String? id) => plans.where((p) => p.id == id).firstOrNull?.name ?? '—';
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: FloatingActionButton.extended(heroTag: null, 
         onPressed: () => _enrol(context, ref),
         icon: const Icon(Icons.add),
         label: const Text('Enrol farm'),
@@ -630,7 +630,7 @@ class _LookupValues extends ConsumerWidget {
     final values = ref.watch(lookupValuesProvider(listKey));
     final n = ref.read(lookupValuesProvider(listKey).notifier);
     return Scaffold(
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: FloatingActionButton(heroTag: null, 
         tooltip: 'Add value',
         onPressed: () async {
           final l = await _labels(context, withCode: true);
@@ -747,7 +747,7 @@ class _PlansTab extends ConsumerWidget {
     );
     return Scaffold(
       floatingActionButton: superAdmin
-          ? FloatingActionButton.extended(
+          ? FloatingActionButton.extended(heroTag: null, 
               key: const Key('plan-new'),
               onPressed: () async {
                 final body = await planForm(context, null);

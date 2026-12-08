@@ -144,7 +144,7 @@ class VendorConnectionsPage extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(l.vendorConnections)),
       floatingActionButton: ref.watch(canProvider('sensors.create'))
-          ? FloatingActionButton.extended(
+          ? FloatingActionButton.extended(heroTag: null, 
               key: const Key('vendor-add'),
               onPressed: create,
               icon: const Icon(Icons.cloud_sync_outlined),

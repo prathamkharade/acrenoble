@@ -121,7 +121,7 @@ class _LegalTabState extends ConsumerState<LegalTab> {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       floatingActionButton: widget.canEdit
-          ? FloatingActionButton.extended(
+          ? FloatingActionButton.extended(heroTag: null, 
               key: const Key('legal-save'),
               onPressed: _saving ? null : _save,
               icon: const Icon(Icons.save_outlined),

@@ -48,6 +48,12 @@ again (`LivestockForms._withReason`, single and bulk). The drug label is edited 
 `seeMoneyProvider` = false hides amount fields, balances and money entry (the server also omits the amounts).
 People to pick (absences, cover) come from `GET /v1/org/directory`, not `/v1/org/members`.
 
+**One provider container per session** (`lib/app/session_scope.dart`, used by `bootstrap`): when a signed-in session
+ends, the whole Riverpod container is thrown away and a fresh one starts at sign-in, so nothing one user loaded
+(lists, details, Today) is shown to the next person on a shared phone. Tests that need overrides pass them to
+`SessionScope(overrides: …)`. Floating buttons carry no hero (`heroTag: null`): the shell keeps every tab alive, and
+default hero tags clashed on leaving it.
+
 ## Formatting (country settings)
 Amounts, dates, times and areas go through `orgFormatProvider` (`lib/core/format/org_format.dart`), loaded from
 `GET /v1/org` → `format` (country defaults with the owner's overrides). Areas are stored in m² and shown in the org's

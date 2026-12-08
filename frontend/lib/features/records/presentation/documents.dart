@@ -250,7 +250,7 @@ class _InspectionPageState extends ConsumerState<InspectionPage> {
         ],
       ),
       floatingActionButton: ref.watch(canProvider('compliance.create'))
-          ? FloatingActionButton.extended(
+          ? FloatingActionButton.extended(heroTag: null, 
               key: const Key('finding-add'),
               onPressed: () => _editFinding(null),
               icon: const Icon(Icons.add),

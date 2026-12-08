@@ -750,6 +750,16 @@ daily sale, no co-op integration).
   the lazy Feed list; now scrolls). Full regression ×3: Go all + vet on PG 18, Flutter 3702 + analyze clean,
   Android e2e green ×3 (13:28, 13:36, 13:35; one extra run was killed by the script's 900 s limit at the new step,
   not a hang: whole runs now take ~15 min incl. build, close to that limit). Open TODOs: none. **M12 complete.**
+- **Every user type battle test (2026-12-08, user request)**: Go `TestRoleMatrix` (8 farm roles × every module's
+  list/create/edit/delete, CSV exports, approvals, meters per kind: 2 024 checks) and `TestPlatformRoles` (33 admin
+  routes × super_admin/support/catalog_editor/farm owner: 132 checks), both green first time and sent through `probe()`
+  so they do not count as route coverage; Flutter `permission_codes_test` (all 102 codes the UI checks exist on the
+  server). Android e2e: 3 new "roles UI" steps (Field worker: own task only, ticks it done; Viewer: no add buttons;
+  Accountant: Money only, server refuses a task). Bugs found and fixed: (1) **lists kept the previous user's rows
+  after sign-out** on a shared phone (app-wide providers outlived the session): new `SessionScope` gives each session
+  a fresh provider container (session_scope_test); (2) floating buttons' default hero tags clashed when leaving the
+  shell (debug assertion; fab_hero_test; `heroTag: null` on all 18). The e2e script's limit is now 20 min (runs ~15).
+  Checks: Go all + vet; Flutter 3706 + analyze clean; Android e2e green ×3. Open TODOs: none.
 - Before launch (owner): buy the India VPS, follow DEPLOYMENT.md, set
   `DEMO_ENABLED/DEMO_PASSWORD`, make the Play upload key, fill the Play forms from STORE.md.
 - M11 follow-up (2026-12-08): Lighthouse run (results in FRONTEND.md#web-performance): app perf 0 → mobile 58 /

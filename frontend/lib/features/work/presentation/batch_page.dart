@@ -128,7 +128,7 @@ class BatchPage extends ConsumerWidget {
       ),
       floatingActionButton: r == null || !ref.watch(canProvider('crops.create'))
           ? null
-          : FloatingActionButton.extended(
+          : FloatingActionButton.extended(heroTag: null, 
               key: const Key('batch-log-stage'),
               onPressed: () => showStageLogDialog(context, ref, batchId),
               icon: const Icon(Icons.timeline),

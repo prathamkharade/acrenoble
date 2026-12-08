@@ -16,7 +16,7 @@ class AdaptiveFab extends StatelessWidget {
   Widget build(BuildContext context) {
     final mq = MediaQuery.of(context);
     final roomy = mq.size.width / mq.textScaler.scale(1) >= 360;
-    return FloatingActionButton.extended(
+    return FloatingActionButton.extended(heroTag: null, 
       onPressed: onPressed,
       tooltip: label,
       isExtended: roomy,

@@ -108,7 +108,7 @@ class _MediaPageState extends ConsumerState<MediaPage> {
         title: Text(AppLocalizations.of(context).files),
         bottom: _progress == null ? null : PreferredSize(preferredSize: const Size.fromHeight(4), child: LinearProgressIndicator(value: _progress)),
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: FloatingActionButton.extended(heroTag: null, 
         onPressed: _progress == null ? _pick : null,
         icon: const Icon(Icons.upload_file),
         label: Text(AppLocalizations.of(context).upload),

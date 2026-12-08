@@ -71,7 +71,7 @@ class AssetPage extends ConsumerWidget {
         ],
       ),
       floatingActionButton: canCreate
-          ? FloatingActionButton.extended(
+          ? FloatingActionButton.extended(heroTag: null, 
               key: const Key('breakdown-add'),
               onPressed: () async {
                 if (await editEntity(

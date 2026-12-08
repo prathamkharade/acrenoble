@@ -95,7 +95,7 @@ class _FarmsPageState extends ConsumerState<FarmsPage> {
       appBar: AppBar(title: Text(l.farms)),
       floatingActionButton: !ref.watch(canProvider('structure.create'))
           ? null
-          : FloatingActionButton.extended(
+          : FloatingActionButton.extended(heroTag: null, 
         key: const Key('farm-add'),
         onPressed: _create,
         icon: const Icon(Icons.add),

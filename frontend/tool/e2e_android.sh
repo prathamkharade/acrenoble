@@ -12,7 +12,7 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 AVD=${E2E_AVD:-acre_api30}
-TEST_TIMEOUT=${E2E_TIMEOUT:-900}   # seconds for build + test; the run is killed after this
+TEST_TIMEOUT=${E2E_TIMEOUT:-1200}   # seconds for build + test; the run is killed after this
 BOOT_TIMEOUT=180
 LOG_DIR=${E2E_LOG_DIR:-$ROOT/frontend/build/e2e}
 mkdir -p "$LOG_DIR"

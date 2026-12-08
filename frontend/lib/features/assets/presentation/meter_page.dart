@@ -162,7 +162,7 @@ class _MeterPageState extends ConsumerState<MeterPage> {
         ],
       ),
       floatingActionButton: x != null && x['device_id'] == null && ref.watch(canProvider('$module.create'))
-          ? FloatingActionButton.extended(
+          ? FloatingActionButton.extended(heroTag: null, 
               key: const Key('meter-add-reading'),
               onPressed: _addReading,
               icon: const Icon(Icons.add),

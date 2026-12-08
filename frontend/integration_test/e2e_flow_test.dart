@@ -2205,6 +2205,91 @@ Future<void> _flow(WidgetTester t) async {
     expect(find.byKey(const Key('ask-input')), findsNothing);
     await goTab('Today');
 
+    // ===== Roles on the phone: each signs in through the UI and sees only what the role allows
+    // (the server side of every role × module is checked by TestRoleMatrix).
+    final (_, orgRoles) = await a.call('GET', '/v1/org/roles');
+    String roleId(String name) =>
+        (orgRoles['items'] as List).cast<Map<String, dynamic>>().firstWhere((r) => r['name'] == name)['id'] as String;
+    Future<(String, String)> member(String name, String login, String role) async {
+      final (st, m) = await a.call('POST', '/v1/org/members',
+          {'name': name, 'login': login, 'role_id': roleId(role), 'age_confirmed': true});
+      expect(st, 201, reason: '$m');
+      final temp = await Api.login('$codeA.$login', m['temporary_password'] as String);
+      final (stc, _) = await temp.call('POST', '/v1/auth/password/change',
+          {'current_password': m['temporary_password'], 'new_password': _newPassword});
+      expect(stc, 204);
+      return ('$codeA.$login', (m['member'] as Map)['id'] as String);
+    }
+    final nav = find.byWidgetPredicate((w) => w is NavigationBar || w is NavigationRail);
+    Future<List<String>> tabs() async {
+      await pumpUntil(t, nav);
+      await settle(t);
+      final shown = [
+        for (final l in ['Today', 'Farm', 'Work', 'Money', 'Animals', 'Settings'])
+          if (find.descendant(of: nav, matching: find.text(l)).evaluate().isNotEmpty) l,
+      ];
+      debugPrint('E2E TABS: $shown');
+      return shown;
+    }
+    Future<void> switchUser(String username) async {
+      await goTab('Settings');
+      await signOutFromSettings(t);
+      await signIn(t, username, _newPassword);
+      await pumpUntil(t, nav);
+      await settle(t);
+    }
+
+    step('roles UI: a field worker sees only their own task and ticks it done');
+    final (fwUser, fwId) = await member('Kiran', 'kiran$run', 'Field worker');
+    // a field of its own: the first field was sprayed earlier and is inside its re-entry interval (rei_active)
+    final (stRf, roleField) = await a.call('POST', '/v1/fields', {'block_id': block['id'], 'name': 'Roles $run'});
+    expect(stRf, 201, reason: '$roleField');
+    final (stOwn, ownTask) = await a.call('POST', '/v1/activities', {
+      'field_id': roleField['id'], 'type': typeId('weeding'), 'title': 'Kiran weeds $run', 'assignee_id': fwId,
+      'due_at': DateTime.now().toUtc().toIso8601String(),
+    });
+    expect(stOwn, 201, reason: '$ownTask');
+    final (stOther, otherTask) = await a.call('POST', '/v1/activities', {
+      'field_id': roleField['id'], 'type': typeId('weeding'), 'title': 'Not Kiran $run',
+      'due_at': DateTime.now().toUtc().toIso8601String(),
+    });
+    expect(stOther, 201, reason: '$otherTask');
+    await switchUser(fwUser);
+    expect(await tabs(), ['Today', 'Farm', 'Work', 'Money', 'Animals', 'Settings'],
+        reason: 'Money = attendance; livestock is on again (previous step), no admin');
+    await goTab('Work');
+    await pumpUntil(t, find.text('Kiran weeds $run'));
+    expect(find.text('Not Kiran $run'), findsNothing, reason: 'visibility=assigned: only their own tasks');
+    await t.tap(find.byKey(Key('done-${ownTask['id']}')));
+    await settle(t);
+    await pollApi('/v1/activities/${ownTask['id']}', (o) => o['status'] == 'done', 'worker ticked the task done');
+    await goTab('Farm');
+    await settle(t);
+    expect(find.byKey(const Key('farm-add')), findsNothing, reason: 'no structure.create');
+
+    step('roles UI: a viewer sees farm and tasks but cannot add anything');
+    final (viewerUser, _) = await member('Meena', 'meena$run', 'Viewer');
+    await switchUser(viewerUser);
+    expect(await tabs(), ['Today', 'Farm', 'Work', 'Money', 'Animals', 'Settings']);
+    expect(find.byKey(const Key('record')), findsNothing, reason: 'Today: no + Record');
+    await goTab('Work');
+    await pumpUntil(t, find.text('Not Kiran $run'));
+    expect(find.byKey(Key('done-${otherTask['id']}')), findsNothing, reason: 'no activities.edit');
+    expect(find.byType(FloatingActionButton), findsNothing);
+    await goTab('Farm');
+    await pumpUntil(t, find.textContaining('Home $run'));
+    expect(find.byKey(const Key('farm-add')), findsNothing);
+
+    step('roles UI: an accountant sees money, not farm or work; the server refuses a task');
+    final (acctUser, _) = await member('Sunita', 'sunita$run', 'Accountant');
+    await switchUser(acctUser);
+    expect(await tabs(), ['Today', 'Money', 'Animals', 'Settings'], reason: 'no structure/activities view');
+    expect(find.byKey(const Key('record')), findsNothing);
+    final acct = await Api.login(acctUser, _newPassword);
+    expect((await acct.call('POST', '/v1/activities', {'field_id': field['id'], 'type': typeId('weeding'), 'title': 'x'})).$1,
+        403);
+    expect((await acct.call('GET', '/v1/expenses')).$1, 200);
+
     step('ALL DONE');
   }
 }
