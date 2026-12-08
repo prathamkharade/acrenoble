@@ -10,6 +10,7 @@ import '../../../shared/widgets/paged_list_view.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/admin_controllers.dart';
 import '../data/admin_repository.dart';
+import 'admin_legal.dart';
 import 'admin_ref.dart';
 
 /// Platform admin panel (/admin). Staff-only and English-only: farmers never see it.
@@ -34,6 +35,11 @@ class AdminPage extends ConsumerWidget {
         (
           const Tab(icon: Icon(Icons.workspace_premium_outlined), text: 'Plans'),
           _PlansTab(superAdmin: role == 'super_admin'),
+        ),
+      if (ops)
+        (
+          const Tab(icon: Icon(Icons.gavel_outlined), text: 'Legal pages'),
+          LegalTab(canEdit: role == 'super_admin'),
         ),
     ];
     if (tabs.isEmpty) return const Scaffold(body: Center(child: Text('Platform staff only')));

@@ -27,6 +27,7 @@ import (
 	"app/internal/catalog"
 	"app/internal/demo"
 	"app/internal/insights"
+	"app/internal/legal"
 	"app/internal/media"
 	"app/internal/money"
 	"app/internal/orgs"
@@ -88,6 +89,7 @@ func New(d *kit.Deps) *fiber.App {
 	)
 
 	app.Get("/healthz", func(c fiber.Ctx) error { return c.SendString("ok") })
+	legal.RegisterPublic(app, d) // /privacy.html, /terms.html (Caddy sends these paths to the API)
 	app.Get("/readyz", func(c fiber.Ctx) error {
 		ctx, cancel := context.WithTimeout(c, 2*time.Second)
 		defer cancel()
@@ -134,6 +136,7 @@ func New(d *kit.Deps) *fiber.App {
 	// catalog_editor: catalogue, lookups, countries/units; super_admin: all).
 	admin := v1.Group("/admin", requireAuth, httpx.RequireRole("super_admin", "support", "catalog_editor"), idem)
 	orgs.RegisterAdmin(admin, d)
+	legal.RegisterAdmin(admin, d)
 	catalog.RegisterAdmin(admin, d)
 	refdata.RegisterAdmin(admin, d)
 	sensors.RegisterAdmin(admin, d)

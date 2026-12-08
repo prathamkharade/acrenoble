@@ -6,8 +6,8 @@
   <meta name="description" content="The terms for using AcreNoble, the farm-management app.">
   <title>Terms and Conditions · AcreNoble</title>
   <!--
-    Hosted with the web app at /terms.html (frontend/web/ is copied into the build), or anywhere static.
-    Self-contained: no fonts, scripts or trackers. Before publishing, replace every FILL-IN (search the file) and have
+    Rendered by the API at /terms.html (backend/internal/legal): each blank takes its value from the admin panel
+    (Admin → Legal pages); a blank one shows as a yellow FILL-IN. Self-contained: no fonts, scripts or trackers. Have
     a lawyer read it: this is a careful starting point, not legal advice. When the terms change: update
     "Last updated" and TERMS_VERSION (backend env). Facts here mirror docs/APP.md (plans, expiry, deletion) and
     privacy.html — change them together.
@@ -76,8 +76,8 @@
 
   <h2 id="who">1. Who we are</h2>
   <p>AcreNoble (the mobile app, web app and API, together the "service") is provided by
-    <span class="fill">FILL-IN: legal name of the operator</span>, <span class="fill">FILL-IN: registered address</span>,
-    India ("we", "us"). Contact: <span class="fill">FILL-IN: support@your-domain</span>.</p>
+    {{fill "operator_name" "legal name of the operator"}}, {{fill "operator_address" "registered address"}},
+    India ("we", "us"). Contact: {{fill "support_email" "support@your-domain"}}.</p>
 
   <h2 id="accept">2. Accepting these terms</h2>
   <p>By signing in to or using the service you accept these terms and our <a href="privacy.html">Privacy Policy</a>.
@@ -146,7 +146,7 @@
   <ul>
     <li>Each farm is on a plan with limits (for example members, area, plants, file storage and sensors). When a limit
       is reached, the app says so and new items of that kind cannot be added until the plan changes.</li>
-    <li>Prices and payment terms: <span class="fill">FILL-IN: free / prices, billing period, how to pay, refunds, taxes (GST)</span>.</li>
+    <li>Prices and payment terms: {{fill "prices_terms" "free / prices, billing period, how to pay, refunds, taxes (GST)"}}.</li>
     <li>When a plan's end date passes, the farm has <strong>14 days of grace</strong> with a reminder in the app. After
       that the farm is read-only: members can still sign in, read, export and delete data, but cannot add or change
       records, and devices cannot send readings. Renewing the plan lifts this at once.</li>
@@ -192,7 +192,7 @@
     <li>Otherwise we are not liable for indirect or consequential loss, lost crops, profit, revenue or business, or loss
       caused by data that was entered wrongly, by your devices or networks, or by third-party services.</li>
     <li>Our total liability for all claims in any 12 months is limited to the fees the farm paid us in those 12 months,
-      or <span class="fill">FILL-IN: amount, e.g. ₹5,000</span> if the farm paid nothing.</li>
+      or {{fill "liability_cap" "amount, e.g. ₹5,000"}} if the farm paid nothing.</li>
     <li>You will compensate us for claims from others caused by data you put in the service without the right to, or by
       breaking section 5.</li>
   </ul>
@@ -210,7 +210,7 @@
 
   <h2 id="law">16. Law and disputes</h2>
   <p>These terms are governed by the laws of India. Please write to us first; we try to resolve any problem within 30
-    days. Otherwise the courts at <span class="fill">FILL-IN: city</span> have jurisdiction. If you are a consumer, you
+    days. Otherwise the courts at {{fill "jurisdiction_city" "city"}} have jurisdiction. If you are a consumer, you
     keep the rights and forums consumer law gives you. Questions about personal data can also go to our Grievance
     Officer (Privacy Policy, section 14).</p>
 
@@ -220,8 +220,8 @@
     if you do not agree, you can export your data and delete your account or farm.</p>
 
   <h2 id="contact">18. Contact</h2>
-  <p><span class="fill">FILL-IN: legal name</span>, <span class="fill">FILL-IN: address</span>,
-    <span class="fill">FILL-IN: support@your-domain</span>.</p>
+  <p>{{fill "operator_name" "legal name"}}, {{fill "operator_address" "address"}},
+    {{fill "support_email" "support@your-domain"}}.</p>
 
   <footer>© AcreNoble. This page has no cookies, scripts or trackers.</footer>
 </main>

@@ -6,8 +6,8 @@
   <meta name="description" content="How AcreNoble collects, uses, keeps and deletes personal data.">
   <title>Privacy Policy · AcreNoble</title>
   <!--
-    Hosted with the web app at /privacy.html (frontend/web/ is copied into the build), or anywhere static.
-    Self-contained: no fonts, scripts or trackers. Before publishing, replace every FILL-IN (search the file),
+    Rendered by the API at /privacy.html (backend/internal/legal): each blank takes its value from the admin panel
+    (Admin → Legal pages); a blank one shows as a yellow FILL-IN. Self-contained: no fonts, scripts or trackers.
     and when the policy changes: update "Last updated" and PRIVACY_VERSION (backend env; recorded with consents).
     Facts here mirror docs/compliance/DATA_CATALOG.md and COMPLIANCE.md — change them together.
   -->
@@ -75,9 +75,9 @@
   </nav>
 
   <h2 id="who">1. Who we are</h2>
-  <p>AcreNoble (the app, website and API) is operated by <span class="fill">FILL-IN: legal name of the operator</span>,
-    <span class="fill">FILL-IN: registered address</span>, India ("we", "us"). Contact:
-    <span class="fill">FILL-IN: privacy@your-domain</span>.</p>
+  <p>AcreNoble (the app, website and API) is operated by {{fill "operator_name" "legal name of the operator"}},
+    {{fill "operator_address" "registered address"}}, India ("we", "us"). Contact:
+    {{fill "privacy_email" "privacy@your-domain"}}.</p>
 
   <h2 id="roles">2. Our role and the farm's role</h2>
   <p>Under India's Digital Personal Data Protection Act, 2023 (DPDP Act):</p>
@@ -140,9 +140,9 @@
   <table>
     <thead><tr><th>Provider</th><th>What for</th><th>What they get</th></tr></thead>
     <tbody>
-      <tr><td>Server host (India) <span class="fill">FILL-IN: provider name</span></td><td>Running the app and database</td><td>All stored data (encrypted disks)</td></tr>
+      <tr><td>Server host (India) {{fill "host_provider" "provider name"}}</td><td>Running the app and database</td><td>All stored data (encrypted disks)</td></tr>
       <tr><td>Cloudflare (CDN, security, file storage R2)</td><td>Delivering the app, protecting it from attacks, storing uploaded files and encrypted backups</td><td>Network traffic; uploaded files; encrypted backups</td></tr>
-      <tr><td>Email / SMS provider <span class="fill">FILL-IN: provider names</span></td><td>Sign-in codes and service messages</td><td>Your email address or phone number and the message</td></tr>
+      <tr><td>Email / SMS provider {{fill "messaging_providers" "provider names"}}</td><td>Sign-in codes and service messages</td><td>Your email address or phone number and the message</td></tr>
       <tr><td>Google Firebase Cloud Messaging</td><td>Push notifications, only if you turn them on</td><td>A device token and the notification text</td></tr>
       <tr><td>OpenWeatherMap</td><td>Weather for the farm</td><td>The village or city name once, then only the shared weather point (no personal data)</td></tr>
       <tr><td>Anthropic (Claude)</td><td>"Ask your farm", only if the farm turned it on</td><td>The question and the farm figures needed to answer it; not stored by us, and sent only for the answer</td></tr>
@@ -196,7 +196,7 @@
     <li><strong>A member's access</strong>: a farm owner or manager can remove a member in Settings → Team.</li>
   </ul>
   <h3>Without the app</h3>
-  <p>Email <span class="fill">FILL-IN: privacy@your-domain</span> from the email or phone number on your account, or
+  <p>Email {{fill "privacy_email" "privacy@your-domain"}} from the email or phone number on your account, or
     with your username, and write "Delete my account" (or "Delete my farm", owners only). We confirm who you are,
     then delete as above and reply within 30 days. Workers without a login: ask your farm, or write to us and we will
     pass the request to the farm.</p>
@@ -216,8 +216,8 @@
     owners before it takes effect.</p>
 
   <h2 id="contact">14. Contact and grievances</h2>
-  <p>Grievance Officer: <span class="fill">FILL-IN: name</span>, <span class="fill">FILL-IN: email</span>,
-    <span class="fill">FILL-IN: postal address</span>.</p>
+  <p>Grievance Officer: {{fill "grievance_name" "name"}}, {{fill "grievance_email" "email"}},
+    {{fill "grievance_address" "postal address"}}.</p>
 
   <footer>© AcreNoble. This page has no cookies, scripts or trackers.</footer>
 </main>

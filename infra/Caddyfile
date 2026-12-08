@@ -31,6 +31,10 @@
 	handle /healthz {
 		reverse_proxy api:8080
 	}
+	# Privacy policy and terms: rendered by the API with the operator details from Admin → Legal pages
+	handle /privacy.html /privacy /terms.html /terms {
+		reverse_proxy api:8080
+	}
 
 	# ---- Flutter web (built into this image at /srv) ----
 	handle {

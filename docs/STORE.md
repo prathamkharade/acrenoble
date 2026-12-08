@@ -50,17 +50,19 @@ Source of truth: `docs/compliance/DATA_CATALOG.md`. Answers as of M11:
 | Ads | None |
 
 ## Privacy policy page
-`frontend/web/privacy.html` is copied into the web build and served at `https://<host>/privacy.html` (set as
-`PRIVACY_URL` in `frontend/env/prod.env`). Self-contained, no scripts or trackers; Lighthouse 100 on every category.
-Before publishing replace every highlighted **FILL-IN** (operator legal name and address, contact email, host and
-email/SMS provider names, Grievance Officer) — `grep -n FILL-IN frontend/web/privacy.html` must print nothing. Its
+Rendered by the API at `https://<host>/privacy.html` (Caddy sends `/privacy*` and `/terms*` to it; template
+`backend/internal/legal/templates/privacy.html`; `PRIVACY_URL` in `frontend/env/prod.env`). Self-contained, no scripts
+or trackers; Lighthouse 100 on every category. The operator details (legal name and address, contact emails, host and
+email/SMS providers, Grievance Officer, and for the terms prices, liability cap and court city) are filled in by a
+super admin under **Admin panel → Legal pages**; a blank one shows on the page as a yellow **FILL-IN**, and the tab
+says how many are left — publish only when it says "All 12 details filled". Its
 section **#delete** ("Delete your account or farm", incl. a way without the app) is the web deletion link Play asks
 for: `https://<host>/privacy.html#delete`. It mirrors DATA_CATALOG/COMPLIANCE: change them together.
-**Terms**: `frontend/web/terms.html` at `https://<host>/terms.html` (`TERMS_URL`): accounts and owner duties,
+**Terms**: `backend/internal/legal/templates/terms.html` at `https://<host>/terms.html` (`TERMS_URL`): accounts and owner duties,
 acceptable use, data ownership/export, processing for the farm (DPA terms), plans with the 14-day grace then
 read-only, "not advice" (PHI/REI checks, AI answers), sensors/pumps safety, liability cap, ending the service (30-day
-deletion), Indian law. Lighthouse 100 ×4. FILL-INs: legal name, address, contact, prices/payment, liability amount,
-court city — and have a lawyer read it. Bump `TERMS_VERSION` when it changes.
+deletion), Indian law. Lighthouse 100 ×4. Its details come from Admin → Legal pages too (legal name, address,
+contact, prices/payment, liability amount, court city) — and have a lawyer read it. Bump `TERMS_VERSION` when it changes.
 
 ## Listing
 - Category: Business (Play) / Business or Productivity (App Store). Content rating questionnaire: no user-to-user

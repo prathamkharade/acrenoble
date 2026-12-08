@@ -70,6 +70,11 @@ class AdminRepository {
   Future<Map<String, dynamic>> _patch(String path, Object body) async =>
       (await _dio.patch<Map<String, dynamic>>(path, data: body)).data!;
 
+  // legal pages (privacy policy, terms): operator details; GET is {values, version, missing, fields}
+  Future<Map<String, dynamic>> legal() => _get('/v1/admin/legal');
+  Future<Map<String, dynamic>> saveLegal(Map<String, String?> values, int version) async =>
+      (await _dio.put<Map<String, dynamic>>('/v1/admin/legal', data: {'values': values, 'version': version})).data!;
+
   // farms
   Future<PageData<AdminOrg>> orgs(ListQuery q, String? cursor) async =>
       PageData.fromJson(await _get('/v1/admin/orgs', q.toParams(cursor)), AdminOrg.new);

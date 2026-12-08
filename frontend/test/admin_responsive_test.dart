@@ -6,6 +6,7 @@ import 'package:app/features/admin/data/admin_repository.dart';
 import 'package:app/features/admin/presentation/admin_page.dart';
 import 'package:app/features/auth/application/auth_controller.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,23 +19,80 @@ class _SignedInAdmin extends AuthController {
 const _long = 'Shree Venkateshwara Agro Horticulture Producers';
 
 final _lists = [
-  'Activity type', 'Asset type', 'Blocked cell reason', 'Conservation practice', 'Drainage', 'Expense category',
-  'Feature type', 'Field status', 'Grade', 'Growth stage', 'Irrigation method', 'Item category', 'Job',
-  'Land ownership', 'Planting method', 'Season', 'Skill', 'Slope', 'Soil type', 'Test parameter', 'Document type',
-  'Absence reason', 'Waste stream', 'Waste handling', 'Certification',
+  'Activity type',
+  'Asset type',
+  'Blocked cell reason',
+  'Conservation practice',
+  'Drainage',
+  'Expense category',
+  'Feature type',
+  'Field status',
+  'Grade',
+  'Growth stage',
+  'Irrigation method',
+  'Item category',
+  'Job',
+  'Land ownership',
+  'Planting method',
+  'Season',
+  'Skill',
+  'Slope',
+  'Soil type',
+  'Test parameter',
+  'Document type',
+  'Absence reason',
+  'Waste stream',
+  'Waste handling',
+  'Certification',
 ];
 
 class _Repo extends AdminRepository {
   _Repo() : super(Dio());
   @override
+  Future<Map<String, dynamic>> legal() async => {
+    'values': {'operator_name': '$_long Private Limited', 'prices_terms': '$_long. ' * 6},
+    'version': 2,
+    'missing': ['x', 'y'],
+    'fields': [
+      for (final k in [
+        'operator_name',
+        'operator_address',
+        'privacy_email',
+        'grievance_name',
+        'prices_terms',
+        'liability_cap',
+        'jurisdiction_city',
+      ])
+        {'key': k, 'max': 2000, 'pages': 'both'},
+    ],
+  };
+  @override
   Future<PageData<AdminOrg>> orgs(ListQuery q, String? cursor) async => const PageData([
-    AdminOrg({'id': 'o1', 'code': 'venkateshwaraagro', 'name': _long, 'status': 'active', 'plan_id': 'p1', 'members': 23,
-      'version': 1, 'plan_expires_at': '2027-03-31T00:00:00Z'}),
+    AdminOrg({
+      'id': 'o1',
+      'code': 'venkateshwaraagro',
+      'name': _long,
+      'status': 'active',
+      'plan_id': 'p1',
+      'members': 23,
+      'version': 1,
+      'plan_expires_at': '2027-03-31T00:00:00Z',
+    }),
   ]);
   @override
   Future<List<Plan>> plans() async => const [
-    Plan({'id': 'p1', 'code': 'standard', 'name': 'Standard (100 acres, 25 members)', 'max_members': 25,
-      'max_plants': 100000, 'max_area_m2': 404685.64224, 'storage_mb': 2000, 'orgs': 1234, 'active': true, 'version': 1}),
+    Plan({
+      'id': 'p1',
+      'code': 'standard',
+      'name': 'Standard (100 acres, 25 members)',
+      'max_members': 25,
+      'max_plants': 100000,
+      'max_area_m2': 404685.64224,
+      'storage_mb': 2000,
+      'orgs': 1234,
+      'active': true,
+      'version': 1,
+    }),
   ];
   @override
   Future<List<Map<String, dynamic>>> owners(String orgId) async => [
@@ -46,18 +104,35 @@ class _Repo extends AdminRepository {
   ];
   @override
   Future<PageData<CatalogItem>> catalog(ListQuery q, String? cursor) async => const PageData([
-    CatalogItem({'id': 'c1', 'kind': 'pesticide', 'name': 'Imidacloprid 17.8% SL systemic insecticide', 'brand': 'Confidor',
-      'status': 'pending', 'reg_status': 'registered', 'origin_org_id': 'o1', 'version': 1}),
+    CatalogItem({
+      'id': 'c1',
+      'kind': 'pesticide',
+      'name': 'Imidacloprid 17.8% SL systemic insecticide',
+      'brand': 'Confidor',
+      'status': 'pending',
+      'reg_status': 'registered',
+      'origin_org_id': 'o1',
+      'version': 1,
+    }),
   ]);
   @override
   Future<List<Map<String, dynamic>>> lookupLists() async => [
-    for (final n in _lists) {'key': n.toLowerCase().replaceAll(' ', '_'), 'names': {'en': n}, 'version': 1},
+    for (final n in _lists)
+      {
+        'key': n.toLowerCase().replaceAll(' ', '_'),
+        'names': {'en': n},
+        'version': 1,
+      },
   ];
   @override
   Future<List<LookupValue>> lookupValues(String key) async => [
     for (var i = 0; i < 12; i++)
-      LookupValue({'id': 'v$i', 'code': 'value_$i', 'labels': {'en': 'Value $i of $key with a long label', 'hi': 'मान $i'},
-        'active': true}),
+      LookupValue({
+        'id': 'v$i',
+        'code': 'value_$i',
+        'labels': {'en': 'Value $i of $key with a long label', 'hi': 'मान $i'},
+        'active': true,
+      }),
   ];
 }
 
@@ -174,11 +249,26 @@ void main() {
         _onScreen(f, label);
       }
     },
+    'Legal pages': (t) async {
+      await _tab(t, 'Legal pages');
+      _onScreen(find.byKey(const Key('legal-status')), 'what is still blank');
+      _onScreen(find.byKey(const Key('legal-save')), 'save');
+      final last = find.byKey(const Key('legal-jurisdiction_city'));
+      for (var i = 0; i < 40 && last.hitTestable().evaluate().isEmpty; i++) {
+        // from the page margin: a drag that starts on the long multi-line field scrolls that field instead
+        final r = t.getRect(find.byKey(const Key('legal-list')));
+        await t.dragFrom(Offset(r.left + 4, r.center.dy), const Offset(0, -100));
+        await t.pumpAndSettle();
+      }
+      _onScreen(find.byKey(const Key('legal-jurisdiction_city')), 'last field reachable');
+      _onScreen(find.byKey(const Key('legal-save')), 'save still reachable');
+    },
     'Plans': (t) async {
       await _tab(t, 'Plans');
       expect(find.textContaining('Standard (100 acres'), findsOneWidget);
     },
   };
+  setUpAll(() => dotenv.loadFromString(envString: 'PRIVACY_URL=https://x/privacy.html'));
   for (final s in _sizes.entries) {
     for (final c in cases.entries) {
       for (final scale in [1.0, 1.5]) {

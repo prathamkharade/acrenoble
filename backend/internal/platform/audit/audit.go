@@ -39,6 +39,7 @@ const (
 	LookupChanged        = "lookup.changed"
 	RefDataChanged       = "refdata.changed"
 	PlanChanged          = "plan.changed"
+	LegalChanged         = "legal.changed"
 	OrgSettingsChanged   = "org.settings_changed"
 	OrgDeletionRequested = "org.deletion_requested"
 	OrgDeletionCancelled = "org.deletion_cancelled"
