@@ -45,9 +45,18 @@ Source of truth: `docs/compliance/DATA_CATALOG.md`. Answers as of M11:
 | Health, contacts, messages, browsing | Not collected |
 | Shared with third parties | No selling, no ads, no analytics SDKs. Processors: hosting (India VPS), Cloudflare (CDN), R2 (files), email/SMS provider for sign-in codes, Firebase Cloud Messaging (push token, when push is on), Anthropic (only the "Ask your farm" question, when the org turned it on; not stored) |
 | Encrypted in transit | Yes (TLS everywhere) |
-| Users can ask for deletion | Yes: in the app — Settings → Delete account (any user; 30-day grace), Settings → Delete farm (owner: the whole farm and every member account, typed farm code, 30-day grace, cancellable); an owner also removes members. Play also asks for a web link to request deletion: add one to the privacy policy page (owner's task, not built) |
+| Users can ask for deletion | Yes: in the app — Settings → Delete account (any user; 30-day grace), Settings → Delete farm (owner: the whole farm and every member account, typed farm code, 30-day grace, cancellable); an owner also removes members. Web link for Play: `https://<host>/privacy.html#delete` |
 | Children | Not for children: every account is confirmed 18+ by the owner who creates it |
 | Ads | None |
+
+## Privacy policy page
+`frontend/web/privacy.html` is copied into the web build and served at `https://<host>/privacy.html` (set as
+`PRIVACY_URL` in `frontend/env/prod.env`). Self-contained, no scripts or trackers; Lighthouse 100 on every category.
+Before publishing replace every highlighted **FILL-IN** (operator legal name and address, contact email, host and
+email/SMS provider names, Grievance Officer) — `grep -n FILL-IN frontend/web/privacy.html` must print nothing. Its
+section **#delete** ("Delete your account or farm", incl. a way without the app) is the web deletion link Play asks
+for: `https://<host>/privacy.html#delete`. It mirrors DATA_CATALOG/COMPLIANCE: change them together. A terms page
+(`TERMS_URL`) is still to be written.
 
 ## Listing
 - Category: Business (Play) / Business or Productivity (App Store). Content rating questionnaire: no user-to-user

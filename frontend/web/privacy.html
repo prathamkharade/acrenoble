@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="How AcreNoble collects, uses, keeps and deletes personal data.">
+  <title>Privacy Policy · AcreNoble</title>
+  <!--
+    Hosted with the web app at /privacy.html (frontend/web/ is copied into the build), or anywhere static.
+    Self-contained: no fonts, scripts or trackers. Before publishing, replace every FILL-IN (search the file),
+    and when the policy changes: update "Last updated" and PRIVACY_VERSION (backend env; recorded with consents).
+    Facts here mirror docs/compliance/DATA_CATALOG.md and COMPLIANCE.md — change them together.
+  -->
+  <style>
+    :root { --brand: #1E6B3A; --ink: #1c1b1f; --muted: #555; --bg: #FBF8F2; --card: #fff; --line: #e4dfd5; }
+    @media (prefers-color-scheme: dark) {
+      :root { --brand: #7cc796; --ink: #e6e1e5; --muted: #b0aab4; --bg: #121318; --card: #1c1d23; --line: #33343b; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink);
+      font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", sans-serif; }
+    main { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; }
+    h1 { color: var(--brand); font-size: 1.9rem; line-height: 1.2; margin: 0 0 4px; }
+    h2 { font-size: 1.25rem; margin: 36px 0 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+    h3 { font-size: 1.05rem; margin: 20px 0 4px; }
+    p, li { max-width: 68ch; }
+    a { color: var(--brand); }
+    .meta { color: var(--muted); margin: 0 0 24px; }
+    .summary { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 4px 20px; }
+    table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: .95rem; }
+    th, td { text-align: left; vertical-align: top; padding: 8px; border-bottom: 1px solid var(--line); }
+    th { font-weight: 600; }
+    .scroll { overflow-x: auto; }
+    .fill { background: #ffe08a; color: #1c1b1f; padding: 0 4px; border-radius: 4px; font-weight: 600; }
+    nav ol { padding-left: 20px; columns: 2; column-gap: 32px; }
+    @media (max-width: 560px) { nav ol { columns: 1; } }
+    footer { margin-top: 48px; color: var(--muted); font-size: .9rem; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Privacy Policy</h1>
+  <p class="meta">AcreNoble · Last updated: 8 December 2026 · Version 2026-12-08</p>
+
+  <section class="summary" aria-label="Summary">
+    <h2 style="border: 0; margin-top: 12px">In short</h2>
+    <ul>
+      <li>AcreNoble is a farm-management app. A farm (the <strong>organisation</strong>) decides what records to
+        keep about its work, money and people; we store and process them for the farm.</li>
+      <li>We do <strong>not</strong> sell data, show ads, use advertising or analytics SDKs, or track your location.</li>
+      <li>Your data is stored on servers in <strong>India</strong>.</li>
+      <li>You can download your data and delete your account in the app (Settings). A farm owner can delete the
+        whole farm. Deleted data is erased after 30 days.</li>
+    </ul>
+  </section>
+
+  <nav aria-label="Contents">
+    <h2>Contents</h2>
+    <ol>
+      <li><a href="#who">Who we are</a></li>
+      <li><a href="#roles">Our role and the farm's role</a></li>
+      <li><a href="#data">What we collect</a></li>
+      <li><a href="#not">What we do not collect</a></li>
+      <li><a href="#use">Why we use it</a></li>
+      <li><a href="#share">Who we share it with</a></li>
+      <li><a href="#where">Where it is stored</a></li>
+      <li><a href="#keep">How long we keep it</a></li>
+      <li><a href="#rights">Your rights</a></li>
+      <li><a href="#delete">Delete your account or farm</a></li>
+      <li><a href="#security">Security</a></li>
+      <li><a href="#children">Children</a></li>
+      <li><a href="#changes">Changes</a></li>
+      <li><a href="#contact">Contact and grievances</a></li>
+    </ol>
+  </nav>
+
+  <h2 id="who">1. Who we are</h2>
+  <p>AcreNoble (the app, website and API) is operated by <span class="fill">FILL-IN: legal name of the operator</span>,
+    <span class="fill">FILL-IN: registered address</span>, India ("we", "us"). Contact:
+    <span class="fill">FILL-IN: privacy@your-domain</span>.</p>
+
+  <h2 id="roles">2. Our role and the farm's role</h2>
+  <p>Under India's Digital Personal Data Protection Act, 2023 (DPDP Act):</p>
+  <ul>
+    <li><strong>Farm owners</strong> (who sign up with us): we are the <em>Data Fiduciary</em> for your account
+      and for running the service.</li>
+    <li><strong>Members and workers</strong> of a farm: the farm decides what is recorded about you (tasks,
+      attendance, wages). The farm is the Data Fiduciary for those records and we process them on its behalf
+      under our terms with the farm. Questions about those records go first to your farm; we help the farm answer.</li>
+  </ul>
+  <p>If you are in the European Union, the same roles apply under the GDPR (controller / processor).</p>
+
+  <h2 id="data">3. What we collect</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Data</th><th>Examples</th><th>Where it comes from</th></tr></thead>
+    <tbody>
+      <tr><td>Account</td><td>Name, username (<code>farmcode.login</code>), password (stored only as a one-way hash), email or phone if added, language, notification choices</td><td>You or your farm owner</td></tr>
+      <tr><td>Farm membership</td><td>Your farm, role, job title, which farms or fields you may see, who you report to</td><td>Farm owner or manager</td></tr>
+      <tr><td>Farm records</td><td>Fields, plots, plants, crops, tasks and notes, observations, harvests, stock, machines, meters and sensor readings, weather, documents and photos you upload</td><td>Farm members</td></tr>
+      <tr><td>Workers (people without a login)</td><td>Name, job, skills, joining dates, phone and emergency contact (optional; encrypted), wage rate, attendance, advances, wages and repayments</td><td>The farm</td></tr>
+      <tr><td>Business records</td><td>Suppliers and buyers (name, contact person, phone encrypted), purchases, sales, payments, expenses, budgets</td><td>The farm</td></tr>
+      <tr><td>Farm place (optional)</td><td>A village or city the owner types, turned once into a shared weather point about 11 km wide</td><td>Farm owner</td></tr>
+      <tr><td>Device and security</td><td>Sign-in sessions (device type, shortened and hashed IP address), security events, push-notification token if you turn notifications on</td><td>Your device</td></tr>
+      <tr><td>Change history</td><td>Who changed which record and when</td><td>The app</td></tr>
+      <tr><td>Consents</td><td>What you agreed to and when, with the policy version</td><td>You</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2 id="not">4. What we do not collect</h2>
+  <ul>
+    <li>No GPS or device location. Location data inside uploaded photos (EXIF/GPS) is removed.</li>
+    <li>No bank, card, UPI or government ID numbers. No addresses (only an optional village or city name).</li>
+    <li>No health or medical details (incident records say not to enter them).</li>
+    <li>No contacts, messages, browsing history or advertising identifiers.</li>
+    <li>The app asks you not to upload photos of people.</li>
+  </ul>
+
+  <h2 id="use">5. Why we use it</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Purpose</th><th>Basis</th></tr></thead>
+    <tbody>
+      <tr><td>Running the service the farm signed up for: records, reports, insights, reminders and alerts</td><td>Contract with the farm; the purpose you gave the data for</td></tr>
+      <tr><td>Signing you in, keeping accounts secure, preventing abuse</td><td>Legitimate use for security</td></tr>
+      <tr><td>Sending sign-in codes and service emails or SMS</td><td>Contract</td></tr>
+      <tr><td>Push notifications (alerts, morning summary, tasks moved to you)</td><td>Your choice: on or off per type in Settings → Notifications</td></tr>
+      <tr><td>"Ask your farm" questions answered by AI</td><td>Only if the farm owner turned it on after reading a notice</td></tr>
+      <tr><td>Product news, usage statistics, crash reports</td><td>Only with your consent (off by default; Settings → Privacy). We do not currently use any analytics or crash-reporting service</td></tr>
+      <tr><td>Keeping records the law requires (processing logs, business records)</td><td>Legal obligation</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2 id="share">6. Who we share it with</h2>
+  <p>We never sell personal data. Inside a farm, people see what their role allows (for example, amounts are
+    hidden from roles without money access). We use these service providers, only for the purpose stated:</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Provider</th><th>What for</th><th>What they get</th></tr></thead>
+    <tbody>
+      <tr><td>Server host (India) <span class="fill">FILL-IN: provider name</span></td><td>Running the app and database</td><td>All stored data (encrypted disks)</td></tr>
+      <tr><td>Cloudflare (CDN, security, file storage R2)</td><td>Delivering the app, protecting it from attacks, storing uploaded files and encrypted backups</td><td>Network traffic; uploaded files; encrypted backups</td></tr>
+      <tr><td>Email / SMS provider <span class="fill">FILL-IN: provider names</span></td><td>Sign-in codes and service messages</td><td>Your email address or phone number and the message</td></tr>
+      <tr><td>Google Firebase Cloud Messaging</td><td>Push notifications, only if you turn them on</td><td>A device token and the notification text</td></tr>
+      <tr><td>OpenWeatherMap</td><td>Weather for the farm</td><td>The village or city name once, then only the shared weather point (no personal data)</td></tr>
+      <tr><td>Anthropic (Claude)</td><td>"Ask your farm", only if the farm turned it on</td><td>The question and the farm figures needed to answer it; not stored by us, and sent only for the answer</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>We may also disclose data when Indian law or a valid order of a court or authority requires it.</p>
+
+  <h2 id="where">7. Where it is stored</h2>
+  <p>The database and app servers are in India (Mumbai or Bengaluru). Cloudflare's network delivers the app from the
+    location nearest to you; uploaded files and backups are stored by Cloudflare R2 in its Asia-Pacific region.</p>
+
+  <h2 id="keep">8. How long we keep it</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Data</th><th>Kept for</th></tr></thead>
+    <tbody>
+      <tr><td>Your account</td><td>Until you or your farm delete it, then 30 days (you can cancel by signing in), then erased</td></tr>
+      <tr><td>Farm records, workers, money records</td><td>While the farm uses AcreNoble; when the owner deletes the farm, 30 days, then erased</td></tr>
+      <tr><td>Change history</td><td>3 years (Indian law asks for processing logs of at least one year), or until the farm is deleted</td></tr>
+      <tr><td>Security events</td><td>1 year</td></tr>
+      <tr><td>Sign-in sessions</td><td>30 days after they end</td></tr>
+      <tr><td>Sign-in codes</td><td>1 day (stored only as a hash)</td></tr>
+      <tr><td>Push-notification tokens</td><td>Until you sign out, turn push off, or 270 days without use</td></tr>
+      <tr><td>Backups</td><td>Encrypted; deleted data disappears from backups within about 2 months</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2 id="rights">9. Your rights</h2>
+  <ul>
+    <li><strong>Access and a copy</strong>: Settings → Download my data (a JSON file of your account and the records about you).
+      Farm owners can also export the farm's records as CSV.</li>
+    <li><strong>Correction</strong>: ask your farm owner or manager (they can change your name, role and the farm's records), or write to us.</li>
+    <li><strong>Erasure</strong>: see <a href="#delete">section 10</a>.</li>
+    <li><strong>Withdraw consent</strong>: switch it off in Settings → Privacy or Settings → Notifications at any time.</li>
+    <li><strong>Grievance redressal</strong>: contact our Grievance Officer (<a href="#contact">section 14</a>). We reply within
+      30 days. If you are not satisfied, you may complain to the Data Protection Board of India.</li>
+    <li><strong>Nominate</strong> a person to exercise these rights if you die or cannot act: write to us.</li>
+  </ul>
+
+  <h2 id="delete">10. Delete your account or farm</h2>
+  <h3>In the app</h3>
+  <ul>
+    <li><strong>Your account</strong>: Settings → Delete account, then type DELETE. You are signed out everywhere. After 30
+      days your account is erased; signing in before then cancels the deletion. Records you made for your farm stay with
+      the farm (they are its business records), without your account.</li>
+    <li><strong>The whole farm</strong> (owner only): Settings → Delete farm, then type the farm code. Export what you need
+      first. After 30 days everything is erased: records, files, workers, money records and every member's account.
+      You can cancel before then.</li>
+    <li><strong>A member's access</strong>: a farm owner or manager can remove a member in Settings → Team.</li>
+  </ul>
+  <h3>Without the app</h3>
+  <p>Email <span class="fill">FILL-IN: privacy@your-domain</span> from the email or phone number on your account, or
+    with your username, and write "Delete my account" (or "Delete my farm", owners only). We confirm who you are,
+    then delete as above and reply within 30 days. Workers without a login: ask your farm, or write to us and we will
+    pass the request to the farm.</p>
+
+  <h2 id="security">11. Security</h2>
+  <p>Traffic is encrypted (HTTPS). Passwords are stored as Argon2id hashes; phone numbers and other sensitive fields are
+    encrypted in the database; backups are encrypted. Staff access needs two-factor sign-in and is logged. Every farm's
+    data is kept apart, and each role only sees what it is allowed to. If a breach affects you, we will tell you and the
+    Data Protection Board as the law requires.</p>
+
+  <h2 id="children">12. Children</h2>
+  <p>AcreNoble is not for children. Every account is created by a farm owner who confirms the person is 18 or older.
+    If you believe a child's data was entered, write to us and we will delete it.</p>
+
+  <h2 id="changes">13. Changes</h2>
+  <p>We will post changes here with a new date. If a change affects what we do with your data, we will tell farm
+    owners before it takes effect.</p>
+
+  <h2 id="contact">14. Contact and grievances</h2>
+  <p>Grievance Officer: <span class="fill">FILL-IN: name</span>, <span class="fill">FILL-IN: email</span>,
+    <span class="fill">FILL-IN: postal address</span>.</p>
+
+  <footer>© AcreNoble. This page has no cookies, scripts or trackers.</footer>
+</main>
+</body>
+</html>

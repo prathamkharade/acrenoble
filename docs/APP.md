@@ -612,8 +612,11 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   TestOrgDeletionM11) + vet; Flutter 2795/2795 incl. m11_test; analyze clean; size budget green; Android e2e: run 1 failed (401 on an API step, not reproduced), run 2 cut off by an outer timeout, run 3 passed (8.8 min on this machine, was ~2.5).
 - Next: **M12** (later: livestock). Before launch (owner): buy the India VPS, follow DEPLOYMENT.md, set
   `DEMO_ENABLED/DEMO_PASSWORD`, make the Play upload key, fill the Play forms from STORE.md.
-- Not done in M11, said plainly: Lighthouse was not run (no Lighthouse/Chrome tooling here; the size budget is the
-  automated check); no deploy (no server or credentials); iOS (no Mac).
+- M11 follow-up (2026-12-08): Lighthouse run (results in FRONTEND.md#web-performance): app perf 0 → mobile 58 /
+  desktop 72 after giving the splash real text (Flutter's canvas had no LCP); a11y 100. Latin Noto Sans subset
+  (≈ 620 → 165 KB per weight), `web/robots.txt`. Privacy policy page `frontend/web/privacy.html` (DPDP Act roles,
+  data, processors, retention, rights, deletion without the app at `#delete`, Grievance Officer) — Lighthouse 100 ×4;
+  owner fills the FILL-IN placeholders. Still open: terms page; no deploy (no server or credentials); iOS (no Mac).
 - Push not verified live: needs the user's Firebase project (service-account key for the server, client values and
   the web push VAPID public key in `env/*.env`).
 - Open TODOs: (31) M10b scope cuts: interlock editor and command history done in M10c-B7 (device page); per-device

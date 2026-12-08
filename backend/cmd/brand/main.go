@@ -150,6 +150,7 @@ func main() {
 			edit{regexp.MustCompile(`<meta name="description" content="[^"]*">`), `<meta name="description" content="` + esc(b.Tagline) + `">`},
 			edit{regexp.MustCompile(`<meta name="theme-color" content="[^"]*">`), `<meta name="theme-color" content="` + primary + `">`},
 			edit{regexp.MustCompile(`--brand: #[0-9A-Fa-f]{6};`), "--brand: " + primary + ";"},
+			edit{regexp.MustCompile(`<div class="name">[^<]*</div>`), `<div class="name">` + esc(b.Name) + `</div>`},
 		),
 		rewrite(p("frontend/web/manifest.json"),
 			edit{regexp.MustCompile(`"name": "[^"]*"`), `"name": "` + b.Name + `"`},

@@ -74,7 +74,18 @@ enforces it. Staff-only screens are English-only (farmer-facing strings stay in 
    deferred `*.part.js` and all code vs. limits set in M11); raise a limit only on purpose.
 9. SEO/marketing pages: keep them as static HTML (any static site) at `/`, and mount the Flutter app at `/app`
    (`flutter build web --base-href /app/`) — Flutter web is not crawl-friendly.
-Fonts: bundle your font in `assets/fonts` (pubspec) — never fetch Google Fonts at runtime.
+Fonts: bundle your font in `assets/fonts` (pubspec) — never fetch Google Fonts at runtime. The Latin Noto Sans is
+subset (`tool/subset_fonts.sh`: Latin, punctuation, ₹, arrows/math; no Cyrillic/Greek/Vietnamese) — ≈ 620 → 165 KB
+per weight, on web and in the APK.
+
+**Lighthouse (M11, 2026-12-08, Lighthouse 12, local release build, gzip):** app `/` mobile perf 58 · a11y 100 ·
+best practices 82 · SEO 63; desktop perf 72. `/privacy.html` 100 · 100 · 100 · 100. Before the M11 fixes the app scored
+perf 0: Flutter paints on a canvas, so Lighthouse found no Largest Contentful Paint (`NO_LCP`); the splash now has the
+app name as real text. Known and accepted: SEO 63 is `robots.txt` `Disallow: /` (the app is behind a sign-in; only
+`/privacy.html` and `/terms` are indexable); mobile TBT ≈ 1.4 s and time-to-interactive come from starting the Flutter
+engine on a throttled phone; "deprecated APIs" are inside the engine (SharedArrayBuffer without
+`Cross-Origin-Embedder-Policy` — not set, because COEP could block cross-origin media from R2; skwasm runs single-threaded).
+Re-run against a deployed URL: `npx lighthouse@12 https://<host>/ --only-categories=performance,accessibility,best-practices,seo`.
 
 ## Offline
 - **Reads**: repositories cache the first page per query and individual records (`LocalCache`, Hive). When the
