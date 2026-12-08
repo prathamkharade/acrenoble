@@ -43,6 +43,8 @@ String ymd(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.d
 
 /// Opens [RecordForm] full screen. Returns the body to send (create: every set field; edit: only changed
 /// fields, cleared ones as null), `{'_delete': true}` when the user chose Delete, or null on cancel.
+/// [initial] without [creating] means editing that row; pass `creating: true` to prefill a new record with defaults
+/// (every set field is then returned and create-only fields are shown).
 Future<Map<String, dynamic>?> showRecordForm(
   BuildContext context, {
   required String title,
@@ -50,11 +52,18 @@ Future<Map<String, dynamic>?> showRecordForm(
   Map<String, dynamic>? initial,
   bool canDelete = false,
   String keyPrefix = 'form',
+  bool creating = false,
 }) => Navigator.of(context).push<Map<String, dynamic>>(
   MaterialPageRoute(
     fullscreenDialog: true,
-    builder: (_) =>
-        RecordForm(title: title, fields: fields, initial: initial, canDelete: canDelete, keyPrefix: keyPrefix),
+    builder: (_) => RecordForm(
+      title: title,
+      fields: fields,
+      initial: initial,
+      canDelete: canDelete,
+      keyPrefix: keyPrefix,
+      creating: creating,
+    ),
   ),
 );
 
@@ -67,8 +76,11 @@ class RecordForm extends StatefulWidget {
     this.initial,
     this.canDelete = false,
     this.keyPrefix = 'form',
+    this.creating = false,
   });
 
+  /// A new record prefilled from [initial] (defaults), not an edit of it.
+  final bool creating;
   final String title;
   final List<FieldSpec> fields;
   final Map<String, dynamic>? initial;
@@ -86,7 +98,7 @@ class _RecordFormState extends State<RecordForm> {
   final _options = <String, FieldOptions>{};
   final _loadErrors = <String, bool>{};
 
-  bool get _editing => widget.initial != null;
+  bool get _editing => widget.initial != null && !widget.creating;
 
   List<FieldSpec> get _shown => [
     for (final f in widget.fields)

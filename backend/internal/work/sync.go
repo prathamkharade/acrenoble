@@ -50,7 +50,7 @@ func (m *Module) sync(c fiber.Ctx) error {
 			}
 		}
 		sc, sargs := where(a, e, true, 5)
-		row := rowJSON
+		row := e.rowExpr()
 		if t == "activities" { // extra places and cost lines ride along, so the task page works offline (M10c-B11)
 			row = "(" + rowJSON + ") || jsonb_build_object('lines', " + linesExpr(a, "t.id", "t.org_id") + ")"
 		}

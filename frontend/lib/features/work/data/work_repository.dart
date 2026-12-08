@@ -223,6 +223,20 @@ class WorkRepository {
     }
   }
 
+  /// Many animals of one group in one request (`POST /v1/animal-bulk/:group`: add / event / status) through the
+  /// Outbox, so a flock can be added or vaccinated offline. Returns the server answer ({changed, first_tag,
+  /// last_tag}) or null when queued.
+  Future<Map<String, dynamic>?> animalBulk(String groupId, Map<String, dynamic> body) async {
+    try {
+      return await _outbox.send('POST', '/v1/animal-bulk/$groupId', {
+        'device_time': DateTime.now().toUtc().toIso8601String(),
+        ...body,
+      });
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
+
   /// Inputs, labour, machine and resource lines of a task (GET /v1/activity-lines/:id + /v1/activity-inputs/:id),
   /// cached for offline reading.
   Future<Map<String, dynamic>> lines(String activityId) async {

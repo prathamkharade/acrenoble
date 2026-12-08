@@ -37,6 +37,9 @@ import 'package:app/features/harvest/presentation/sale_page.dart';
 import 'package:app/features/insights/data/insights_repository.dart';
 import 'package:app/features/insights/presentation/ask_page.dart';
 import 'package:app/features/insights/presentation/insights_page.dart';
+import 'package:app/features/livestock/presentation/animal_page.dart';
+import 'package:app/features/livestock/presentation/group_page.dart';
+import 'package:app/features/livestock/presentation/livestock_page.dart';
 import 'package:app/features/media/media_page.dart';
 import 'package:app/features/money/data/money_repository.dart';
 import 'package:app/features/money/presentation/money_page.dart';
@@ -84,6 +87,39 @@ import 'team_test.dart' show FakeTeam;
 
 const _long = 'Spray the whole north orchard block against mango hopper before the rain';
 
+/// The page's vertical list (a TabBarView is a horizontal Scrollable too).
+final _vertical = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).first;
+
+Map<String, dynamic> _animal(String id) => {
+  'id': id,
+  'tag': 'IN-27-0412-00${id.length}$id',
+  'name': 'Lakshmi Gauri Kamdhenu $id',
+  'sex': 'f',
+  'status': 'pregnant',
+  'version': 1,
+  'farm_id': 'f1',
+  'group_id': 'g1',
+  'species_id': 's1',
+  'born_on': '2019-03-01',
+  'born_on_est': true,
+  'last_weight_kg': 412.5,
+  'sire_text': 'HF-AI-778 (Sabarmati semen station)',
+  'dam_id': 'an9',
+  'notes': _long,
+};
+
+Map<String, dynamic> _group(String id) => {
+  'id': id,
+  'name': 'Milking herd north shed $_long',
+  'kind': 'herd',
+  'farm_id': 'f1',
+  'species_id': 's1',
+  'started_on': '2024-04-01',
+  'animal_count': 24500,
+  'notes': _long,
+  'version': 1,
+};
+
 Map<String, dynamic> _task(String id, {Map<String, dynamic>? chem}) => {
   'id': id,
   'title': '$_long $id',
@@ -106,7 +142,14 @@ class _Work extends WorkRepository {
   });
   @override
   Future<PageData<WorkRow>> list(String table, ListQuery q, String? cursor, {Map<String, String> extra = const {}}) async =>
-      PageData([WorkRow(_task('w1')), WorkRow({..._task('w2'), 'name': _long, 'kind': 'disease', 'date': '2026-12-06', 'severity': 4})]);
+      switch (table) {
+        // M12-B1 follow-up
+        'animals' => cursor == null
+            ? PageData([for (var i = 1; i <= 12; i++) WorkRow(_animal('an$i'))], hasMore: true, nextCursor: 'c')
+            : PageData([for (var i = 13; i <= 20; i++) WorkRow(_animal('an$i'))]),
+        'animal_groups' => PageData([WorkRow(_group('g1')), WorkRow({..._group('g2'), 'kind': 'flock', 'head_count': 24500})]),
+        _ => PageData([WorkRow(_task('w1')), WorkRow({..._task('w2'), 'name': _long, 'kind': 'disease', 'date': '2026-12-06', 'severity': 4})]),
+      };
   @override
   Future<List<Map<String, dynamic>>> pickOptions(String path) async => [
     {'id': 'o1', 'name': 'Option with a long name $_long', 'unit': 'kg'},
@@ -114,6 +157,8 @@ class _Work extends WorkRepository {
   // M10c-B6
   @override
   Future<WorkRow> get(String table, String id) async => WorkRow(switch (table) {
+    'animals' => _animal(id),
+    'animal_groups' => _group(id),
     'crop_batches' => {'id': id, 'name': 'Mango 2026 $_long', 'status': 'harvesting', 'farm_id': 'f1', 'crop_id': 'cr1',
       'start_date': '2026-06-01', 'expected_harvest': '2027-04-30', 'year': 2026, 'version': 1},
     'observations' => {'id': id, 'kind': 'disease', 'date': '2026-12-06', 'severity': 3, 'count': 1234, 'open': true,
@@ -124,7 +169,11 @@ class _Work extends WorkRepository {
   });
   @override
   Future<List<WorkRow>> children(String table, Map<String, String> filter, {String sort = '-date'}) async => [
-    WorkRow({'id': 'st1', 'stage': 't-spray', 'date': '2026-12-01', 'condition': 3, 'version': 1}),
+    if (table == 'animal_events') ...[
+      WorkRow({'id': 'ev1', 'kind': 'pregnancy_check', 'date': '2026-12-01', 'result': 'Pregnant, about 4 months', 'notes': _long, 'version': 1}),
+      WorkRow({'id': 'ev2', 'kind': 'weight', 'date': '2026-11-01', 'measures': {'weight_kg': 412.5}, 'version': 1}),
+    ] else
+      WorkRow({'id': 'st1', 'stage': 't-spray', 'date': '2026-12-01', 'condition': 3, 'version': 1}),
   ];
   @override
   Future<Map<String, dynamic>> lines(String activityId) async => {
@@ -725,6 +774,13 @@ void main() {
     // M10c-B10
     'Recall (lot)': () => const RecallPage(lotId: 'l1', code: 'L261206-001-12'),
     'Recall (product)': () => const RecallPage(),
+    // M12-B1 livestock
+    'Animals tab': () => const LivestockPage(),
+    'Animals tab: groups': () => const LivestockPage(),
+    'Animal page': () => const AnimalPage(animalId: 'an1'),
+    'Group page: animals + selection': () => const GroupPage(groupId: 'g1'),
+    'Group page: add several': () => const GroupPage(groupId: 'g1'),
+    'Group page: history': () => const GroupPage(groupId: 'g1'),
     // M10c-B9: the last two pages outside the matrix
     'Settings': () => const SettingsPage(),
     'Files': () => const MediaPage(),
@@ -1268,6 +1324,58 @@ void main() {
             await t.tap(find.byType(Tab).at(tab));
             await t.pumpAndSettle();
             if (fab.isNotEmpty) expect(find.byKey(Key(fab)).hitTestable(), findsOneWidget, reason: fab);
+          }
+          if (p.key == 'Animals tab') {
+            expect(find.byKey(const Key('livestock-add-animal')).hitTestable(), findsOneWidget);
+            expect(find.byKey(const Key('animals-left')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Animals tab: groups') {
+            await t.tap(find.byKey(const Key('tab-groups')));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('livestock-add-group')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Animal page') {
+            expect(find.byKey(const Key('animal-record')).hitTestable(), findsOneWidget);
+            for (final k in ['animal-move', 'animal-exit', 'event-ev2']) {
+              await t.scrollUntilVisible(find.byKey(Key(k)), 150, scrollable: find.byType(Scrollable).first);
+              await t.pumpAndSettle();
+            }
+            // scrolled to the end: the last history row sits above the Record button
+            await t.drag(find.byType(Scrollable).first, const Offset(0, -2000));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('event-ev2')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Group page: animals + selection') {
+            await t.scrollUntilVisible(find.byKey(const Key('animal-an1')), 150, scrollable: _vertical);
+            await t.pumpAndSettle();
+            await t.ensureVisible(find.byKey(const Key('animal-an1')));
+            await t.pumpAndSettle();
+            await t.longPress(find.byKey(const Key('animal-an1')));
+            await t.pumpAndSettle();
+            await t.drag(_vertical, const Offset(0, 3000)); // back to the top: "Select all"
+            await t.pumpAndSettle();
+            for (final k in ['select-all', 'bulk-record', 'bulk-move', 'bulk-exit', 'selection-clear']) {
+              expect(find.byKey(Key(k)).hitTestable(), findsOneWidget, reason: k);
+            }
+            await t.tap(find.byKey(const Key('select-all')));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('bulk-exit')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Group page: add several') {
+            await t.scrollUntilVisible(find.byKey(const Key('group-add-several')), 150, scrollable: _vertical);
+            await t.pumpAndSettle();
+            await t.tap(find.byKey(const Key('group-add-several')));
+            await t.pumpAndSettle();
+            await t.enterText(find.byKey(const Key('bulk-count')), '250000');
+            await t.pumpAndSettle();
+            await t.ensureVisible(find.byKey(const Key('bulk-save')));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('bulk-save')).hitTestable(), findsOneWidget);
+          }
+          if (p.key == 'Group page: history') {
+            await t.tap(find.byKey(const Key('group-tab-history')));
+            await t.pumpAndSettle();
+            expect(find.byKey(const Key('event-ev1')).hitTestable(), findsOneWidget);
           }
           if (p.key == 'Record form (all field kinds)') {
             expect(find.byKey(const Key('form-save')).hitTestable(), findsOneWidget);

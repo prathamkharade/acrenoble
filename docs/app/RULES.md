@@ -222,8 +222,12 @@ The code is public, so security must never depend on it being secret.
   Built in B1 as a generic switch: `orgs.modules_on` + `perm.Optional`; while off nobody holds the module's codes.
   Seeded roles: Partner/Manager all, Supervisor view/create/edit, Field worker view/create, Accountant view/export,
   Viewer view (migration 0027 grants them to existing orgs' roles of those names).
-- Two ways to keep animals: **per animal** (cattle, buffalo, goats, sheep: tag required) or **per group count**
-  (poultry flocks, broiler batches: `head_count` changed by birth/purchase/death/sale events). Both can mix.
+- Two ways to keep animals: **per animal** (any species, poultry included, like plants in a plot: tag required) or
+  **per group count** (`head_count` changed by birth/purchase/death/sale events). Both can mix. Per animal works at
+  any flock size: add any number with numbered tags in one request, select animals (or the whole group) and record /
+  move / mark sold or dead for all of them at once (`/v1/animal-bulk`); no limit in the app (decided 2026-12-08).
+- Events are the history: editing or deleting a weighing, move or death recomputes the animal from its remaining
+  events, and a flock's count from the difference; kind and animal/group are fixed once recorded.
 - **Withdrawal periods** (safety, like PHI): a treatment/vaccination with a drug whose label has milk/meat
   withdrawal days sets `withdrawal_*_until`. Milk/eggs recorded for that animal/group inside it are `withheld`
   and are not added to a saleable lot; selling an animal for meat inside it needs a reason (logged).

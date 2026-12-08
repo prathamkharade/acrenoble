@@ -64,7 +64,8 @@ class AnimalPage extends ConsumerWidget {
           child: RefreshIndicator(
             onRefresh: () async => _reload(ref),
             child: ListView(
-              padding: const EdgeInsets.all(Tokens.md),
+              // room below the last row so the Record button never covers it
+              padding: const EdgeInsets.fromLTRB(Tokens.md, Tokens.md, Tokens.md, 96),
               children: [
                 _Details(row: r),
                 if (live && (canCreate || canEdit))
@@ -169,6 +170,7 @@ class EventTimeline extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
     final async = ref.watch(livestockChildrenProvider(('animal_events', filter, id, '-date')));
+    final canEdit = ref.watch(canProvider('livestock.edit'));
     return async.when(
       loading: () => const Padding(padding: EdgeInsets.all(Tokens.md), child: LinearProgressIndicator()),
       error: (e, _) => Text(ApiException.from(e).message),
@@ -183,6 +185,9 @@ class EventTimeline extends ConsumerWidget {
                     leading: Icon(eventIcon(e.kind ?? 'note')),
                     title: Text(eventKindLabel(l, e.kind ?? 'note')),
                     subtitle: Text(_summary(l, e)),
+                    // Edit or delete: the server recomputes what the event changed (weight, group, death, count).
+                    trailing: canEdit && !e.pending ? const Icon(Icons.edit_outlined, size: 18) : null,
+                    onTap: canEdit && !e.pending ? () => LivestockForms(ref, context).editEvent(e) : null,
                   ),
               ],
             ),

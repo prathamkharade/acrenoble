@@ -9,6 +9,7 @@ import 'package:app/features/livestock/presentation/group_page.dart';
 import 'package:app/features/livestock/presentation/livestock_page.dart';
 import 'package:app/features/work/data/work_repository.dart';
 import 'package:app/l10n/gen/app_localizations.dart';
+import 'package:app/shared/widgets/record_form.dart' as rf;
 import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
 import 'package:dio/dio.dart';
 import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
@@ -29,12 +30,34 @@ final _cow = {
   'born_on': '2021-03-01',
   'last_weight_kg': 412.5,
 };
-final _herd = {'id': 'g1', 'name': 'Milking', 'kind': 'herd', 'farm_id': 'f1', 'species_id': 's1', 'version': 1};
+final _herd = {
+  'id': 'g1',
+  'name': 'Milking',
+  'kind': 'herd',
+  'farm_id': 'f1',
+  'species_id': 's1',
+  'version': 1,
+  'animal_count': 1,
+};
 
 class _FakeRepo extends WorkRepository {
   _FakeRepo() : super(Dio(), Outbox(Dio()));
   final lists = <(String, ListQuery)>[];
   final recorded = <(String, Map<String, dynamic>)>[];
+  final bulk = <Map<String, dynamic>>[];
+  final patches = <(String, String, Map<String, dynamic>)>[];
+
+  @override
+  Future<Map<String, dynamic>?> animalBulk(String groupId, Map<String, dynamic> body) async {
+    bulk.add({...body, '_group': groupId});
+    return {'changed': body['count'] ?? 1};
+  }
+
+  @override
+  Future<WorkRow> patch(String table, WorkRow row, Map<String, dynamic> changes) async {
+    patches.add((table, row.id, changes));
+    return WorkRow({...row.json, ...changes});
+  }
 
   @override
   Future<PageData<WorkRow>> list(
@@ -160,24 +183,89 @@ void main() {
     expect(find.textContaining('412.5 kg'), findsWidgets);
   });
 
-  testWidgets('add several: numbered tags, one write each (offline-safe)', (t) async {
+  testWidgets('add several: any number, one bulk request per 100,000, tags padded to the last number', (t) async {
     final repo = await _pump(t, const GroupPage(groupId: 'g1'));
-    expect(find.text('1 animals'), findsOneWidget);
+    expect(find.text('Herd · 1 animals'), findsOneWidget);
     await t.tap(find.byKey(const Key('group-add-several')));
     await t.pumpAndSettle();
-    await t.enterText(find.byKey(const Key('bulk-prefix')), 'M-');
-    await t.enterText(find.byKey(const Key('bulk-first')), '7');
-    await t.enterText(find.byKey(const Key('bulk-count')), '3');
+    await t.enterText(find.byKey(const Key('bulk-prefix')), 'L-');
+    await t.enterText(find.byKey(const Key('bulk-first')), '1');
+    await t.enterText(find.byKey(const Key('bulk-count')), '250000');
     await t.pumpAndSettle();
-    expect(find.text('Tags M-007 to M-009'), findsOneWidget);
+    expect(find.text('Tags L-000001 to L-250000'), findsOneWidget, reason: 'no cap; width of the last number');
     await t.tap(find.byKey(const Key('bulk-save')));
     await t.pumpAndSettle();
-    expect([for (final r in repo.recorded) r.$2['tag']], ['M-007', 'M-008', 'M-009']);
     expect(
-      repo.recorded.every((r) => r.$1 == 'animals' && r.$2['group_id'] == 'g1' && r.$2['species_id'] == 's1'),
-      isTrue,
+      [for (final b in repo.bulk) (b['first'], b['count'], b['width'])],
+      [(1, 100000, 6), (100001, 100000, 6), (200001, 50000, 6)],
     );
-    expect(find.text('3 animals added'), findsOneWidget);
+    expect(repo.bulk.every((b) => b['action'] == 'add' && b['_group'] == 'g1' && b['species_id'] == 's1'), isTrue);
+    expect(repo.recorded, isEmpty, reason: 'not one write per animal');
+    expect(find.text('250000 animals added'), findsOneWidget);
+  });
+
+  testWidgets('select animals: long-press one, bulk record for the selection', (t) async {
+    final repo = await _pump(t, const GroupPage(groupId: 'g1'));
+    await t.longPress(find.text('IN-1001 · Gauri'));
+    await t.pumpAndSettle();
+    expect(find.text('1 selected'), findsOneWidget);
+    expect(find.byKey(const Key('bulk-move')), findsOneWidget);
+    await t.tap(find.byKey(const Key('bulk-record')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('bulk-event-form-kind')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Vaccination').last);
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('bulk-event-form-save')));
+    await t.pumpAndSettle();
+    expect(repo.bulk.single['action'], 'event');
+    expect(repo.bulk.single['kind'], 'vaccination');
+    expect(repo.bulk.single['animal_ids'], ['c1']);
+    expect(find.text('1 selected'), findsNothing, reason: 'selection cleared after the action');
+  });
+
+  testWidgets('a history event can be edited: the new weight is sent as measures', (t) async {
+    final repo = await _pump(t, const AnimalPage(animalId: 'c1'));
+    await t.tap(find.byKey(const Key('event-e1')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('event-edit-weight_kg')), '420');
+    await t.tap(find.byKey(const Key('event-edit-save')));
+    await t.pumpAndSettle();
+    expect(repo.patches.single.$1, 'animal_events');
+    expect(repo.patches.single.$3['measures'], {'weight_kg': 420});
+  });
+
+  testWidgets('a create form prefilled with defaults sends them and shows create-only fields', (t) async {
+    Map<String, dynamic>? out;
+    await t.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+          builder: (c) => TextButton(
+            onPressed: () async => out = await rf.showRecordForm(
+              c,
+              title: 'Add',
+              creating: true,
+              initial: const {'sex': 'f'},
+              fields: const [
+                rf.FieldSpec('tag', 'Tag', rf.FieldKind.text, required: true),
+                rf.FieldSpec('sex', 'Sex', rf.FieldKind.choice, options: [('f', 'Female'), ('m', 'Male')]),
+                rf.FieldSpec('farm_id', 'Farm', rf.FieldKind.text, createOnly: true),
+              ],
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('form-farm_id')), findsOneWidget, reason: 'create-only field shown');
+    await t.enterText(find.byKey(const Key('form-tag')), 'A1');
+    await t.tap(find.byKey(const Key('form-save')));
+    await t.pumpAndSettle();
+    expect(out, {'tag': 'A1', 'sex': 'f'}, reason: 'the untouched default is sent');
   });
 
   testWidgets('Hindi: animal page renders without overflow', (t) async {

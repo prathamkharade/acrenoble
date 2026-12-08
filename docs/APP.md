@@ -215,8 +215,9 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   simulator, demo org gets a small dairy + layer flock, Hindi strings, DATA_CATALOG/COMPLIANCE check. Check: unit
   tests per formula/rule; simulator collar spike → heat alert.
 - **B6 battle test**: Android e2e + screen matrix for every new screen, API e2e for every new endpoint, full regression ×3.
-Open questions for the owner (defaults used until answered): per-animal records for poultry (default: flock count
-only); pig/fish in scope (default: pig yes, fish no); milk sold to a dairy co-op via daily slips (default: buyer party +
+Decided (user, 2026-12-08): animals can be kept **animal by animal for every species, poultry included** (like plants
+in a plot), at any flock size (no cap); a flock may also be kept as a count. Open questions for the owner (defaults
+used until answered): pig/fish in scope (default: pig yes, fish no); milk sold to a dairy co-op via daily slips (default: buyer party +
 daily sale, no co-op integration).
 
 ## Progress
@@ -645,8 +646,21 @@ daily sale, no co-op integration).
   Checks: Go all incl. API e2e on PG 18 (new TestLivestockB1; TestAdminCatalogFlow fixed to use `filter[...]`, it
   only passed while the catalogue fit one page) + vet + govulncheck; Flutter 2801 incl. m12_b1_test; analyze clean;
   Android e2e green (8.8 min; no livestock steps yet: B6).
-  Open TODOs: Android e2e + screen matrix for livestock screens (B6); events are applied on create only (editing a
-  move/death event does not undo it); bulk add is ≤ 200 per go. Next: **M12-B2**.
+- **M12-B1 follow-up (2026-12-08, user: "animal by animal like plant by plant", no open items)**: per-animal for every
+  species incl. poultry at any size: `POST /v1/animal-bulk/:group` (add with numbered tags in one INSERT, event or
+  status for a selection or the whole group; one history entry per call; no app cap, server guard 1,000,000 per
+  request, the app sends parts of 100,000); groups carry `animal_count`. Events: edit/delete recompute the animal
+  (latest weighing / latest move / first death; baselines stamped as `_…` measures keys) and the flock count by the
+  difference; kind and target immutable. Flutter: group page = paged animal list (long-press to select, Select all,
+  bar: record / move / sold-or-died), add several without limit, history tab, tap an event to edit or delete it.
+  Bug found by the e2e and fixed: RecordForm treated create forms prefilled with defaults as edits (hid create-only
+  fields, dropped untouched defaults) → `showRecordForm(creating: true)`. Matrix found and fixed: selection bar
+  clipped on phones, group buttons under the FAB, last history row under the Record button. e2e script clears the
+  app's data first (a cut-off run left a stale session).
+  Checks: Go all incl. API e2e (TestLivestockB1, TestLivestockEventsAndBulk: 25,000 hens added in 3.7 s and
+  vaccinated in 2.8 s, route coverage complete) + vet; Flutter 2966 (m12_b1_test 9, screen matrix +6 livestock
+  screens × 9 sizes × 3 text/lang); analyze clean; Android e2e green with 8 livestock steps (10:40).
+  Open TODOs: none. Next: **M12-B2**.
 - Before launch (owner): buy the India VPS, follow DEPLOYMENT.md, set
   `DEMO_ENABLED/DEMO_PASSWORD`, make the Play upload key, fill the Play forms from STORE.md.
 - M11 follow-up (2026-12-08): Lighthouse run (results in FRONTEND.md#web-performance): app perf 0 → mobile 58 /

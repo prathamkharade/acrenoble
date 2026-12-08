@@ -1677,6 +1677,184 @@ Future<void> _flow(WidgetTester t) async {
     await pumpUntil(t, find.byKey(const Key('vendor-add')));
     await settle(t);
 
+    // ===== M12-B1: livestock, animal by animal (module switch, herd, 1,200 hens in one go, selection, events)
+    step('settings UI: switch livestock on');
+    expect(find.byIcon(Icons.pets_outlined), findsNothing, reason: 'Animals tab hidden while the module is off');
+    await openMore('more-farm-settings', const Key('settings-module-livestock'));
+    await scrollTo(find.byKey(const Key('settings-module-livestock')));
+    await t.tap(find.byKey(const Key('settings-module-livestock')));
+    await settle(t);
+    await scrollTo(find.byKey(const Key('settings-save')));
+    await t.tap(find.byKey(const Key('settings-save')));
+    await pumpUntil(t, find.byIcon(Icons.pets_outlined));
+    await settle(t);
+
+    Future<void> goAnimals() async {
+      await goTab('Settings'); // leaves any open page; then the Animals tab (its label is also an inner tab)
+      await t.tap(find.byIcon(Icons.pets_outlined));
+      await pumpUntil(t, find.byKey(const Key('tab-groups')));
+      await settle(t);
+    }
+
+    Future<void> pick(String field, String option) async {
+      await scrollTo(find.byKey(Key(field)));
+      await t.tap(find.byKey(Key(field)));
+      await settle(t);
+      await t.tap(find.text(option).last);
+      await settle(t);
+    }
+
+    step('livestock UI: add a herd');
+    final (_, farmsLs) = await a.call('GET', '/v1/farms?sort=name');
+    final lsFarm = (farmsLs['items'] as List).first as Map;
+    await goAnimals();
+    await t.tap(find.byKey(const Key('tab-groups')));
+    await pumpUntil(t, find.byKey(const Key('livestock-add-group')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('livestock-add-group')));
+    await pumpUntil(t, find.byKey(const Key('group-form-name')));
+    await settle(t);
+    await typeInto(t, find.byKey(const Key('group-form-name')), 'Herd $run');
+    await pick('group-form-species_id', 'Cattle');
+    await pick('group-form-farm_id', '${lsFarm['name']}');
+    await scrollTo(find.byKey(const Key('group-form-save')));
+    await t.tap(find.byKey(const Key('group-form-save')));
+    await pumpUntil(t, find.text('Herd $run'));
+    final herdLs = await pollApi(
+      '/v1/animal-groups?q=${Uri.encodeQueryComponent('Herd $run')}',
+      (o) => (o['items'] as List).isNotEmpty,
+      'herd',
+    ).then((o) => (o['items'] as List).single as Map);
+
+    step('livestock UI: add 1,200 hens in one go');
+    final (_, poultryLs) = await a.call('GET', '/v1/catalog?filter[kind]=species&q=Poultry');
+    final (stFlock, flockLs) = await a.call('POST', '/v1/animal-groups', {
+      'farm_id': lsFarm['id'],
+      'kind': 'flock',
+      'name': 'Layers $run',
+      'species_id': ((poultryLs['items'] as List).first as Map)['id'],
+    });
+    expect(stFlock, 201, reason: '$flockLs');
+    unawaited(GoRouter.of(t.element(find.byKey(const Key('tab-groups')))).push('/livestock/group/${flockLs['id']}'));
+    await pumpUntil(t, find.byKey(const Key('group-add-several')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('group-add-several')));
+    await pumpUntil(t, find.byKey(const Key('bulk-prefix')));
+    await settle(t);
+    await typeInto(t, find.byKey(const Key('bulk-prefix')), 'H$run-');
+    await typeInto(t, find.byKey(const Key('bulk-count')), '1200');
+    await pumpUntil(t, find.text('Tags H$run-0001 to H$run-1200'));
+    await t.tap(find.byKey(const Key('bulk-save')));
+    await pollApi('/v1/animal-groups/${flockLs['id']}', (o) => o['animal_count'] == 1200, '1,200 hens');
+    await pumpUntil(t, find.textContaining('H$run-0001'));
+    await settle(t);
+    final (_, firstHens) = await a.call('GET', '/v1/animals?filter[group_id]=${flockLs['id']}&sort=tag&limit=3');
+    final henIds = [for (final h in firstHens['items'] as List) (h as Map)['id'] as String];
+    expect([for (final h in firstHens['items'] as List) (h as Map)['tag']], ['H$run-0001', 'H$run-0002', 'H$run-0003']);
+
+    step('livestock UI: select two hens, move them to the herd');
+    await noSnackBar(t);
+    await t.longPress(find.textContaining('H$run-0001'));
+    await settle(t);
+    await t.tap(find.byKey(Key('select-${henIds[1]}')));
+    await settle(t);
+    expect(find.text('2 selected'), findsOneWidget);
+    await t.tap(find.byKey(const Key('bulk-move')));
+    await pumpUntil(t, find.byKey(const Key('move-form-to_group_id')));
+    await settle(t);
+    await pick('move-form-to_group_id', 'Herd $run');
+    await t.tap(find.byKey(const Key('move-form-save')));
+    await pollApi('/v1/animal-groups/${flockLs['id']}', (o) => o['animal_count'] == 1198, 'two hens moved out');
+    await pollApi('/v1/animal-groups/${herdLs['id']}', (o) => o['animal_count'] == 2, 'two hens in the herd');
+
+    step('livestock UI: vaccinate the whole flock');
+    await noSnackBar(t);
+    await pumpUntil(t, find.textContaining('H$run-0003'));
+    await settle(t);
+    await t.longPress(find.textContaining('H$run-0003'));
+    await settle(t);
+    await t.tap(find.byKey(const Key('select-all')));
+    await settle(t);
+    expect(find.text('1198 selected'), findsOneWidget);
+    await t.tap(find.byKey(const Key('bulk-record')));
+    await pumpUntil(t, find.byKey(const Key('bulk-event-form-kind')));
+    await settle(t);
+    await pick('bulk-event-form-kind', 'Vaccination');
+    await typeInto(t, find.byKey(const Key('bulk-event-form-notes')), 'Ranikhet $run');
+    await scrollTo(find.byKey(const Key('bulk-event-form-save')));
+    await t.tap(find.byKey(const Key('bulk-event-form-save')));
+    await pollApi(
+      '/v1/animal-events?filter[animal_id]=${henIds[2]}&filter[kind]=vaccination',
+      (o) => (o['items'] as List).isNotEmpty,
+      'vaccinations',
+    );
+    final (_, v3) = await a.call('GET', '/v1/animal-events?filter[animal_id]=${henIds[2]}&filter[kind]=vaccination');
+    expect((v3['items'] as List).length, 1, reason: 'every hen still in the flock got one');
+    final (_, v1) = await a.call('GET', '/v1/animal-events?filter[animal_id]=${henIds[0]}&filter[kind]=vaccination');
+    expect(v1['items'], isEmpty, reason: 'the hens moved to the herd were not in the selection');
+
+    step('livestock UI: weigh a hen, edit the weighing, delete it');
+    final henId = henIds[2];
+    unawaited(GoRouter.of(t.element(find.byType(Scaffold).last)).push('/livestock/animal/$henId'));
+    await pumpUntil(t, find.byKey(const Key('animal-record')));
+    await settle(t);
+    await noSnackBar(t); // "1198 animals updated" sits over the Record button
+    await t.tap(find.byKey(const Key('animal-record')));
+    await pumpUntil(t, find.byKey(const Key('event-form-kind')));
+    await settle(t);
+    await pick('event-form-kind', 'Weight');
+    await typeInto(t, find.byKey(const Key('event-form-weight_kg')), '2.1');
+    await scrollTo(find.byKey(const Key('event-form-save')));
+    await t.tap(find.byKey(const Key('event-form-save')));
+    await pollApi('/v1/animals/$henId', (o) => o['last_weight_kg'] == 2.1, 'weight 2.1');
+    final (_, wEvents) = await a.call('GET', '/v1/animal-events?filter[animal_id]=$henId&filter[kind]=weight');
+    final weighing = (wEvents['items'] as List).single as Map;
+    await pumpUntil(t, find.byKey(Key('event-${weighing['id']}')));
+    await scrollTo(find.byKey(Key('event-${weighing['id']}')));
+    await t.tap(find.byKey(Key('event-${weighing['id']}')));
+    await pumpUntil(t, find.byKey(const Key('event-edit-weight_kg')));
+    await settle(t);
+    await typeInto(t, find.byKey(const Key('event-edit-weight_kg')), '2.3');
+    await t.tap(find.byKey(const Key('event-edit-save')));
+    await pollApi('/v1/animals/$henId', (o) => o['last_weight_kg'] == 2.3, 'edited weight 2.3');
+    await noSnackBar(t);
+    await scrollTo(find.byKey(Key('event-${weighing['id']}')));
+    await t.tap(find.byKey(Key('event-${weighing['id']}')));
+    await pumpUntil(t, find.byKey(const Key('event-edit-delete')));
+    await settle(t);
+    await scrollTo(find.byKey(const Key('event-edit-delete')));
+    await t.tap(find.byKey(const Key('event-edit-delete')));
+    await pumpUntil(t, find.byKey(const Key('event-edit-delete-yes')));
+    await t.tap(find.byKey(const Key('event-edit-delete-yes')));
+    await pollApi('/v1/animals/$henId', (o) => o['last_weight_kg'] == null, 'weighing deleted: no weight again');
+
+    step('livestock UI: the hen is sold');
+    await noSnackBar(t);
+    await scrollTo(find.byKey(const Key('animal-exit')));
+    await t.tap(find.byKey(const Key('animal-exit')));
+    await pumpUntil(t, find.byKey(const Key('exit-form-save')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('exit-form-save')));
+    await pollApi('/v1/animals/$henId', (o) => o['status'] == 'sold' && o['exit_on'] != null, 'sold');
+
+    step('settings UI: switch livestock off again: tab hidden, nothing lost');
+    await openMore('more-farm-settings', const Key('settings-module-livestock'));
+    await scrollTo(find.byKey(const Key('settings-module-livestock')));
+    await t.tap(find.byKey(const Key('settings-module-livestock')));
+    await settle(t);
+    await scrollTo(find.byKey(const Key('settings-save')));
+    await t.tap(find.byKey(const Key('settings-save')));
+    for (var i = 0; i < 100 && find.byIcon(Icons.pets_outlined).evaluate().isNotEmpty; i++) {
+      await t.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.byIcon(Icons.pets_outlined), findsNothing, reason: 'Animals tab hidden again');
+    final (stOff, _) = await a.call('GET', '/v1/animals');
+    expect(stOff, 404, reason: 'module off: the API refuses too');
+    final (_, orgLs) = await a.call('GET', '/v1/org');
+    final (stOn, _) = await a.call('PATCH', '/v1/org/settings', {'modules_on': ['livestock'], 'version': orgLs['version']});
+    expect(stOn, 200);
+    expect((await a.call('GET', '/v1/animal-groups/${flockLs['id']}')).$2['animal_count'], 1197, reason: 'rows kept');
+
     // The e2e API runs without ANTHROPIC_API_KEY (no live Claude calls here): the page says so instead of a chat.
     step('ask UI: server without a Claude key says so');
     await openMore('more-ask', find.text('Ask your farm is not set up on this server.'));

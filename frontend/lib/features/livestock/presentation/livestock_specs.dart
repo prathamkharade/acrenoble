@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/network/api_exception.dart';
+import '../../../core/pagination/paged.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../../../shared/data/entity_api.dart';
 import '../../../shared/widgets/record_form.dart';
@@ -31,6 +32,52 @@ const eventKinds = [
   'death',
   'note',
 ];
+
+/// Event kinds the server records for many animals at once (weights, births and services are one animal at a time).
+const bulkEventKinds = [
+  'vaccination',
+  'deworming',
+  'treatment',
+  'illness',
+  'injury',
+  'vet_visit',
+  'heat',
+  'pregnancy_check',
+  'dry_off',
+  'note',
+];
+
+/// Animals per "add" request: a larger flock goes in several requests (the server's guard per request is 1,000,000).
+const bulkChunk = 100000;
+
+/// The animals of one group still on the farm, page by page by tag (a flock can hold tens of thousands of birds).
+class GroupAnimalsController extends PagedNotifier<WorkRow> {
+  GroupAnimalsController(this.groupId);
+  final String groupId;
+
+  @override
+  ListQuery get initialQuery =>
+      ListQuery(sort: 'tag', limit: 50, filters: {'group_id': groupId, 'status][in': 'active,dry,pregnant,missing'});
+
+  @override
+  Future<PageData<WorkRow>> fetch(ListQuery query, String? cursor) async {
+    final page = await ref.read(workRepositoryProvider).list('animals', query, cursor);
+    // The first page carries every animal added offline: keep only this group's.
+    return PageData(
+      [
+        for (final r in page.items)
+          if (!r.pending || r.json['group_id'] == groupId) r,
+      ],
+      nextCursor: page.nextCursor,
+      hasMore: page.hasMore,
+      fromCache: page.fromCache,
+    );
+  }
+}
+
+final groupAnimalsProvider = NotifierProvider.autoDispose.family<GroupAnimalsController, PagedState<WorkRow>, String>(
+  GroupAnimalsController.new,
+);
 
 /// One animal, group or event (with the offline fallbacks of [WorkRepository.get]).
 final livestockRowProvider = FutureProvider.autoDispose.family<WorkRow, (String, String)>(
@@ -190,6 +237,7 @@ class LivestockForms {
       context,
       title: l.addGroup,
       fields: groupFields(),
+      creating: true,
       initial: {'kind': 'herd', 'farm_id': ?farm},
       keyPrefix: 'group-form',
     );
@@ -209,6 +257,7 @@ class LivestockForms {
       context,
       title: l.addAnimal,
       fields: animalFields(creating: true),
+      creating: true,
       initial: {
         'sex': 'f',
         'origin': 'born',
@@ -233,32 +282,200 @@ class LivestockForms {
     }
   }
 
-  /// Add several animals with numbered tags (PREFIX-001 …) into [group]: one Outbox write each, so it works offline.
-  Future<void> addSeveral(WorkRow group) async {
+  /// Add any number of animals with numbered tags (PREFIX-001 …) into [group]: the server creates them in one
+  /// statement per request (`action: add`); very large flocks go in requests of [bulkChunk]. Through the Outbox, so
+  /// it works offline. Returns the number added (queued ones count as added).
+  Future<int> addSeveral(WorkRow group) async {
     final plan = await showDialog<BulkPlan>(
       context: context,
       builder: (_) => _BulkDialog(prefix: '${group.title.toUpperCase().replaceAll(' ', '')}-'),
     );
-    if (plan == null) return;
-    var added = 0;
+    if (plan == null) return 0;
+    var added = 0, queued = false;
     try {
-      final ctrl = ref.read(workListProvider('animals').notifier);
-      for (var i = 0; i < plan.count; i++) {
-        await ctrl.record({
-          'group_id': group.id,
-          'species_id': group.json['species_id'],
-          'tag': plan.tag(plan.first + i),
+      for (var from = plan.first; from < plan.first + plan.count; from += bulkChunk) {
+        final n = (plan.first + plan.count - from).clamp(0, bulkChunk);
+        final res = await _repo.animalBulk(group.id, {
+          'action': 'add',
+          'prefix': plan.prefix,
+          'first': from,
+          'count': n,
+          'width': plan.width,
           'sex': plan.sex,
-          'origin': 'born',
+          'species_id': group.json['species_id'],
         });
-        added++;
+        queued = queued || res == null;
+        added += n;
       }
     } catch (e) {
       _error(e);
     }
-    ref.invalidate(livestockChildrenProvider);
+    _afterBulk();
     if (context.mounted && added > 0) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.animalsAdded(added))));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(queued ? '${l.animalsAdded(added)} · ${l.waitingToSync}' : l.animalsAdded(added))),
+      );
+    }
+    return added;
+  }
+
+  void _afterBulk() {
+    ref.invalidate(livestockChildrenProvider);
+    ref.invalidate(groupAnimalsProvider);
+    ref.invalidate(livestockRowProvider);
+    ref.invalidate(workListProvider('animals'));
+    ref.invalidate(workListProvider('animal_groups'));
+  }
+
+  Future<bool> _bulk(String groupId, Map<String, dynamic> body, Set<String>? ids) async {
+    try {
+      final res = await _repo.animalBulk(groupId, {...body, 'animal_ids': ?ids?.toList()});
+      _afterBulk();
+      if (context.mounted) {
+        final n = (res?['changed'] as num?)?.toInt();
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(n == null ? l.waitingToSync : l.animalsChanged(n))));
+      }
+      return true;
+    } catch (e) {
+      _error(e);
+      return false;
+    }
+  }
+
+  /// Record one event for the selected animals of a group ([ids] null = every animal of the group on the farm).
+  Future<bool> bulkRecord(String groupId, Set<String>? ids) async {
+    final body = await showRecordForm(
+      context,
+      title: l.record,
+      fields: [
+        FieldSpec(
+          'kind',
+          l.eventKind,
+          FieldKind.choice,
+          required: true,
+          options: [for (final k in bulkEventKinds) (k, eventKindLabel(l, k))],
+        ),
+        FieldSpec('date', l.date, FieldKind.date, required: true),
+        FieldSpec('result', l.resultLabel, FieldKind.text),
+        FieldSpec('notes', l.notesLabel, FieldKind.multiline),
+      ],
+      creating: true,
+      initial: {'date': ymd(DateTime.now())},
+      keyPrefix: 'bulk-event-form',
+    );
+    if (body == null) return false;
+    return _bulk(groupId, {'action': 'event', ...body}, ids);
+  }
+
+  Future<bool> bulkMove(String groupId, Set<String>? ids) async {
+    final body = await showRecordForm(
+      context,
+      title: l.moveAnimal,
+      fields: [
+        FieldSpec('to_group_id', l.moveToGroup, FieldKind.ref, required: true, load: _groups),
+        FieldSpec('date', l.date, FieldKind.date, required: true),
+      ],
+      creating: true,
+      initial: {'date': ymd(DateTime.now())},
+      keyPrefix: 'move-form',
+    );
+    if (body == null) return false;
+    return _bulk(groupId, {
+      'action': 'event',
+      'kind': 'move',
+      'date': body['date'],
+      'measures': {'to_group_id': body['to_group_id']},
+    }, ids);
+  }
+
+  /// Sold / died / culled / missing for the selection (died is recorded as death events, so it stays in the history).
+  Future<bool> bulkExit(String groupId, Set<String>? ids) async {
+    final body = await showRecordForm(
+      context,
+      title: l.animalLeft,
+      fields: [
+        FieldSpec(
+          'status',
+          l.statusLabel,
+          FieldKind.choice,
+          required: true,
+          options: [
+            for (final s in const ['sold', 'dead', 'culled', 'missing']) (s, animalStatusLabel(l, s)),
+          ],
+        ),
+        FieldSpec('exit_on', l.exitOn, FieldKind.date, required: true),
+        FieldSpec('exit_reason', l.exitReason, FieldKind.choice, load: () => _api.lookups('animal_exit_reason', _lang)),
+        FieldSpec('notes', l.notesLabel, FieldKind.multiline),
+      ],
+      creating: true,
+      initial: {'status': 'sold', 'exit_on': ymd(DateTime.now())},
+      keyPrefix: 'exit-form',
+    );
+    if (body == null) return false;
+    if (body['status'] == 'dead') {
+      return _bulk(groupId, {
+        'action': 'event',
+        'kind': 'death',
+        'date': body['exit_on'],
+        'notes': ?body['notes'],
+      }, ids);
+    }
+    return _bulk(groupId, {
+      'action': 'status',
+      'status': body['status'],
+      'exit_on': body['exit_on'],
+      'exit_reason': ?body['exit_reason'],
+    }, ids);
+  }
+
+  /// Change or delete a recorded event. The server recomputes what it changed (weight, group, death, flock count);
+  /// the kind and the animal/group stay (delete and record again to change those).
+  Future<bool> editEvent(WorkRow e) async {
+    final m = ((e.json['measures'] as Map?) ?? const {}).cast<String, dynamic>();
+    final kind = e.kind ?? 'note';
+    final body = await showRecordForm(
+      context,
+      title: eventKindLabel(l, kind),
+      fields: [
+        FieldSpec('date', l.date, FieldKind.date, required: true),
+        if (kind == 'weight') FieldSpec('weight_kg', l.weightKg, FieldKind.number, required: true, min: 0),
+        if (kind == 'move') FieldSpec('to_group_id', l.moveToGroup, FieldKind.ref, required: true, load: _groups),
+        if (e.json['group_id'] != null) FieldSpec('count', l.countLabel, FieldKind.integer, min: 0),
+        FieldSpec('result', l.resultLabel, FieldKind.text),
+        FieldSpec('notes', l.notesLabel, FieldKind.multiline),
+      ],
+      initial: {...e.json, 'weight_kg': ?m['weight_kg'], 'to_group_id': ?m['to_group_id'], 'count': ?m['count']},
+      canDelete: true,
+      keyPrefix: 'event-edit',
+    );
+    if (body == null || body.isEmpty) return false;
+    try {
+      if (body['_delete'] == true) {
+        await _repo.delete('animal_events', e.id);
+      } else {
+        final changes = {...body};
+        final w = changes.remove('weight_kg'), to = changes.remove('to_group_id'), n = changes.remove('count');
+        if (body.containsKey('weight_kg') || body.containsKey('to_group_id') || body.containsKey('count')) {
+          final user = {
+            for (final x in m.entries)
+              if (!x.key.startsWith('_')) x.key: x.value,
+          };
+          changes['measures'] = {
+            ...user,
+            if (body.containsKey('weight_kg')) 'weight_kg': w,
+            if (body.containsKey('to_group_id')) 'to_group_id': to,
+            if (body.containsKey('count')) 'count': n,
+          };
+        }
+        await _repo.patch('animal_events', e, changes);
+      }
+      _afterBulk();
+      return true;
+    } catch (err) {
+      _error(err);
+      return false;
     }
   }
 
@@ -321,6 +538,7 @@ class LivestockForms {
         FieldSpec('result', l.resultLabel, FieldKind.text),
         FieldSpec('notes', l.notesLabel, FieldKind.multiline),
       ],
+      creating: true,
       initial: {'date': ymd(DateTime.now())},
       keyPrefix: 'event-form',
     );
@@ -354,6 +572,7 @@ class LivestockForms {
         FieldSpec('to_group_id', l.moveToGroup, FieldKind.ref, required: true, load: _groups),
         FieldSpec('date', l.date, FieldKind.date, required: true),
       ],
+      creating: true,
       initial: {'date': ymd(DateTime.now())},
       keyPrefix: 'move-form',
     );
@@ -383,6 +602,7 @@ class LivestockForms {
         FieldSpec('exit_reason', l.exitReason, FieldKind.choice, load: () => _api.lookups('animal_exit_reason', _lang)),
         FieldSpec('notes', l.notesLabel, FieldKind.multiline),
       ],
+      creating: true,
       initial: {'status': 'sold', 'exit_on': ymd(DateTime.now())},
       keyPrefix: 'exit-form',
     );
@@ -416,13 +636,15 @@ class LivestockForms {
   }
 }
 
-/// What "Add several" will create: tags [prefix] + number (3 digits) from [first], [count] animals of [sex].
+/// What "Add several" will create: tags [prefix] + number from [first], [count] animals of [sex]. The number is
+/// zero-padded to the digits of the last number (at least 3), like the server: 1..25000 → L-00001 … L-25000.
 class BulkPlan {
   const BulkPlan(this.prefix, this.first, this.count, this.sex);
   final String prefix, sex;
   final int first, count;
 
-  String tag(int n) => '$prefix${n.toString().padLeft(3, '0')}';
+  int get width => [(first + count - 1).toString().length, 3].reduce((a, b) => a > b ? a : b);
+  String tag(int n) => '$prefix${n.toString().padLeft(width, '0')}';
 }
 
 class _BulkDialog extends StatefulWidget {
@@ -448,7 +670,7 @@ class _BulkDialogState extends State<_BulkDialog> {
   BulkPlan? get _plan {
     final a = int.tryParse(_first.text), n = int.tryParse(_count.text);
     final p = _prefix.text.trim();
-    if (a == null || a < 0 || n == null || n < 1 || n > 200 || p.isEmpty) return null;
+    if (a == null || a < 0 || n == null || n < 1 || p.isEmpty) return null;
     return BulkPlan(p, a, n, _sex);
   }
 
@@ -480,7 +702,7 @@ class _BulkDialogState extends State<_BulkDialog> {
             key: const Key('bulk-count'),
             controller: _count,
             keyboardType: TextInputType.number,
-            decoration: InputDecoration(labelText: l.howMany, helperText: '1–200'),
+            decoration: InputDecoration(labelText: l.howMany),
             onChanged: changed,
           ),
           DropdownButtonFormField<String>(

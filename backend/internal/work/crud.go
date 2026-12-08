@@ -50,6 +50,8 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 	group("/work-sync").Get("/", perm.Require("activities.view"), m.sync)
 	group("/schedules-run").Post("/", perm.Require("activities.create"), m.runSchedulesNow)
 	// Under its own prefix: a second group on /activities would run the middleware twice.
+	// Livestock: many animals of one group in one request (livestock_bulk.go).
+	group("/animal-bulk").Post("/:id", perm.Require("livestock.create"), m.animalBulk)
 	r := group("/activity-lines")
 	r.Get("/:id", perm.Require("activities.view"), m.getLines)
 	r.Post("/:id/:kind", perm.Require("activities.edit"), m.addLine)
@@ -59,6 +61,15 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 func ph(n int) string { return "$" + strconv.Itoa(n) }
 
 const rowJSON = `to_jsonb(t) - 'search' - 'org_id'`
+
+// rowExpr is the JSON of one row of e: a group also carries its live animal count (animals not sold/dead/culled).
+func (e *entity) rowExpr() string {
+	if e.table == "animal_groups" {
+		return "(" + rowJSON + ") || jsonb_build_object('animal_count', (SELECT count(*) FROM animals a WHERE a.group_id=t.id" +
+			" AND a.deleted_at IS NULL AND a.status NOT IN ('sold','dead','culled')))"
+	}
+	return rowJSON
+}
 
 func validation(fields map[string]string) error {
 	return &httpx.APIError{Status: 422, Code: "validation_failed", Message: "Check the highlighted fields", Fields: fields}
@@ -119,7 +130,7 @@ func nonNil(ids []uuid.UUID) []uuid.UUID {
 func (m *Module) fetch(c fiber.Ctx, q db.Querier, e *entity, id uuid.UUID, read bool) (json.RawMessage, error) {
 	sc, sargs := where(perm.FromCtx(c), e, read, 3)
 	var out json.RawMessage
-	err := q.QueryRow(c, `SELECT `+rowJSON+` FROM `+e.table+` t WHERE t.id=$1 AND t.org_id=$2 AND t.deleted_at IS NULL AND `+sc,
+	err := q.QueryRow(c, `SELECT `+e.rowExpr()+` FROM `+e.table+` t WHERE t.id=$1 AND t.org_id=$2 AND t.deleted_at IS NULL AND `+sc,
 		append([]any{id, httpx.OrgID(c)}, sargs...)...).Scan(&out)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, httpx.ErrNotFound
@@ -173,7 +184,7 @@ func (m *Module) list(e *entity) fiber.Handler {
 				return httpx.Err(400, "invalid_query", "overdue must be true or false")
 			}
 		}
-		sql, qargs := q.SQL("SELECT "+rowJSON+", "+q.SortColumn()+", t.id FROM "+e.table+" t", cond, args...)
+		sql, qargs := q.SQL("SELECT "+e.rowExpr()+", "+q.SortColumn()+", t.id FROM "+e.table+" t", cond, args...)
 		rows, err := m.d.DB.Query(c, sql, qargs...)
 		if err != nil {
 			return err
@@ -472,7 +483,7 @@ func (m *Module) create(e *entity) fiber.Handler {
 			}
 		}
 		if isLivestock(e) {
-			if err := checkLivestock(c, tx, e, nil, *p.Farm, vals, "active"); err != nil {
+			if _, err := checkLivestock(c, tx, e, nil, *p.Farm, vals, "active"); err != nil {
 				return err
 			}
 		}
@@ -503,7 +514,7 @@ func (m *Module) create(e *entity) fiber.Handler {
 			}
 		}
 		if e.table == "animal_events" {
-			if err := afterAnimalEvent(c, tx, org, by, id); err != nil {
+			if err := afterEvent(c, tx, org, by, id, nil); err != nil {
 				return err
 			}
 		}
@@ -576,8 +587,9 @@ func (m *Module) update(e *entity) fiber.Handler {
 				return err
 			}
 		}
+		var oldEvent *eventRow
 		if isLivestock(e) {
-			if err := checkLivestock(c, tx, e, &id, meta.FarmID, vals, meta.Status); err != nil {
+			if oldEvent, err = checkLivestock(c, tx, e, &id, meta.FarmID, vals, meta.Status); err != nil {
 				return err
 			}
 		}
@@ -616,6 +628,11 @@ func (m *Module) update(e *entity) fiber.Handler {
 		}
 		if e.table == "schedules" {
 			if err := generate(c, tx, &id); err != nil {
+				return err
+			}
+		}
+		if e.table == "animal_events" {
+			if err := afterEvent(c, tx, org, by, id, oldEvent); err != nil {
 				return err
 			}
 		}
@@ -661,12 +678,23 @@ func (m *Module) delete(e *entity) fiber.Handler {
 				return err
 			}
 		}
+		var oldEvent *eventRow
+		if e.table == "animal_events" {
+			if oldEvent, err = loadEvent(c, tx, id); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(c, `UPDATE `+e.table+` SET deleted_at=now(), updated_by=$3, version=version+1 WHERE id=$1 AND org_id=$2`, id, org, by); err != nil {
 			return err
 		}
 		for _, ch := range e.children {
 			if _, err := tx.Exec(c, `UPDATE `+ch+` SET deleted_at=now(), updated_by=$3, version=version+1
 				WHERE batch_id=$1 AND org_id=$2 AND deleted_at IS NULL`, id, org, by); err != nil {
+				return err
+			}
+		}
+		if e.table == "animal_events" {
+			if err := afterEvent(c, tx, org, by, id, oldEvent); err != nil {
 				return err
 			}
 		}

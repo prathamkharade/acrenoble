@@ -1279,5 +1279,11 @@
   "animalsAdded": "{count} animals added",
   "@animalsAdded": {"placeholders": {"count": {"type": "int"}}},
   "tagsPreview": "Tags {first} to {last}",
-  "@tagsPreview": {"placeholders": {"first": {"type": "String"}, "last": {"type": "String"}}}
+  "@tagsPreview": {"placeholders": {"first": {"type": "String"}, "last": {"type": "String"}}},
+  "animalsChanged": "{count} animals updated",
+  "@animalsChanged": {"placeholders": {"count": {"type": "int"}}},
+  "animalsSelected": "{count} selected",
+  "@animalsSelected": {"placeholders": {"count": {"type": "int"}}},
+  "selectAllAnimals": "Select all ({count})",
+  "@selectAllAnimals": {"placeholders": {"count": {"type": "int"}}}
 }

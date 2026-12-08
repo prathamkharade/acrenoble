@@ -1149,5 +1149,8 @@
   "firstNumber": "पहला नंबर",
   "howMany": "कितने",
   "animalsAdded": "{count} पशु जोड़े गए",
-  "tagsPreview": "टैग {first} से {last} तक"
+  "tagsPreview": "टैग {first} से {last} तक",
+  "animalsChanged": "{count} पशुओं का रिकॉर्ड बदला",
+  "animalsSelected": "{count} चुने गए",
+  "selectAllAnimals": "सभी चुनें ({count})"
 }
