@@ -215,3 +215,25 @@ The code is public, so security must never depend on it being secret.
   for workflow runs from outside collaborators", `production` environment limited to `v*` tags with a
   required reviewer. GHCR images contain no secrets (all config at runtime). They may be public.
 - Outside pull requests are not accepted (LICENSE). Issues may be disabled or limited to bug reports.
+
+## 16. Livestock (M12, planned 2026-12-08)
+- Module `livestock` (view/create/edit/delete/export) behind Settings → "Things we do on this farm" (off by
+  default; nothing else changes when it is off). Scope by farm like the rest (animals/groups carry `farm_id`).
+- Two ways to keep animals: **per animal** (cattle, buffalo, goats, sheep: tag required) or **per group count**
+  (poultry flocks, broiler batches: `head_count` changed by birth/purchase/death/sale events). Both can mix.
+- **Withdrawal periods** (safety, like PHI): a treatment/vaccination with a drug whose label has milk/meat
+  withdrawal days sets `withdrawal_*_until`. Milk/eggs recorded for that animal/group inside it are `withheld`
+  and are not added to a saleable lot; selling an animal for meat inside it needs a reason (logged).
+- Breeding: heat → service (AI or bull) → pregnancy check → expected birth (species gestation from the catalogue:
+  cattle 283 d, buffalo 310 d, goat/sheep 150 d) → birth creates the offspring with dam/sire filled in.
+- Production: one row per target per day/session/product; the daily total of saleable milk/eggs goes to a lot
+  `L<yymmdd>-NNN` (product, group) automatically, so sales/receivables/trace work unchanged.
+- Metrics (RULES §5 style, with missing-data reasons): milk per animal per day, lactation yield, days in milk,
+  calving interval, conception rate; eggs per hen-day, feed conversion ratio, mortality %; feed cost per litre /
+  per dozen / per kg live weight; pasture rest days.
+- Alerts: milk ≥ 25 % below the animal's 7-day average; no heat seen ≥ 60 d after birth; expected birth in 7 d;
+  vaccination/deworming due (schedules); flock mortality > 1 %/day; withheld product scheduled for sale; barn
+  temperature/THI over limit (sensor); collar activity spike (heat) or drop (illness).
+- Sensors (RULES §10 row M12): collars (activity/rumination, no GPS), milk meters, barn temp/RH as seeded
+  `sensor_models`, readings attached to animal/group targets.
+

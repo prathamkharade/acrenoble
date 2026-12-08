@@ -164,6 +164,22 @@ expires/sent/acked/finished at; never deleted). `ingest_keys` + network, downlin
 | inspection_findings | inspection_id*, clause, severity observation/minor/major/critical, description* (T1 free text), due_date, corrective_id → activities, closed | one row per non-compliance (M10c-B6) |
 | risks / incidents | description*, probability, impact, assets, mitigation, owner, review_on / date*, kind*(accident/theft/fire/flood/weather/spill/outbreak/power…), severity, description (no medical details), loss, actions | |
 
+## Livestock (M12, planned 2026-12-08 — built batch by batch, see APP.md "M12 plan")
+Reuse first: sheds/barns/coops/pastures are `features` (type shed/coop/pasture) or `fields` (land use grazing);
+feed and fodder are `items` (categories feed, fodder, mineral, vet_medicine, semen); vets are `parties` kind vet;
+fodder crops are `crop_batches`; milk/eggs/meat/wool become `lots` and are sold through `sales`; work on animals is
+`activities` with animal targets; collars, milk meters and barn climate are `devices` + `meters`.
+| Table | Fields | Index / filters / offline |
+|---|---|---|
+| animal_groups | farm_id*, kind*(herd/flock/pen/batch), species cat:*, name*, purpose lk: (dairy/meat/layer/broiler/breeding/draught/wool), home feature, started_on, closed_on, head_count (for flocks kept as a count, not per animal) | filters: species, purpose, farm, open · offline read |
+| animals | farm_id*, group_id → animal_groups, species cat:*, breed cat:, tag* (ear tag / Pashu Aadhaar no., unique per org while alive), name, sex*(f/m), born_on (or est.), dam_id/sire_id → animals or sire_text (AI bull code), origin*(born/bought/gift), entry party/price, status*(active/dry/pregnant/sold/dead/culled/missing), exit_on, exit_reason lk:, exit sale_id, last_weight_kg, flags[] | unique(org, tag) where status active · filters: species, group, status, sex, age band · q tag/name · offline create/edit |
+| animal_events | animal_id or group_id*, date*, kind*(weight/heat/service/pregnancy_check/birth/dry_off/vaccination/deworming/treatment/illness/injury/vet_visit/move/death/note), measures jsonb (weight_kg, bcs, temp…), item_id (vaccine/drug/semen) + qty, party_id (vet), result (pregnant/open, born count…), offspring_ids[], withdrawal_milk_until, withdrawal_meat_until (from the drug label, like PHI), activity_id | timeline per animal/group · filters: kind, date, due · offline yes |
+| production_records | group_id or animal_id*, date*, session(am/pm/day), product*(milk/eggs/meat/wool/manure), qty*, unit*, count (eggs), rejected/broken, quality jsonb (fat, snf, temp), withheld (in withdrawal → not saleable), lot_id (daily lot) | unique(target, date, session, product) · bulk entry screen · offline yes |
+| grazing_moves | group_id*, field_id or feature_id (pasture)*, in_on*, out_on, head_count, notes | rest days per pasture derived · filters: field, open |
+Feed given = `activity_inputs` on an activity targeting a group (cost by FIFO, as for crops). Animal mortality and
+counts for flocks: `animal_events` kind death/birth/move on the group with `measures.count`. Personal data: none
+expected (tags identify animals, not people); any column that turns out personal follows the CLAUDE.md rule.
+
 ## Insights
 | Table | Fields | Notes |
 |---|---|---|

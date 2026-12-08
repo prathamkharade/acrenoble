@@ -137,7 +137,7 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
 | M10b | Automation (later, after sensors run in the field): valve/pump commands via downlink with manual confirm, interlocks (tank empty, dry-run) and an audit trail | e2e with simulator |
 | M10c | Backlog: every open TODO (2–31) closed, in batches B1–B9 below (one batch per session) | each batch: its tests + `task test` + `task lint` + Android e2e + screen matrix; B9 = full regression ×3 |
 | M11 | Demo org + deterministic 3-season seed (regenerated nightly), reviewer account, store readiness, Hindi pass, perf/cost audit, deploy | `task test`, demo login smoke test, Lighthouse/size budget |
-| M12 | Later: livestock, herd, dairy, poultry, grazing/fodder (framework 13–14) | — |
+| M12 | Livestock, herd, dairy, poultry, grazing/fodder (framework 13–14), in batches B1–B6 below ("Start M12-B<n>") | each batch: its check + `task test` + `task lint` + Android e2e; B6 = full regression ×3 |
 
 ### M10c backlog plan (decided 2026-12-07; "Start M10c-B<n>")
 Decisions (user, 2026-12-07): **FCM push** built fully, tested against a fake FCM server, off until a service
@@ -197,6 +197,27 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   tasks + absence `reassigned` count; inspection page as a router route; ecology catalogue subject picker; Ask refusal
   fallback. Ends with: every TODO in Progress closed except the "not possible here" list, and full regression ×3.
   Rule (user, 2026-12-07): **no open TODOs before M11** other than hardware, iOS, physical phone, live keys, first CI run.
+
+### M12 plan (decided 2026-12-08; "Start M12-B<n>"; spec in DATA_MODEL "Livestock" + RULES §16)
+- **B1 animals & groups**: migration (animal_groups, animals, animal_events base), catalogue species/breeds seed (IN:
+  cattle, buffalo, goat, sheep, poultry, pig), `livestock.*` permissions + existing roles get them, module switch,
+  feature types shed/coop/pasture, Flutter Animals tab (list, group list, animal page with timeline, add/edit,
+  bulk add flock), offline via Outbox, search index, export. Check: API e2e create group → animals → move → sell/death
+  exit; scoped member and other org → 404; module off hides it.
+- **B2 health & breeding**: events health + breeding, drug labels with milk/meat withdrawal, vaccination/deworming
+  schedules, breeding chain with expected birth and birth → offspring. Check: treatment with 3-day milk withdrawal →
+  that animal's milk is withheld; birth creates calf with dam.
+- **B3 production**: production_records (milk am/pm, eggs, weights), bulk milking screen offline, daily lots →
+  sales/trace, animal sale through sales. Check: milking offline syncs once → daily lot → sale; withheld milk not in lot.
+- **B4 feed, fodder & grazing**: feed via activity inputs on groups, rations (template activity + schedule), fodder
+  crop batches → fodder stock, grazing moves + pasture rest. Check: feed cost per litre with missing-data reason.
+- **B5 insights, alerts, sensors, demo**: RULES §16 metrics + alerts, collar/milk-meter/barn sensor models in the
+  simulator, demo org gets a small dairy + layer flock, Hindi strings, DATA_CATALOG/COMPLIANCE check. Check: unit
+  tests per formula/rule; simulator collar spike → heat alert.
+- **B6 battle test**: Android e2e + screen matrix for every new screen, API e2e for every new endpoint, full regression ×3.
+Open questions for the owner (defaults used until answered): per-animal records for poultry (default: flock count
+only); pig/fish in scope (default: pig yes, fish no); milk sold to a dairy co-op via daily slips (default: buyer party +
+daily sale, no co-op integration).
 
 ## Progress
 - Phase 1–2 done; spec approved 2026-12-05 with edits (AcreNoble, OpenWeatherMap with village→district,
@@ -610,7 +631,8 @@ data deletion still work; admins extend). **Self-signup** (`/auth/register`, OTP
   limits +15 %); COST.md audit + India hosting; DEPLOYMENT.md India region + demo step.
   Checks: Go all incl. API e2e on PG 18 (new TestDemoSeedM11 = demo login smoke test, determinism, clean purge;
   TestOrgDeletionM11) + vet; Flutter 2795/2795 incl. m11_test; analyze clean; size budget green; Android e2e: run 1 failed (401 on an API step, not reproduced), run 2 cut off by an outer timeout, run 3 passed (8.8 min on this machine, was ~2.5).
-- Next: **M12** (later: livestock). Before launch (owner): buy the India VPS, follow DEPLOYMENT.md, set
+- M12 planned (2026-12-08): spec in DATA_MODEL "Livestock", RULES §16, batch plan above. Next: **M12-B1**.
+- Before launch (owner): buy the India VPS, follow DEPLOYMENT.md, set
   `DEMO_ENABLED/DEMO_PASSWORD`, make the Play upload key, fill the Play forms from STORE.md.
 - M11 follow-up (2026-12-08): Lighthouse run (results in FRONTEND.md#web-performance): app perf 0 → mobile 58 /
   desktop 72 after giving the splash real text (Flutter's canvas had no LCP); a11y 100. Latin Noto Sans subset
