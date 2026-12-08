@@ -40,6 +40,7 @@ import 'package:app/features/insights/presentation/insights_page.dart';
 import 'package:app/features/livestock/presentation/animal_page.dart';
 import 'package:app/features/livestock/presentation/group_page.dart';
 import 'package:app/features/livestock/presentation/livestock_page.dart';
+import 'package:app/features/livestock/presentation/livestock_specs.dart' show askWithdrawalReason;
 import 'package:app/features/livestock/presentation/production.dart';
 import 'package:app/features/media/media_page.dart';
 import 'package:app/features/money/data/money_repository.dart';
@@ -171,7 +172,7 @@ class _Work extends WorkRepository {
   @override
   Future<WorkRow> get(String table, String id) async => WorkRow(switch (table) {
     'animals' => _animal(id),
-    'animal_groups' => _group(id),
+    'animal_groups' => id == 'g2' ? {..._group(id), 'kind': 'flock', 'head_count': 24500} : _group(id),
     'crop_batches' => {'id': id, 'name': 'Mango 2026 $_long', 'status': 'harvesting', 'farm_id': 'f1', 'crop_id': 'cr1',
       'start_date': '2026-06-01', 'expected_harvest': '2027-04-30', 'year': 2026, 'version': 1},
     'observations' => {'id': id, 'kind': 'disease', 'date': '2026-12-06', 'severity': 3, 'count': 1234, 'open': true,
@@ -864,6 +865,9 @@ void main() {
     'Group page: feed': () => const GroupPage(groupId: 'g1'),
     'Group page: give feed form': () => const GroupPage(groupId: 'g1'),
     'Animals tab: pastures': () => const LivestockPage(),
+    // M12-B6: every livestock form and dialog
+    for (final f in _livestockForms.entries) f.key: f.value.page,
+    'Withdrawal reason dialog': () => const _DialogHost(),
     // M10c-B9: the last two pages outside the matrix
     'Settings': () => const SettingsPage(),
     'Files': () => const MediaPage(),
@@ -1248,6 +1252,9 @@ void main() {
                 'Plant page': 'plant-list',
                 'Animal page: health form': 'animal-list',
                 'Animal page: breeding + birth form': 'animal-list',
+                'Animal page: move form': 'animal-list',
+                'Animal page: exit form': 'animal-list',
+                'Animal page: sensor dialog': 'animal-list',
               };
               final list = find.descendant(of: find.byKey(Key(lists[p.key] ?? '')), matching: find.byType(Scrollable)).first;
               try {
@@ -1557,6 +1564,32 @@ void main() {
             await t.pumpAndSettle();
             expect(find.byKey(const Key('pasture-pa8')).hitTestable(), findsOneWidget);
           }
+          if (_livestockForms[p.key] case final f?) {
+            for (final k in f.before) {
+              if (k.startsWith('long:')) {
+                final row = k.substring(5);
+                await t.scrollUntilVisible(find.byKey(Key(row)), 150, scrollable: _vertical);
+                await t.pumpAndSettle();
+                await t.ensureVisible(find.byKey(Key(row)));
+                await t.pumpAndSettle();
+                await t.longPress(find.byKey(Key(row)));
+                await t.pumpAndSettle();
+                await t.drag(_vertical, const Offset(0, 3000));
+                await t.pumpAndSettle();
+              } else {
+                await tapKey(k);
+              }
+            }
+            for (final k in f.reach) {
+              await reachTop(k);
+            }
+          }
+          if (p.key == 'Withdrawal reason dialog') {
+            await t.tap(find.byKey(const Key('open-dialog')));
+            await t.pumpAndSettle();
+            await reachTop('withdrawal-reason');
+            await reachTop('withdrawal-reason-save');
+          }
           if (p.key == 'Group page: history') {
             await t.ensureVisible(find.byKey(const Key('group-tab-history')));
             await t.pumpAndSettle();
@@ -1646,6 +1679,54 @@ const _b7Fields = [
 
 const _b7Initial = {'title': _long, 'qty': 12.5, 'date': '2026-12-07', 'sev': 'a', 'closed': true, 'backups': ['u1', 'u3'], 'version': 1};
 
+typedef _Form = ({Widget Function() page, List<String> before, List<String> reach});
+
+/// M12-B6: livestock forms/dialogs: the page, what to tap to open it ('long:KEY' long-presses a row to select),
+/// and what must be reachable inside it.
+final Map<String, _Form> _livestockForms = {
+  'Animals tab: add animal form': (page: () => const LivestockPage(), before: ['livestock-add-animal'], reach: ['animal-form-save']),
+  'Animals tab: add group form': (page: () => const LivestockPage(), before: ['tab-groups', 'livestock-add-group'],
+    reach: ['group-form-save']),
+  'Animal page: record form': (page: () => const AnimalPage(animalId: 'an1'), before: ['animal-record'], reach: ['event-form-save']),
+  'Animal page: move form': (page: () => const AnimalPage(animalId: 'an1'), before: ['animal-move'], reach: ['move-form-save']),
+  'Animal page: exit form': (page: () => const AnimalPage(animalId: 'an1'), before: ['animal-exit'], reach: ['exit-form-save']),
+  'Animal page: sensor dialog': (page: () => const AnimalPage(animalId: 'an1'), before: ['animal-sensor'], reach: ['attach-dv1']),
+  'Group page: record form': (page: () => const GroupPage(groupId: 'g1'), before: ['group-record'], reach: ['event-form-save']),
+  'Group page: add animal form': (page: () => const GroupPage(groupId: 'g1'), before: ['group-add-animal'],
+    reach: ['animal-form-save']),
+  'Group page: bulk record form': (page: () => const GroupPage(groupId: 'g1'), before: ['long:animal-an1', 'bulk-record'],
+    reach: ['bulk-event-form-save']),
+  'Group page: bulk move form': (page: () => const GroupPage(groupId: 'g1'), before: ['long:animal-an1', 'bulk-move'],
+    reach: ['move-form-save']),
+  'Group page: bulk exit form': (page: () => const GroupPage(groupId: 'g1'), before: ['long:animal-an1', 'bulk-exit'],
+    reach: ['exit-form-save']),
+  'Group page: bulk sell form': (page: () => const GroupPage(groupId: 'g1'), before: ['long:animal-an1', 'bulk-sell'],
+    reach: ['sell-form-save']),
+  'Group page: milk record form': (page: () => const GroupPage(groupId: 'g1'),
+    before: ['group-tab-production', 'group-record-production'], reach: ['prod-form-save']),
+  'Group page: sell by count form': (page: () => const GroupPage(groupId: 'g2'),
+    before: ['group-tab-production', 'group-sell-count'], reach: ['sell-form-count', 'sell-form-save']),
+  'Group page: ration form': (page: () => const GroupPage(groupId: 'g1'), before: ['group-tab-feed', 'group-ration'],
+    reach: ['ration-form-save']),
+  'Group page: graze form': (page: () => const GroupPage(groupId: 'g1'), before: ['group-tab-feed', 'group-graze'],
+    reach: ['graze-form-save']),
+};
+
+class _DialogHost extends StatelessWidget {
+  const _DialogHost();
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: TextButton(
+        key: const Key('open-dialog'),
+        onPressed: () => askWithdrawalReason(context,
+            'Meat withdrawal: Ivermectin given on 2026-12-01 to Lakshmi (IN-27-0412-0001), meat safe from 2026-12-29 $_long'),
+        child: const Text('open'),
+      ),
+    ),
+  );
+}
+
 class _Entity extends EntityApi {
   _Entity() : super(Dio());
 
@@ -1658,6 +1739,10 @@ class _Entity extends EntityApi {
   Map<String, dynamic> _answer(String path) {
     final base = Uri.parse(path).path;
     return switch (base) {
+      '/v1/devices' => _items([
+        {'id': 'dv1', 'name': 'Neck collar $_long', 'version': 1, 'model': {'code': 'livestock_collar'}},
+        {'id': 'dv2', 'name': 'Milk meter stall 4', 'version': 1, 'model': {'code': 'milk_meter'}, 'target_id': 'an1'},
+      ]),
       '/v1/certifications' => _items([
         {'id': 'c1', 'body': _long, 'number': 'NPOP/2026/000123456789', 'valid_to': '2027-03-31', 'scope': _long},
       ]),

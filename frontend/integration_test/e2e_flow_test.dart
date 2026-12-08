@@ -2079,6 +2079,40 @@ Future<void> _flow(WidgetTester t) async {
     expect(find.descendant(of: find.byKey(Key('pasture-${pastLs['id']}')), matching: find.textContaining('Herd $run')),
         findsOneWidget);
 
+    // ===== M12-B6: the last livestock forms without a device step: a daily ration, taking the herd off the pasture.
+    step('livestock UI: add a daily ration and take the herd off the pasture');
+    unawaited(GoRouter.of(t.element(find.byType(Scaffold).last)).push('/livestock/group/${herdLs['id']}'));
+    await pumpUntil(t, find.byKey(const Key('group-tab-feed')));
+    await settle(t);
+    await t.ensureVisible(find.byKey(const Key('group-tab-feed')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('group-tab-feed')));
+    await pumpUntil(t, find.byKey(const Key('group-ration')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('group-ration')));
+    await pumpUntil(t, find.byKey(const Key('ration-form-title')));
+    await settle(t);
+    await typeInto(t, find.byKey(const Key('ration-form-title')), 'Ration $run');
+    await pick('ration-form-item_1', 'Dairy feed $run (kg)');
+    await scrollTo(find.byKey(const Key('ration-form-qty_1')));
+    await typeInto(t, find.byKey(const Key('ration-form-qty_1')), '2');
+    await scrollTo(find.byKey(const Key('ration-form-save')));
+    await t.tap(find.byKey(const Key('ration-form-save')));
+    final rations = await pollApi('/v1/schedules?limit=200',
+        (o) => (o['items'] as List).any((x) => x['title'] == 'Ration $run'), 'ration saved');
+    final ration = (rations['items'] as List).cast<Map<String, dynamic>>().firstWhere((x) => x['title'] == 'Ration $run');
+    expect(ration['animal_group_id'], herdLs['id']);
+    await settle(t);
+    await scrollTo(find.byKey(Key('ration-${ration['id']}'))); // the Feed tab is a lazy list: below the fold on a phone
+    final feedList = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).last;
+    await t.drag(feedList, const Offset(0, 3000)); // back up: grazing sits above the rations
+    await settle(t);
+    final openMove = ((moves['items'] as List).single as Map)['id'];
+    await scrollTo(find.byKey(Key('graze-out-$openMove')));
+    await t.tap(find.byKey(Key('graze-out-$openMove')));
+    await pollApi('/v1/grazing-moves?filter[group_id]=${herdLs['id']}&filter[open]=true',
+        (o) => (o['items'] as List).isEmpty, 'herd taken off the pasture');
+
     // ===== M12-B5: a collar on a cow (UI), a calm baseline and a heat spike through ingest, the worker's
     // sensors.alerts job opens collar_heat, and the alert opens her page with her numbers.
     step('livestock UI: put a collar on a cow; her numbers card shows');

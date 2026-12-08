@@ -742,6 +742,14 @@ daily sale, no co-op integration).
   analyze clean; Android e2e green with 2 new steps (collar on a cow in the UI → baseline + spike → collar_heat alert
   opens her page) (12:38; run 1 failed: the hen's history moved below the fold, the step now scrolls).
   Open TODOs: none. Next: **M12-B6** (battle test).
+- **M12-B6 done (2026-12-08)**: battle test, no app code changed. Screen matrix: every livestock form and dialog
+  without a case got one (16 forms: add animal/group, record, move, exit, sensor dialog, group record/add animal,
+  bulk record/move/exit/sell, milk record, sell by count, ration, graze; plus the withdrawal-reason dialog) × 9 sizes
+  × 3 text scales. API e2e: every livestock endpoint already called (route coverage check green). Android e2e: new
+  step "add a daily ration and take the herd off the pasture" (first try waited for the ration row below the fold of
+  the lazy Feed list; now scrolls). Full regression ×3: Go all + vet on PG 18, Flutter 3702 + analyze clean,
+  Android e2e green ×3 (13:28, 13:36, 13:35; one extra run was killed by the script's 900 s limit at the new step,
+  not a hang: whole runs now take ~15 min incl. build, close to that limit). Open TODOs: none. **M12 complete.**
 - Before launch (owner): buy the India VPS, follow DEPLOYMENT.md, set
   `DEMO_ENABLED/DEMO_PASSWORD`, make the Play upload key, fill the Play forms from STORE.md.
 - M11 follow-up (2026-12-08): Lighthouse run (results in FRONTEND.md#web-performance): app perf 0 → mobile 58 /
