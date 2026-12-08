@@ -25,11 +25,11 @@ dependencies:
   permission_handler: ^12.0.1     # runtime permissions (wrapped by PermissionService)
 
   # chosen additions
-  flutter_secure_storage: ^10.0.0 # refresh token on mobile (Keychain / Keystore)
+  flutter_secure_storage: ^11.2.0 # refresh token on mobile (Keychain / Keystore)
   hive_ce: ^2.11.0                # offline cache + outbox (IndexedDB on web, pure Dart = small)
   hive_ce_flutter: ^2.3.0
-  connectivity_plus: ^7.0.0       # online/offline detection
-  file_picker: ^10.3.0            # any file type, web + mobile
+  connectivity_plus: ^7.3.2       # online/offline detection
+  file_picker: ^13.6.0            # any file type, web + mobile
   url_launcher: ^6.3.0            # privacy policy / terms links
   path_provider: ^2.1.5           # data export on mobile
   web: ^1.1.0                     # data export download on web
