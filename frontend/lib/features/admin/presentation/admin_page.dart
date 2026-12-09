@@ -10,6 +10,7 @@ import '../../../shared/widgets/paged_list_view.dart';
 import '../../auth/application/auth_controller.dart';
 import '../application/admin_controllers.dart';
 import '../data/admin_repository.dart';
+import 'admin_demo.dart';
 import 'admin_legal.dart';
 import 'admin_ref.dart';
 
@@ -111,6 +112,7 @@ class _FarmsTab extends ConsumerWidget {
       ),
       body: Column(
         children: [
+          DemoCard(canReset: superAdmin),
           _SearchField(onChanged: (q) => n.setQuery(s.query.copyWith(q: q))),
           Expanded(
             child: PagedListView<AdminOrg>(

@@ -25,6 +25,8 @@ var platformRules = []struct {
 	roles          []string
 }{
 	{"*", "/v1/admin/catalog", []string{"super_admin", "catalog_editor"}},
+	{"POST", "/v1/admin/demo/reset", []string{"super_admin"}},
+	{"GET", "/v1/admin/demo", []string{"super_admin", "support"}},
 	{"PUT", "/v1/admin/legal", []string{"super_admin"}},
 	{"*", "/v1/admin/legal", []string{"super_admin", "support"}},
 	{"PATCH", "/v1/admin/orgs/:id", []string{"super_admin"}},

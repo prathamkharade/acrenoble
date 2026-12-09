@@ -44,6 +44,7 @@ const (
 	OrgDeletionRequested = "org.deletion_requested"
 	OrgDeletionCancelled = "org.deletion_cancelled"
 	OrgPurged            = "org.purged"
+	DemoReset            = "demo.reset"
 )
 
 func Log(ctx context.Context, q db.Querier, log *slog.Logger, userID uuid.UUID, action string, ipHash []byte, meta map[string]any) {

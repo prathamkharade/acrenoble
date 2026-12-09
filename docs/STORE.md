@@ -6,7 +6,7 @@ their questions change.
 ## Reviewer access (demo org)
 - Turn on `DEMO_ENABLED=true` and set `DEMO_PASSWORD` (12+ characters, from a password manager) in
   `infra/.env.prod`. The worker builds org **demo** on start and rebuilds it every night after 03:00 IST
-  (`internal/demo`; by hand: `app demo-reset`). It holds a fictional farm with three seasons of mango and
+  (`internal/demo`; by hand: **Admin → Farms → Demo farm → Reset demo** (super_admin), or `app demo-reset`). It holds a fictional farm with three seasons of mango and
   tomato (about 100 tasks, 27 harvest lots, sales, purchases, workers, attendance, a tractor, meters, open
   alerts).
 - Give the reviewer, in "App access" (Play) / "Sign-in information" (App Store):

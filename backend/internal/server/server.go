@@ -140,6 +140,7 @@ func New(d *kit.Deps) *fiber.App {
 	catalog.RegisterAdmin(admin, d)
 	refdata.RegisterAdmin(admin, d)
 	sensors.RegisterAdmin(admin, d)
+	registerDemoAdmin(admin, d)
 
 	// Org routes: perm.Load resolves membership + role and sets httpx.OrgID.
 	member := perm.Load(d.DB)
@@ -210,11 +211,6 @@ func InProcess(app *fiber.App) demo.Call {
 		b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 		return resp.StatusCode, b, err
 	}
-}
-
-// DemoReset rebuilds the demo org (internal/demo) through the API in-process.
-func DemoReset(ctx context.Context, d *kit.Deps) error {
-	return demo.Reset(ctx, d, InProcess(New(d)), d.Cfg.DemoPassword, time.Now())
 }
 
 func randHex() string {

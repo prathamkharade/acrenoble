@@ -70,6 +70,13 @@ class AdminRepository {
   Future<Map<String, dynamic>> _patch(String path, Object body) async =>
       (await _dio.patch<Map<String, dynamic>>(path, data: body)).data!;
 
+  // demo farm (store reviewers and sales demos): {enabled, code, built_at}; reset rebuilds it (super_admin)
+  Future<Map<String, dynamic>> demoStatus() => _get('/v1/admin/demo');
+  Future<Map<String, dynamic>> resetDemo() async => (await _dio.post<Map<String, dynamic>>(
+    '/v1/admin/demo/reset',
+    options: Options(receiveTimeout: const Duration(minutes: 3)),
+  )).data!;
+
   // legal pages (privacy policy, terms): operator details; GET is {values, version, missing, fields}
   Future<Map<String, dynamic>> legal() => _get('/v1/admin/legal');
   Future<Map<String, dynamic>> saveLegal(Map<String, String?> values, int version) async =>
