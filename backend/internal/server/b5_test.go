@@ -140,8 +140,10 @@ func TestStockMoneyHarvestB5(t *testing.T) {
 	sale := post(a, "/v1/sales", map[string]any{"party_id": buyer["id"], "invoice_no": "S-1", "discount": 0,
 		"transporter_id": transporter["id"], "vehicle_no": "MH15AB1234", "freight": 500, "freight_by": "buyer",
 		"lines": []any{map[string]any{"lot_id": lot1["id"], "qty": 1.5, "price": 2000}}})
-	require.Equal(t, "Speed Roadways", sale["transporter_name"])
-	require.Equal(t, "MH15AB1234", sale["vehicle_no"])
+	// since M13-B4 the transporter and vehicle live on trips: the sale ignores them (TestTripsB4)
+	require.Nil(t, sale["transporter_name"])
+	require.Equal(t, "", sale["vehicle_no"])
+	_ = transporter
 	require.Equal(t, 3000.0, sale["total"])
 	require.Equal(t, 50.0, get(a, "/v1/items/"+onionID)["balance"], "sale_out 1.5 quintal")
 	lineID := sale["lines"].([]any)[0].(map[string]any)["id"].(string)

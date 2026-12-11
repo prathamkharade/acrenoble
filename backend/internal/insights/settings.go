@@ -118,7 +118,8 @@ func (t Thresholds) Valid() map[string]string {
 	}
 	ints := map[string][3]int{"no_heat_days": {t.NoHeatDays, 20, 365}, "birth_due_days": {t.BirthDueDays, 1, 60},
 		"dose_due_days": {t.DoseDueDays, 0, 60}, "expiry_days": {t.ExpiryDays, 1, 365}, "overdue_task_days": {t.OverdueTaskDay, 0, 60},
-		"sensor_silent_hours": {t.SilentHours, 1, 168}, "worker_owed_days": {t.WorkerOwedDays, 1, 90}, "attendance_hour": {t.AttendanceHour, 10, 23}}
+		"sensor_silent_hours": {t.SilentHours, 1, 168}, "worker_owed_days": {t.WorkerOwedDays, 1, 90}, "attendance_hour": {t.AttendanceHour, 10, 23},
+		"cold_excursion_minutes": {t.ColdExcursionMinutes, 5, 720}}
 	for k, v := range ints {
 		if v[0] < v[1] || v[0] > v[2] {
 			f[k] = "invalid"

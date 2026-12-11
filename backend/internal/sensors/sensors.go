@@ -291,7 +291,7 @@ func normExt(s string) string {
 }
 
 var targetTables = map[string]string{"feature": "features", "field": "fields", "plot": "plots", "asset": "assets",
-	"animal": "animals", "animal_group": "animal_groups"} // animals since M12-B5 (collars)
+	"animal": "animals", "animal_group": "animal_groups", "trip": "trips"} // animals since M12-B5 (collars), trips M13-B4 (cold-chain logger)
 
 // target resolves the placement and returns its farm.
 func target(c fiber.Ctx, q db.Querier, typ *string, id *uuid.UUID, f map[string]string) (*uuid.UUID, error) {
@@ -607,8 +607,33 @@ func (m *Module) updateDevice(c fiber.Ctx) error {
 		}
 	}
 	if moved {
+		// M13-B4: a logger leaving a trip leaves its meters (and readings) with that trip: they stop taking readings
+		// (no metric key) and the device gets fresh meters for its new place, so a trip's cold-chain record stays whole.
+		rows, err := tx.Query(c, `UPDATE meters m SET metric_key=NULL, version=m.version+1, updated_by=$3
+			FROM (SELECT id, metric_key FROM meters WHERE org_id=$2 AND device_id=$1 AND target_type='trip' AND metric_key IS NOT NULL
+				AND deleted_at IS NULL AND target_id IS DISTINCT FROM $4::uuid FOR UPDATE) o
+			WHERE m.id=o.id RETURNING m.id, o.metric_key`, id, org, by, in.TargetID)
+		if err != nil {
+			return err
+		}
+		type kept struct {
+			ID  uuid.UUID
+			Key string
+		}
+		old, err := pgx.CollectRows(rows, pgx.RowToStructByPos[kept])
+		if err != nil {
+			return err
+		}
+		for _, o := range old {
+			if _, err := tx.Exec(c, `INSERT INTO meters(org_id, farm_id, kind, name, unit, cumulative, target_type, target_id, device_id, metric_key,
+					alert_min, alert_max, created_by, updated_by)
+				SELECT org_id, farm_id, kind, name, unit, cumulative, target_type, target_id, device_id, $2, alert_min, alert_max, $3, $3
+				FROM meters WHERE id=$1`, o.ID, o.Key, by); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(c, `UPDATE meters SET target_type=d.target_type, target_id=d.target_id, farm_id=d.farm_id, version=meters.version+1, updated_by=$3
-			FROM devices d WHERE d.id=$1 AND d.org_id=$2 AND meters.device_id=d.id AND meters.deleted_at IS NULL`, id, org, by); err != nil {
+			FROM devices d WHERE d.id=$1 AND d.org_id=$2 AND meters.device_id=d.id AND meters.deleted_at IS NULL AND meters.metric_key IS NOT NULL`, id, org, by); err != nil {
 			return err
 		}
 	}

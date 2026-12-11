@@ -120,6 +120,14 @@ AN001 → 409 `period_locked`, AN002/AN004 → 409 `journal_immutable` (`httpx.E
 rule); the nightly insights job posts depreciation (`ledger_depreciate`). Every API e2e test ends with `checkLedger`
 (server_test.go): trial balance zero and no drift for every org.
 
+**Trips & cold chain** (M13-B4, migration 0036 + `internal/money/trips.go`, `internal/coldchain`): trips with
+loads, depart/deliver/cancel (offline-safe), freight posted by `ledger_sync_trips` (deferred trigger, event
+`freight`). `coldchain.Check(ctx, tx, org, trip)` re-judges a trip (excursions, alert via `push.EventAlert`, trip and
+lot flags); called from trip writes, `assets` manual readings and the sensor ingest (`coldchain.CheckMeters`) in the
+same transaction. Sensor model `cold_chain_logger` (metric kind `cargo_temp`, permission module `trips`); a device
+leaving a trip leaves its meters behind (metric key cleared, fresh meters made). Trip photos are attachments
+(entity `trips`, gated by trips.*).
+
 **Procurement** (M13-B3, migration 0035 + `internal/stock/procurement.go`, `receipts.go`): requests → RFQs → quotes
 → award → purchase order → goods receipts. The comparison (`landed`, `loadRFQ`) is computed on read in Go; the
 quote's `landed_total` is a cache refreshed on every quote change. Award creates a normal purchase (lines carry the

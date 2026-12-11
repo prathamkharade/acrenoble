@@ -426,6 +426,8 @@ type lotPatch struct {
 	Rejected opt[float64]   `json:"rejected"`
 	Damaged  opt[float64]   `json:"damaged"`
 	Notes    opt[string]    `json:"notes"`
+	// M13-B4: a cold-chain flag is cleared by hand only (after the lot was checked); it cannot be set here
+	ColdExcursion opt[bool] `json:"cold_excursion"`
 }
 
 // updateLot edits descriptive fields only; quantities change through moves and sales.
@@ -458,6 +460,12 @@ func (m *Module) updateLot(c fiber.Ctx) error {
 	posNum(in.Rejected, "rejected", f, v)
 	posNum(in.Damaged, "damaged", f, v)
 	text(in.Notes, "notes", 2000, f, v)
+	if in.ColdExcursion.Set {
+		if in.ColdExcursion.Null || in.ColdExcursion.V {
+			f["cold_excursion"] = "invalid"
+		}
+		v["cold_excursion"] = false
+	}
 	if len(f) > 0 {
 		return validation(f)
 	}

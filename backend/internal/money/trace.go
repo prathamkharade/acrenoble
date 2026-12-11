@@ -62,6 +62,11 @@ SELECT jsonb_build_object(
              UNION ALL SELECT created_by, 'recorded_lot' FROM lot
              UNION ALL SELECT coalesce(assignee_id, created_by), 'applied_chemical' FROM chem) x
            WHERE uid IS NOT NULL GROUP BY uid) p JOIN users u ON u.id=p.uid), '[]'),
+  'trips', coalesce((SELECT jsonb_agg(jsonb_build_object('id', tr.id, 'code', tr.code, 'status', tr.status, 'planned_at', tr.planned_at,
+       'arrived_at', tr.arrived_at, 'temp_min', tr.temp_min, 'temp_max', tr.temp_max, 'cold_excursion', tr.cold_excursion,
+       'excursions', coalesce((SELECT jsonb_agg(jsonb_build_object('started_at', e.started_at, 'ended_at', e.ended_at, 'minutes', e.minutes,
+         'peak', e.peak, 'ongoing', e.ongoing) ORDER BY e.started_at) FROM trip_excursions e WHERE e.trip_id=tr.id), '[]')) ORDER BY tr.planned_at)
+     FROM trips tr WHERE tr.org_id=$2 AND tr.deleted_at IS NULL AND EXISTS (SELECT 1 FROM trip_loads tl JOIN down ON down.id=tl.lot_id WHERE tl.trip_id=tr.id)), '[]'),
   'sales', CASE WHEN $3 THEN coalesce((SELECT jsonb_agg(jsonb_build_object('sale_id', sa.id, 'line_id', sl.id, 'lot_id', sl.lot_id, 'lot_code', l.code,
        'date', sa.date, 'status', sa.status, 'party_id', sa.party_id, 'party_name', pa.name, 'qty', sl.qty, 'unit', l.unit) ORDER BY sa.date, sl.id)
      FROM down JOIN sale_lines sl ON sl.lot_id=down.id JOIN sales sa ON sa.id=sl.sale_id JOIN lots l ON l.id=sl.lot_id
@@ -164,8 +169,9 @@ func (m *Module) recall(c fiber.Ctx) error {
 	var j json.RawMessage
 	err = m.d.DB.QueryRow(c, `SELECT jsonb_build_object(
 		'lots', coalesce((SELECT jsonb_agg(jsonb_build_object('id', l.id, 'code', l.code, 'date', l.date, 'qty', l.qty, 'qty_left', l.qty_left,
-			'unit', l.unit, 'status', l.status, 'store_id', l.store_id) ORDER BY l.date, l.code) FROM lots l WHERE l.id = ANY($1) AND l.org_id=$2), '[]'),
+			'unit', l.unit, 'status', l.status, 'store_id', l.store_id, 'cold_excursion', l.cold_excursion) ORDER BY l.date, l.code) FROM lots l WHERE l.id = ANY($1) AND l.org_id=$2), '[]'),
 		'in_store', coalesce((SELECT sum(qty_left) FROM lots WHERE id = ANY($1) AND org_id=$2), 0),
+		'cold_excursions', (SELECT count(*) FROM lots WHERE id = ANY($1) AND org_id=$2 AND cold_excursion),
 		'buyers', coalesce((SELECT jsonb_agg(b ORDER BY b->>'party_name') FROM (
 			SELECT jsonb_build_object('party_id', sa.party_id, 'party_name', coalesce(pa.name, ''), 'qty', sum(sl.qty),
 				'sales', jsonb_agg(jsonb_build_object('sale_id', sa.id, 'line_id', sl.id, 'lot_code', l.code, 'date', sa.date, 'qty', sl.qty) ORDER BY sa.date)) AS b

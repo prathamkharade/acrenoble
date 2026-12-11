@@ -40,7 +40,7 @@ type SendJob struct {
 }
 
 // EventRules are alerts opened by an event, not by a rule's condition: the rules run never resolves them (people do).
-var EventRules = []string{"interlock_stop"}
+var EventRules = []string{"interlock_stop", "cold_excursion"}
 
 // Notify enqueues a message for users who have a device (call it inside the writer's transaction).
 func Notify(ctx context.Context, q db.Querier, j SendJob) error {

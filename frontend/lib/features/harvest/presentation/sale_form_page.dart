@@ -21,8 +21,8 @@ class _Line {
 }
 
 /// Harvest → New sale: buyer (or walk-in), one line per lot (quantity in the lot's unit, price
-/// per unit), discount, invoice number and transport (transporter, vehicle, freight and who
-/// pays it). Works offline: the sale is queued and checked against what is left when it syncs.
+/// per unit), discount, invoice number and freight (amount and who pays it; the vehicle, transporter and
+/// driver are a trip since M13-B4: the sale page plans one). Works offline: the sale is queued and checked against what is left when it syncs.
 class SaleFormPage extends ConsumerStatefulWidget {
   const SaleFormPage({super.key});
 
@@ -33,12 +33,11 @@ class SaleFormPage extends ConsumerStatefulWidget {
 class _SaleFormPageState extends ConsumerState<SaleFormPage> {
   final _invoice = TextEditingController();
   final _discount = TextEditingController();
-  final _vehicle = TextEditingController();
   final _freight = TextEditingController();
   final _notes = TextEditingController();
   List<HarvestRow> _lots = const [];
-  List<HarvestOption> _buyers = const [], _transporters = const [];
-  String? _buyer, _transporter;
+  List<HarvestOption> _buyers = const [];
+  String? _buyer;
   String _freightBy = 'buyer';
   bool _busy = true, _saving = false, _transport = false;
   String? _error;
@@ -52,7 +51,7 @@ class _SaleFormPageState extends ConsumerState<SaleFormPage> {
 
   @override
   void dispose() {
-    for (final c in [_invoice, _discount, _vehicle, _freight, _notes]) {
+    for (final c in [_invoice, _discount, _freight, _notes]) {
       c.dispose();
     }
     for (final x in _lines) {
@@ -67,9 +66,8 @@ class _SaleFormPageState extends ConsumerState<SaleFormPage> {
       _lots = await repo.sellableLots();
       if (_lots.isNotEmpty) _lines.first.lot = _lots.first.id;
       _buyers = await repo.buyers();
-      _transporters = await repo.parties('transporter');
     } catch (e) {
-      // Offline: lots come from the cache; buyers/transporters may be missing (walk-in still works).
+      // Offline: lots come from the cache; buyers may be missing (walk-in still works).
       if (mounted && !ApiException.from(e).isOffline) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiException.from(e).message)));
       }
@@ -113,8 +111,6 @@ class _SaleFormPageState extends ConsumerState<SaleFormPage> {
         if (_invoice.text.trim().isNotEmpty) 'invoice_no': _invoice.text.trim(),
         if (_notes.text.trim().isNotEmpty) 'notes': _notes.text.trim(),
         if (_transport) ...{
-          'transporter_id': ?_transporter,
-          if (_vehicle.text.trim().isNotEmpty) 'vehicle_no': _vehicle.text.trim().toUpperCase(),
           'freight': ?_num(_freight.text),
           'freight_by': _freightBy,
         },
@@ -206,28 +202,9 @@ class _SaleFormPageState extends ConsumerState<SaleFormPage> {
                     onChanged: (v) => setState(() => _transport = v),
                   ),
                   if (_transport) ...[
-                    DropdownButtonFormField<String?>(
-                      initialValue: _transporter,
-                      isExpanded: true,
-                      decoration: InputDecoration(labelText: l.partyKind_transporter),
-                      items: [
-                        DropdownMenuItem(value: null, child: Text(l.none)),
-                        for (final t in _transporters)
-                          DropdownMenuItem(
-                            value: t.id,
-                            child: Text(t.label, overflow: TextOverflow.ellipsis),
-                          ),
-                      ],
-                      onChanged: (v) => setState(() => _transporter = v),
-                    ),
+                    Text(l.trip_saleHint, style: Theme.of(context).textTheme.bodySmall),
                     TextField(
-                      key: const Key('sale-vehicle'),
-                      controller: _vehicle,
-                      maxLength: 20,
-                      textCapitalization: TextCapitalization.characters,
-                      decoration: InputDecoration(labelText: l.vehicleNo),
-                    ),
-                    TextField(
+                      key: const Key('sale-freight'),
                       controller: _freight,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       decoration: InputDecoration(labelText: l.freight),

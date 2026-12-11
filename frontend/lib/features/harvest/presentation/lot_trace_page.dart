@@ -3,9 +3,11 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/access/org_access.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../../../shared/widgets/paged_list_view.dart' show ContentWidth;
+import '../../stock/presentation/trip_labels.dart';
 import '../application/harvest_controllers.dart';
 import 'harvest_page.dart' show fmtQty, lotStatusLabel, saleStatusLabel;
 import 'lot_actions.dart';
@@ -86,6 +88,52 @@ class LotTracePage extends ConsumerWidget {
                     ].join(' · '),
                   ),
                 ),
+                // M13-B4: a lot that travelled out of its temperature range (icon + words, RULES §14)
+                if (lot['cold_excursion'] == true)
+                  ListTile(
+                    key: const Key('trace-cold-flag'),
+                    leading: const Icon(Icons.thermostat),
+                    title: Text(l.trip_excursionFlag),
+                    trailing: ref.watch(canProvider('harvest.edit'))
+                        ? TextButton(
+                            key: const Key('trace-cold-clear'),
+                            onPressed: () async {
+                              try {
+                                await ref.read(dioProvider).patch<void>(
+                                  '/v1/lots/$lotId',
+                                  data: {'cold_excursion': false, 'version': lot['version']},
+                                );
+                              } catch (e) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(
+                                    context,
+                                  ).showSnackBar(SnackBar(content: Text(ApiException.from(e).message)));
+                                }
+                              }
+                              ref.invalidate(traceProvider(lotId));
+                            },
+                            child: Text(l.lot_clearExcursion),
+                          )
+                        : null,
+                  ),
+                if (list('trips').isNotEmpty && ref.watch(canProvider('trips.view'))) ...[
+                  head(l.trips),
+                  for (final tr in list('trips'))
+                    ListTile(
+                      key: Key('trace-trip-${tr['id']}'),
+                      dense: true,
+                      leading: Icon(tr['cold_excursion'] == true ? Icons.warning_amber_rounded : Icons.local_shipping_outlined),
+                      title: Text('${tr['code']} · ${tripStatusText(l, '${tr['status']}')}'),
+                      subtitle: Text(
+                        [
+                          tripTime(tr['planned_at']),
+                          for (final e in ((tr['excursions'] as List?) ?? const []).cast<Map<String, dynamic>>())
+                            l.trip_excursion(fmtQty(e['peak'] as num?), '${e['minutes']}'),
+                        ].join('\n'),
+                      ),
+                      onTap: () => context.push('/settings/stock/trip/${tr['id']}'),
+                    ),
+                ],
                 head(l.traceSources),
                 for (final s in list('sources'))
                   ListTile(

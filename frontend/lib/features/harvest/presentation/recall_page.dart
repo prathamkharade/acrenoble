@@ -156,12 +156,13 @@ class _Result extends StatelessWidget {
           ListTile(
             key: Key('recall-lot-${x['code']}'),
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.inventory_outlined),
+            leading: Icon(x['cold_excursion'] == true ? Icons.thermostat : Icons.inventory_outlined),
             title: Text('${x['code'] ?? ''} · ${x['date'] ?? ''}'),
             subtitle: Text(
               [
                 l.lotLeft(fmtQty(x['qty_left'] as num?), fmtQty(x['qty'] as num?), x['unit'] as String? ?? ''),
                 lotStatusLabel(l, x['status'] as String? ?? ''),
+                if (x['cold_excursion'] == true) l.trip_excursionFlag,
               ].join(' · '),
             ),
             onTap: () => context.push('/settings/harvest/lot/${x['id']}?code=${Uri.encodeComponent('${x['code']}')}'),

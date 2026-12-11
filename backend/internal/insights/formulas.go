@@ -111,13 +111,15 @@ type Thresholds struct {
 	THIMax            float64 `json:"thi_max"`             // barn temperature-humidity index above (72)
 	ActivitySpikePct  float64 `json:"activity_spike_pct"`  // collar activity ≥ N % above its baseline: heat (80)
 	ActivityDropPct   float64 `json:"activity_drop_pct"`   // collar activity/rumination ≥ N % below: illness (40)
+	// cold chain (M13-B4, RULES §17): a trip's cargo out of range for ≥ N minutes is an excursion (30)
+	ColdExcursionMinutes int `json:"cold_excursion_minutes"`
 }
 
 func DefaultThresholds() Thresholds {
 	return Thresholds{PlantDropPct: 40, YieldDropPct: 25, InputOverPct: 150, BudgetWarnPct: 90, ExpiryDays: 30, OverdueTaskDay: 1,
 		SilentHours: 6, BatteryLowPct: 20, WorkerOwedDays: 7, AttendanceHour: 18, SolarLowPct: 70,
 		MilkDropPct: 25, NoHeatDays: 60, BirthDueDays: 7, DoseDueDays: 3, FlockMortalityPct: 1, THIMax: 72,
-		ActivitySpikePct: 80, ActivityDropPct: 40}
+		ActivitySpikePct: 80, ActivityDropPct: 40, ColdExcursionMinutes: 30}
 }
 
 // WorkerOwed: the farm owes the worker (negative ledger balance) more than days × the day wage.

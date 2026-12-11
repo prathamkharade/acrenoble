@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"app/internal/coldchain"
 	"app/internal/platform/db"
 	"app/internal/platform/history"
 	"app/internal/platform/httpx"
@@ -39,7 +40,7 @@ func kindsFor(c fiber.Ctx, action string) []string {
 }
 
 var targetTables = map[string]string{"feature": "features", "field": "fields", "plot": "plots", "asset": "assets",
-	"animal": "animals", "animal_group": "animal_groups"} // animals since M12-B5 (collars)
+	"animal": "animals", "animal_group": "animal_groups", "trip": "trips"} // animals since M12-B5 (collars), trips M13-B4 (cargo)
 
 type meterIn struct {
 	ID         opt[uuid.UUID] `json:"id"`
@@ -333,6 +334,9 @@ func (m *Module) createReading(c fiber.Ctx) error {
 		if err := foldFrozenDay(c, tx, org, id, 1); err != nil {
 			return nil, err
 		}
+		if err := coldchain.CheckMeters(c, tx, org, []uuid.UUID{in.MeterID}); err != nil { // cargo on a trip (M13-B4)
+			return nil, err
+		}
 		if kind == "machine_hours" {
 			var asset *uuid.UUID
 			if err := tx.QueryRow(c, `UPDATE assets a SET hour_meter = $3, version = a.version + 1 FROM meters mt
@@ -383,6 +387,9 @@ func (m *Module) deleteReading(c fiber.Ctx) error {
 		return err
 	}
 	if err := history.Record(c, tx, history.Entry{OrgID: org, Entity: "readings", EntityID: id, Op: "delete", By: httpx.UserID(c)}); err != nil {
+		return err
+	}
+	if err := coldchain.CheckMeters(c, tx, org, []uuid.UUID{meter}); err != nil {
 		return err
 	}
 	if err := tx.Commit(c); err != nil {

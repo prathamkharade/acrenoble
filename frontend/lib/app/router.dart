@@ -49,6 +49,8 @@ import '../features/stock/presentation/purchase_form_page.dart' deferred as purc
 import '../features/stock/presentation/purchase_page.dart' deferred as purchase_page;
 import '../features/stock/presentation/rfq_page.dart' deferred as rfq_page;
 import '../features/stock/presentation/stock_page.dart' deferred as stock;
+import '../features/stock/presentation/trip_form_page.dart' deferred as trip_form;
+import '../features/stock/presentation/trip_page.dart' deferred as trip_page;
 import '../features/team/presentation/role_page.dart' deferred as role;
 import '../features/team/presentation/team_page.dart' deferred as team;
 import '../features/work/presentation/batch_page.dart' deferred as batch_page;
@@ -294,6 +296,23 @@ final routerProvider = Provider<GoRouter>((ref) {
                         builder: (_, s) => DeferredPage(
                           rfq_page.loadLibrary,
                           () => rfq_page.RFQPage(rfqId: s.pathParameters['id']!),
+                        ),
+                      ),
+                      GoRoute(
+                        path: 'trip-form',
+                        builder: (_, s) => DeferredPage(
+                          trip_form.loadLibrary,
+                          () => trip_form.TripFormPage(
+                            tripId: s.uri.queryParameters['id'],
+                            saleId: s.uri.queryParameters['sale'],
+                          ),
+                        ),
+                      ),
+                      GoRoute(
+                        path: 'trip/:id',
+                        builder: (_, s) => DeferredPage(
+                          trip_page.loadLibrary,
+                          () => trip_page.TripPage(tripId: s.pathParameters['id']!),
                         ),
                       ),
                       GoRoute(

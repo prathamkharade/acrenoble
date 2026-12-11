@@ -272,9 +272,13 @@ func (m *Module) export(c fiber.Ctx) error {
 		"purchase_requests_raised": `SELECT r.no, r.need_by, r.status, r.notes, r.created_at FROM purchase_requests r
 			WHERE r.requested_by=$1 AND r.deleted_at IS NULL ORDER BY r.created_at`,
 		"goods_received": `SELECT g.no, g.date, g.notes, g.created_at FROM purchase_receipts g WHERE g.received_by=$1 ORDER BY g.date, g.no`,
-		"rfqs_written": `SELECT q.no, q.title, q.notes, q.created_at FROM rfqs q WHERE q.created_by=$1 AND q.deleted_at IS NULL ORDER BY q.created_at`,
+		"rfqs_written":   `SELECT q.no, q.title, q.notes, q.created_at FROM rfqs q WHERE q.created_by=$1 AND q.deleted_at IS NULL ORDER BY q.created_at`,
 		"vendor_review_notes": `SELECT v.date, v.on_time, v.quality, v.price, v.note, v.updated_at FROM vendor_reviews v
 			WHERE v.updated_by=$1 AND v.note <> '' AND v.deleted_at IS NULL ORDER BY v.date`,
+		"trips_driven": `SELECT t.code, t.planned_at, t.departed_at, t.arrived_at, t.vehicle_no, t.from_text, t.to_text, t.status
+			FROM trips t JOIN people p ON p.id=t.driver_id WHERE p.user_id=$1 AND t.deleted_at IS NULL ORDER BY t.planned_at`,
+		"trip_notes": `SELECT t.code, t.notes, t.received_by, t.updated_at FROM trips t WHERE (t.created_by=$1 OR t.updated_by=$1)
+			AND (t.notes <> '' OR t.received_by <> '') AND t.deleted_at IS NULL ORDER BY t.planned_at`,
 		"push_devices":    `SELECT platform, created_at, last_seen_at FROM push_devices WHERE user_id=$1 ORDER BY created_at`,
 		"notify_prefs":    `SELECT notify_prefs FROM users WHERE id=$1`,
 		"alerts_assigned": `SELECT al.rule, al.title, al.status, al.opened_at, al.resolved_at FROM alerts al WHERE al.assignee_id=$1 ORDER BY al.opened_at`,

@@ -876,6 +876,29 @@ supervisor transport/nursery/visitors view+create).
   screen matrix +10 procurement screens × 9 sizes × 3 scales (found and fixed: request row action eating a small
   phone's row); Android e2e green with 3 new procurement steps (RFQ from a request, typed quote + award, GRN).
   Open TODOs: none. Next: **M13-B4** (trips & cold chain).
+- **M13-B4 done (2026-12-11)**: trips & cold chain. Migration 0036: trips (`TRP<yy>-NNNN`, own vehicle or hired
+  transporter, driver, from/to, odometer, fuel, freight, range, delivery proof), trip_loads (sale line/lot/purchase/
+  animal/stock move), trip_excursions, lots.cold_excursion, meter kind `cargo_temp` + target `trip`, sensor model
+  `cold_chain_logger`, crop attrs `store_temp_min/max` (seeded for tomato, grapes, mango, pomegranate, banana, onion),
+  `ledger_sync_trips` (freight when delivered), back-fill of old sale transport into delivered trips, module `trips`.
+  `internal/money/trips.go` (CRUD, depart/deliver/cancel, loads, typed readings; offline retries harmless),
+  `internal/coldchain` (excursion = out of range ≥ N min until back in range; judged in the same tx from trip writes,
+  manual readings and sensor ingest; event alert `cold_excursion`, trip + lot flags). Sale transporter/vehicle now
+  read-only, sale shows its trips; trace/recall show excursions; lot flag cleared by hand; a logger leaving a trip
+  leaves its readings with it; trip photos = attachments. Export `trips_driven`, `trip_notes`; DATA_CATALOG row.
+  Flutter: Stock → Trips tab, trip form (also from a sale: "Plan a trip"), trip page (depart / typed reading /
+  attach logger / add lot / deliver with proof + photos / cancel), lot trace flag + clear, recall flag; en + hi.
+  As built vs plan: freight on a sale stays (buyer-facing charge), only transporter/vehicle moved; photos via
+  attachments instead of a photo column.
+  Checks: unit `TestFind`/`TestGaps`; e2e `TestTripsB4` (simulated logger 9 °C for 40 min on a 2–8 °C load →
+  alert inside the ingest, lot flagged on lot/trace/recall; catalogue range; delivered → freight in P&L and owed to
+  the transporter; retries, status rules, see_money, tenancy, permissions, gaps, logger move, export, back-fill,
+  checkLedger) — Go all green + vet + govulncheck; Flutter 4661 + analyze clean; screen matrix +6 trip screens × 9
+  sizes × 3 scales (no overflow found); Android e2e `E2E_TEST=m13_b4` green (~1 min; found and fixed: trip
+  dialogs disposed their text fields during the closing animation). Tests split: shared e2e helpers in
+  `integration_test/e2e_support.dart`, one e2e file per batch from B4 on (docs/TESTING.md); the long flow is the
+  M0–M13-B3 regression, not re-run per fix (its helper move is analyzer-checked only).
+  Open TODOs: none. Next: **M13-B5** (nursery & weather damage).
 - Before launch (owner): buy the India VPS, follow DEPLOYMENT.md, set
   `DEMO_ENABLED/DEMO_PASSWORD`, make the Play upload key, fill the Play forms from STORE.md.
 - M11 follow-up (2026-12-08): Lighthouse run (results in FRONTEND.md#web-performance): app perf 0 → mobile 58 /

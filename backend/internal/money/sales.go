@@ -38,11 +38,9 @@ type saleIn struct {
 	Notes      opt[string]    `json:"notes"`
 	DeviceTime opt[string]    `json:"device_time"`
 	Lines      []saleLineIn   `json:"lines"`
-	// Transport (M10c-B5)
-	TransporterID opt[uuid.UUID] `json:"transporter_id"`
-	VehicleNo     opt[string]    `json:"vehicle_no"`
-	Freight       opt[float64]   `json:"freight"`
-	FreightBy     opt[string]    `json:"freight_by"`
+	// Freight charged on the sale (M10c-B5). The transporter and vehicle live on trips since M13-B4.
+	Freight   opt[float64] `json:"freight"`
+	FreightBy opt[string]  `json:"freight_by"`
 }
 
 const saleSel = `to_jsonb(t) - 'org_id' || jsonb_build_object('party_name', (SELECT name FROM parties WHERE id=t.party_id),
@@ -51,6 +49,9 @@ const saleSel = `to_jsonb(t) - 'org_id' || jsonb_build_object('party_name', (SEL
 		'grade_code', (SELECT code FROM lookup_values WHERE id=l.grade), 'crop_name', (SELECT name FROM catalog_items WHERE id=l.crop_id)) ORDER BY sl.id)
 		FROM sale_lines sl JOIN lots l ON l.id=sl.lot_id WHERE sl.sale_id=t.id), '[]'),
 	'transporter_name', (SELECT name FROM parties WHERE id=t.transporter_id),
+	'trips', coalesce((SELECT jsonb_agg(jsonb_build_object('id', tr.id, 'code', tr.code, 'status', tr.status, 'cold_excursion', tr.cold_excursion)
+		ORDER BY tr.planned_at) FROM trips tr WHERE tr.org_id=t.org_id AND tr.deleted_at IS NULL AND (tr.legacy_sale_id=t.id OR EXISTS (
+		SELECT 1 FROM trip_loads tl JOIN sale_lines x ON x.id=tl.ref_id WHERE tl.trip_id=tr.id AND tl.ref_type='sale_line' AND x.sale_id=t.id))), '[]'),
 	'returns', coalesce((SELECT jsonb_agg(to_jsonb(r) - 'org_id' ORDER BY r.created_at) FROM sale_returns r WHERE r.sale_id=t.id), '[]'),
 	'open_complaints', (SELECT count(*) FROM sale_complaints k WHERE k.sale_id=t.id AND k.status='open' AND k.deleted_at IS NULL))`
 const saleFrom = ` FROM sales t`
@@ -147,15 +148,7 @@ func (m *Module) createSale(c fiber.Ctx) error {
 	text(in.InvoiceNo, "invoice_no", 60, f, v)
 	text(in.Notes, "notes", 2000, f, v)
 	deviceTime(in.DeviceTime, v)
-	if in.TransporterID.Set && !in.TransporterID.Null {
-		if ok, err := inOrg(c, m.d.DB, "parties", in.TransporterID.V); err != nil {
-			return err
-		} else if !ok {
-			f["transporter_id"] = "invalid"
-		}
-		v["transporter_id"] = in.TransporterID.V
-	}
-	text(in.VehicleNo, "vehicle_no", 20, f, v)
+	// transporter_id / vehicle_no moved onto trips (M13-B4): the sale columns are read-only and ignored here
 	posNum(in.Freight, "freight", f, v)
 	if in.FreightBy.Set && !in.FreightBy.Null {
 		if in.FreightBy.V != "farm" && in.FreightBy.V != "buyer" {

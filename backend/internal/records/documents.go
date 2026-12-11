@@ -54,11 +54,12 @@ var attachable = map[string][2]string{
 	"lab_tests": {"lab_tests", "tests"}, "waste_records": {"waste_records", "waste"}, "ecology_records": {"ecology_records", "ecology"},
 	"knowledge": {"knowledge", "knowledge"}, "farms": {"farms", "structure"}, "fields": {"fields", "structure"},
 	"plots": {"plots", "structure"}, "parties": {"parties", "parties"}, "people": {"people", "people"},
+	"trips": {"trips", "trips"}, // M13-B4: delivery proof photos (photo of the goods)
 }
 
 // fieldPhotos: records a field worker photographs. Their attachments need the record's module permission
-// (view / create / edit for delete) instead of documents.* (M10c-B6 observation photos).
-var fieldPhotos = map[string]bool{"observations": true, "activities": true}
+// (view / create / edit for delete) instead of documents.* (M10c-B6 observation photos; M13-B4 trip delivery photos).
+var fieldPhotos = map[string]bool{"observations": true, "activities": true, "trips": true}
 
 var photoAction = map[string]string{"view": "view", "create": "create", "delete": "edit"}
 
@@ -94,7 +95,7 @@ var attachScope = map[string]perm.ScopeCols{
 	"plots": {Farm: "t.farm_id", Block: "t.block_id", Field: "t.field_id"}, "activities": {Farm: "t.farm_id", Block: "t.block_id", Field: "t.field_id"},
 	"observations":    {Farm: "t.farm_id", Block: "t.block_id", Field: "t.field_id"},
 	"ecology_records": {Farm: "t.farm_id", Field: "t.field_id"}, "waste_records": {Farm: "t.farm_id", Field: "t.field_id"},
-	"incidents": {Farm: "t.farm_id", Field: "t.field_id"}, "expenses": {Farm: "t.farm_id"}, "lots": {Farm: "t.farm_id"},
+	"incidents": {Farm: "t.farm_id", Field: "t.field_id"}, "expenses": {Farm: "t.farm_id"}, "lots": {Farm: "t.farm_id"}, "trips": {Farm: "t.farm_id"},
 }
 
 var attachFarmOf = map[string]string{"assets": "t.farm_id", "lab_tests": "t.farm_id",

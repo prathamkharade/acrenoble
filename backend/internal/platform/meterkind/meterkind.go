@@ -25,6 +25,8 @@ var Kinds = map[string]Kind{
 	// M12-B5: livestock collars, milk meters, barn climate (migration 0032)
 	"activity": {"livestock", false}, "rumination": {"livestock", false}, "milk_yield": {"livestock", false},
 	"barn_temp": {"livestock", false}, "barn_humidity": {"livestock", false},
+	// M13-B4: cold-chain logger on a trip (migration 0036)
+	"cargo_temp": {"trips", false},
 }
 
 // Livestock lists the kinds whose new readings re-run the livestock sensor alerts at once.

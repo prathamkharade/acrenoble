@@ -18,6 +18,7 @@ const (
 	tText                   // ≤ 200 chars
 	tBool
 	tUUID
+	tTemp // °C, −60…60 (may be negative)
 )
 
 type schema map[string]attrType
@@ -31,7 +32,8 @@ var chemical = schema{
 // Schemas maps every kind to its allowed attrs. Unknown keys are rejected so
 // typos never become silent data.
 var Schemas = map[string]schema{
-	"crop":          {"family": tText, "perennial": tBool, "spacing_row_m": tNumber, "spacing_plant_m": tNumber, "expected_yield_kg_per_acre": tNumber, "duration_days": tInt},
+	"crop": {"family": tText, "perennial": tBool, "spacing_row_m": tNumber, "spacing_plant_m": tNumber, "expected_yield_kg_per_acre": tNumber, "duration_days": tInt,
+		"store_temp_min": tTemp, "store_temp_max": tTemp}, // cold chain default range (M13-B4)
 	"variety":       {"duration_days": tInt, "expected_yield_kg_per_acre": tNumber, "spacing_row_m": tNumber, "spacing_plant_m": tNumber, "notes": tText},
 	"rootstock":     {"vigour": tText, "notes": tText},
 	"fertilizer":    {"n": tNumber, "p": tNumber, "k": tNumber, "s": tNumber, "zn": tNumber, "form": tText, "fco_grade": tText, "dose_min": tNumber, "dose_max": tNumber, "dose_unit": tText},
@@ -104,6 +106,11 @@ func validateAttrs(kind string, attrs map[string]any) map[string]string {
 			errs["attrs.n"] = "npk_over_100"
 		}
 	}
+	if lo, ok := attrs["store_temp_min"].(float64); ok {
+		if hi, ok := attrs["store_temp_max"].(float64); ok && hi < lo {
+			errs["attrs.store_temp_max"] = "below_min"
+		}
+	}
 	if lo, ok := attrs["dose_min"].(float64); ok {
 		if hi, ok := attrs["dose_max"].(float64); ok && hi < lo {
 			errs["attrs.dose_max"] = "below_min"
@@ -121,6 +128,11 @@ func checkType(t attrType, v any) string {
 		}
 		if t == tInt && f != math.Trunc(f) {
 			return "integer"
+		}
+	case tTemp:
+		f, ok := v.(float64)
+		if !ok || f < -60 || f > 60 || math.IsNaN(f) {
+			return "number"
 		}
 	case tText:
 		s, ok := v.(string)

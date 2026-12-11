@@ -61,6 +61,7 @@ import 'package:app/features/settings/notifications_page.dart';
 import 'package:app/features/settings/settings_page.dart';
 import 'package:app/features/stock/data/procurement_repository.dart' hide Json;
 import 'package:app/features/stock/data/stock_repository.dart';
+import 'package:app/features/stock/data/trips_repository.dart' hide Json;
 import 'package:app/features/stock/presentation/approval_rules_page.dart';
 import 'package:app/features/stock/presentation/approvals_page.dart';
 import 'package:app/features/stock/presentation/item_page.dart';
@@ -69,6 +70,8 @@ import 'package:app/features/stock/presentation/purchase_form_page.dart';
 import 'package:app/features/stock/presentation/purchase_page.dart';
 import 'package:app/features/stock/presentation/rfq_page.dart';
 import 'package:app/features/stock/presentation/stock_page.dart';
+import 'package:app/features/stock/presentation/trip_form_page.dart';
+import 'package:app/features/stock/presentation/trip_page.dart';
 import 'package:app/features/team/data/team_repository.dart';
 import 'package:app/features/team/presentation/org_settings_dialog.dart';
 import 'package:app/features/team/presentation/role_page.dart';
@@ -389,6 +392,7 @@ class _Stock extends StockRepository {
             'score': {'score': 3.85, 'reviews': 12, 'on_time': 3.5, 'quality': 4, 'price': 4.25}}),
         ],
         '/v1/purchase-requests' => [StockRow(_requestRow)],
+        '/v1/trips' => [StockRow(_tripRow())],
         '/v1/rfqs' => [
           StockRow({'id': 'rf1', 'no': 'RFQ26-0012', 'title': 'Fertiliser and seed for the rabi season on the east block',
             'status': 'open', 'due_on': '2026-12-20', 'lines': 12, 'parties': 7, 'quotes': 5}),
@@ -847,6 +851,46 @@ class _Procure extends ProcurementRepository {
       : _poRow();
 }
 
+// M13-B4: trips, long names, an excursion and a gap
+const _haulLong = 'Shree Swami Samarth Refrigerated Roadways and Cold Chain Logistics';
+Map<String, dynamic> _tripRow() => {
+  'id': 'tr1', 'code': 'TRP26-0042', 'status': 'en_route', 'farm_id': 'f1', 'transporter_id': 'pa1', 'transporter_name': _haulLong,
+  'vehicle_no': 'MH12AB1234', 'driver_name': 'Dnyaneshwar Balasaheb Kulkarni', 'from_text': 'Cold room near the pack house, east block',
+  'to_name': _supLong, 'to_text': 'Vashi APMC fruit market gate number 7, Navi Mumbai', 'planned_at': '2026-12-11T03:30:00Z',
+  'departed_at': '2026-12-11T04:00:00Z', 'odo_start': 123456.5, 'fuel_l': 45.5, 'freight': 98765432.5, 'freight_by': 'farm',
+  'temp_min': -18.5, 'temp_max': 8, 'temp_source': 'trip', 'cold_excursion': true, 'version': 3, 'load_count': 3,
+  'readings': {'count': 1234, 'last': 9.5, 'min': -18.5, 'max': 12.25, 'first_ts': '2026-12-11T04:00:00Z', 'last_ts': '2026-12-11T09:00:00Z'},
+  'meters': [{'id': 'm1', 'name': 'Cargo temperature', 'device_id': 'd1', 'device_name': 'Reefer logger on the long-haul truck'}],
+  'excursions': [
+    {'id': 'e1', 'started_at': '2026-12-11T05:00:00Z', 'ended_at': '2026-12-11T05:50:00Z', 'minutes': 50, 'peak': 12.25, 'ongoing': false},
+    {'id': 'e2', 'started_at': '2026-12-11T08:00:00Z', 'ended_at': '2026-12-11T09:00:00Z', 'minutes': 60, 'peak': 9.5, 'ongoing': true},
+  ],
+  'gaps': [{'from': '2026-12-11T06:00:00Z', 'to': '2026-12-11T07:45:00Z', 'minutes': 105}],
+  'loads': [
+    for (var i = 0; i < 3; i++)
+      {'id': 'tl$i', 'ref_type': 'sale_line', 'label': 'Sale EX-2026-0042 · LOT-2026-12-0$i Thompson seedless export grade',
+       'qty': 12345.5, 'unit': 'kg', 'lot_id': 'l$i', 'lot_cold_excursion': i == 0, 'note': 'Top layer of the reefer, crates 1 to 40'},
+  ],
+};
+
+class _Trips extends TripsRepository {
+  _Trips() : super(Dio());
+  @override
+  Future<Map<String, dynamic>> get(String id) async => _tripRow();
+  @override
+  Future<List<Map<String, dynamic>>> options(String path, [Map<String, dynamic> query = const {}]) async => [
+    for (var i = 0; i < 3; i++)
+      {'id': 'o$i', 'name': '$_haulLong $i', 'code': 'LOT-2026-12-1$i', 'qty_left': 12345.5, 'unit': 'kg', 'crop_name': 'Grapes', 'version': 1},
+  ];
+  @override
+  Future<Map<String, dynamic>> sale(String id) async => {
+    'id': 's1', 'party_id': 'o1', 'party_name': '$_haulLong 1',
+    'lines': [
+      for (var i = 0; i < 3; i++) {'id': 'sl$i', 'lot_code': 'LOT-2026-12-0$i', 'qty': 12345.5, 'unit': 'kg', 'crop_name': 'Grapes'},
+    ],
+  };
+}
+
 // M13-B2: loans and finance records, long names and large amounts
 const _lenderLong = 'Maharashtra State Co-operative Agriculture and Rural Development Bank';
 Map<String, dynamic> _loanRow(String id) => {
@@ -912,6 +956,7 @@ Future<void> _pump(WidgetTester t, Size size, Widget page, {double scale = 1, St
         farmRepositoryProvider.overrideWithValue(_Farm()),
         stockRepositoryProvider.overrideWithValue(_Stock()),
         procurementRepositoryProvider.overrideWithValue(_Procure()),
+        tripsRepositoryProvider.overrideWithValue(_Trips()),
         moneyRepositoryProvider.overrideWithValue(_Money()),
         ledgerRepositoryProvider.overrideWithValue(_Ledger()),
         loansRepositoryProvider.overrideWithValue(_Loans()),
@@ -1113,6 +1158,13 @@ void main() {
     'Procure: PO page': () => const PurchasePage(purchaseId: 'p2'),
     'Procure: goods receipt': () => const PurchasePage(purchaseId: 'p2'),
     'Procure: review dialog': () => const PurchasePage(purchaseId: 'p2'),
+    // M13-B4: trips — the Stock tab, the form from a sale, the trip page and its dialogs
+    'Trips: list': () => const StockPage(),
+    'Trips: form': () => const TripFormPage(saleId: 's1'),
+    'Trips: trip page': () => const TripPage(tripId: 'tr1'),
+    'Trips: deliver dialog': () => const TripPage(tripId: 'tr1'),
+    'Trips: reading dialog': () => const TripPage(tripId: 'tr1'),
+    'Trips: add lot': () => const TripPage(tripId: 'tr1'),
     // M10c-B9: the last two pages outside the matrix
     'Settings': () => const SettingsPage(),
     'Files': () => const MediaPage(),
@@ -1125,6 +1177,7 @@ void main() {
           if (p.key.startsWith('Books')) await _books(t, p.key.substring(7));
           if (p.key.startsWith('Loans')) await _loans(t, p.key.substring(7));
           if (p.key.startsWith('Procure')) await _procure(t, p.key.substring(9));
+          if (p.key.startsWith('Trips')) await _trips(t, p.key.substring(7));
           if (p.key == 'Record') {
             // choose Spray: product, dose and PPE appear
             await t.tap(find.byKey(const Key('record-type')));
@@ -1584,7 +1637,7 @@ void main() {
               await tapKey('grid-select-variety');
               expect(find.byKey(const Key('grid-variety-0')), findsOneWidget);
             case 'Stock: parties + party form':
-              await tab(4);
+              await tab(5);
               await tapKey('stock-add-party');
               await reach('party-name');
               await reach('party-save');
@@ -1626,7 +1679,7 @@ void main() {
             case 'Sale form':
               await tapKey('sale-transport');
               await tapKey('sale-add-line');
-              for (final k in ['sale-buyer', 'sale-lot', 'sale-qty', 'sale-discount', 'sale-vehicle', 'sale-save']) {
+              for (final k in ['sale-buyer', 'sale-lot', 'sale-qty', 'sale-discount', 'sale-freight', 'sale-save']) {
                 await reach(k);
               }
             case 'Sale + return dialog':
@@ -2273,5 +2326,53 @@ Future<void> _procure(WidgetTester t, String what) async {
       await tapAt(find.byKey(const Key('review-edit-GRN26-001')));
       await reach(find.byKey(const Key('review-price')));
       await reach(find.byKey(const Key('review-save')));
+  }
+}
+
+// Drives the trip screens to the state named in the matrix and checks the main controls can be reached.
+Future<void> _trips(WidgetTester t, String what) async {
+  Future<void> reach(Finder f) async {
+    if (f.evaluate().isEmpty) {
+      final lists = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).hitTestable();
+      await t.scrollUntilVisible(f, 150, scrollable: lists.last);
+    }
+    await t.ensureVisible(f);
+    await t.pumpAndSettle();
+    expect(f.hitTestable(), findsOneWidget, reason: '$f');
+  }
+
+  Future<void> tapAt(Finder f) async {
+    await reach(f);
+    await t.tap(f);
+    await t.pumpAndSettle();
+  }
+
+  switch (what) {
+    case 'list':
+      await t.ensureVisible(find.byType(Tab).at(4));
+      await t.pumpAndSettle();
+      await t.tap(find.byType(Tab).at(4));
+      await t.pumpAndSettle();
+      await reach(find.byKey(const Key('trip-tr1')));
+      expect(find.byKey(const Key('stock-new-trip')).hitTestable(), findsOneWidget);
+    case 'form':
+      for (final k in ['trip-own', 'trip-transporter', 'trip-driver', 'trip-buyer', 'trip-tmax', 'trip-save']) {
+        await reach(find.byKey(Key(k)));
+      }
+    case 'trip page':
+      for (final k in ['trip-deliver', 'trip-attach-logger', 'trip-excursion-e2', 'trip-add-load', 'trip-load-tl2', 'photo-add']) {
+        await reach(find.byKey(Key(k)));
+      }
+    case 'deliver dialog':
+      await tapAt(find.byKey(const Key('trip-deliver')));
+      await reach(find.byKey(const Key('trip-ask-condition')));
+      await reach(find.byKey(const Key('trip-ask-ok')));
+    case 'reading dialog':
+      await tapAt(find.byKey(const Key('trip-add-reading')));
+      await reach(find.byKey(const Key('trip-ask-v')));
+      await reach(find.byKey(const Key('trip-ask-ok')));
+    case 'add lot':
+      await tapAt(find.byKey(const Key('trip-add-load')));
+      await reach(find.byKey(const Key('trip-lot-o2')));
   }
 }

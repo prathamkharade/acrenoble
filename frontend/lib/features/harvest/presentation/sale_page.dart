@@ -1,10 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/access/org_access.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../../../shared/widgets/paged_list_view.dart' show ContentWidth;
+import '../../stock/presentation/trip_labels.dart';
 import '../application/harvest_controllers.dart';
 import '../data/harvest_repository.dart';
 import 'harvest_page.dart' show fmtQty, saleStatusLabel;
@@ -137,6 +139,7 @@ class SalePage extends ConsumerWidget {
                             '${s['freight_by'] == 'farm' ? l.farm : l.buyer}',
                           ),
                   ),
+                ..._tripsSection(context, ref, s, reload),
                 head(l.saleLines),
                 for (final x in lines)
                   ListTile(
@@ -429,3 +432,44 @@ class SalePage extends ConsumerWidget {
     }
   }
 }
+
+/// The sale's trips (M13-B4): each opens its trip page; "Plan a trip" opens the trip form with the sale's lines.
+List<Widget> _tripsSection(BuildContext context, WidgetRef ref, Map<String, dynamic> s, VoidCallback reload) {
+  final l = AppLocalizations.of(context);
+  if (!ref.watch(canProvider('trips.view'))) return const [];
+  final trips = ((s['trips'] as List?) ?? const []).cast<Map<String, dynamic>>();
+  final status = s['status'] as String? ?? '';
+  final canPlan = ref.watch(canProvider('trips.create')) && (status == 'confirmed' || status == 'paid');
+  return [
+    ListTile(
+      title: Text(l.trips, style: Theme.of(context).textTheme.titleMedium),
+      trailing: canPlan
+          ? TextButton.icon(
+              key: const Key('sale-plan-trip'),
+              icon: const Icon(Icons.local_shipping_outlined),
+              label: Text(l.trip_plan),
+              onPressed: () async {
+                final id = await context.push<String>('/settings/stock/trip-form?sale=${s['id']}');
+                if (id != null && context.mounted) await context.push<void>('/settings/stock/trip/$id');
+                reload();
+              },
+            )
+          : null,
+    ),
+    for (final t in trips)
+      ListTile(
+        key: Key('sale-trip-${t['id']}'),
+        leading: Icon(t['cold_excursion'] == true ? Icons.thermostat : Icons.local_shipping_outlined),
+        title: Text('${t['code']}'),
+        subtitle: Text(
+          [
+            tripStatusText(l, '${t['status']}'),
+            if (t['cold_excursion'] == true) l.trip_excursionFlag,
+          ].join(' · '),
+        ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => context.push<void>('/settings/stock/trip/${t['id']}'),
+      ),
+  ];
+}
+

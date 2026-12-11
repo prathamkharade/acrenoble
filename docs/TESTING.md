@@ -40,11 +40,18 @@ Every run has a hard time limit. If a run is not finished inside its limit, stop
 | Screen sizes | any UI change | `flutter test test/responsive_test.dart` (every farmer screen and its dialogs, incl. farm map edit mode and Records, × 9 sizes 320×568 → 1920×1080 incl. 568×320 and 1280×800 landscape × text 1.0/1.5/Hindi 1.3; fails on overflow or a hidden key control) + `test/admin_responsive_test.dart` (admin panel: tabs, farm detail, enrol, merge, lookups with 25 lists × 9 sizes × text 1.0/1.5) | 90 s | 3 min |
 | Flutter unit/widget | every Flutter change | `flutter test test/<file>` · all: `flutter test` | < 1 min | 3 min |
 | API end-to-end (all milestones) | backend changes, end of milestone | `TEST_DATABASE_URL=… go test -count=1 -p 1 ./...` (DB: Postgres 18; M10 sensors: `-run TestSensorsFlow ./internal/server/`, ~6 s; M10b automation: `-run TestAutomationFlow`, ~5 s; M10c-B8 Ask your farm / vendor clouds / timed stops: `-run TestIntegrationsAIB8`, ~4 s, fake Claude + vendor servers; live OWM: `OPENWEATHER_API_KEY=… go test -run OWMLive ./internal/weather`) | ~65 s | 5 min |
-| Device end-to-end (M0–M10c) | end of milestone, UI flows changed | `bash frontend/tool/e2e_android.sh` | ~15 min | 20 min (built into the script, `E2E_TIMEOUT`) |
+| Device end-to-end, one milestone | end of each batch (M13-B4 on) | `E2E_TEST=m13_b4 bash frontend/tool/e2e_android.sh` (`integration_test/m13_b4_test.dart`: own farm by API, owner signs in, only that batch's steps) | ~1 min + build | 20 min |
+| Device end-to-end, long regression (M0–M13-B3) | before a release / when shared flows change — not per fix | `bash frontend/tool/e2e_android.sh` (`E2E_TEST=all` also runs every milestone file) | ~15–20 min | 20 min (built into the script, `E2E_TIMEOUT`) |
 | Frame timing on a device (profile mode) | grid/map rendering changed, before a release | `flutter drive --profile -d emulator-5554 --driver=test_driver/perf_driver.dart --target=integration_test/perf_grid_test.dart` (emulator must be running) | ~3 min | 8 min |
 | Browser end-to-end | CI | (CI) | 6+ min, slow | don't run locally by default |
 
 ### Device end-to-end on the Android emulator (the main UI check)
+
+**Run only what changed.** After a fix, re-run the one failing test (`go test -run TestX ./internal/server/`,
+`flutter test test/responsive_test.dart --plain-name "Trips"`, `E2E_TEST=m13_b4 …`); full suites once at the end of a
+batch, the long device regression only before a release. New batches add their own `integration_test/m<n>_b<k>_test.dart`
+(copy `m13_b4_test.dart`: setup by API, shared helpers in `integration_test/e2e_support.dart`) instead of growing
+`e2e_flow_test.dart`.
 `frontend/tool/e2e_android.sh` does everything and cleans up after itself (also on failure): a throwaway
 Postgres 18 (Docker; on Windows inside WSL, port 55433), the Go API on :8080 with a fresh super admin + TOTP,
 boots the emulator headless, runs `integration_test/e2e_flow_test.dart`, prints each `E2E STEP`, and stops

@@ -347,9 +347,22 @@ The code is public, so security must never depend on it being secret.
   (no quote → not rated); people can correct a review. Vendor score = 0.4 on-time + 0.4 quality + 0.2 price over
   the last 12 months (parts not rated drop out and the weights re-normalise; needs ≥ 2 reviews, else "not enough
   data"); the manual party rating stays as a separate note.
-- **Cold chain**: range per product (catalogue default, overridable per trip); excursion = readings outside range
-  for ≥ 30 min (org setting); manual readings are spaced ≤ 60 min or the trip shows "gaps". Excursions show on the
-  lot, trace and recall views.
+- **Trips** (built M13-B4): planned → en_route (depart) → delivered (deliver: received by, condition good/damaged/
+  partial/rejected, photos as trip attachments) or cancelled; deliver without depart sets both times. Own vehicle
+  (asset) or hired transporter (party), never both. Loads: sale lines, lots, purchases, animals, stock moves (once
+  each per trip); only while planned/en_route. Freight paid by the farm (default) posts when delivered: Dr freight
+  (target the trip's farm) / Cr payables of the transporter, or cash for an own vehicle; cancel/delete reverses.
+  A sale's transporter/vehicle are read-only since B4 (old ones back-filled into one delivered trip per sale, no
+  freight: the sale keeps posting its own); freight on the sale itself stays (who pays the buyer-facing charge).
+  Create, depart, deliver and typed readings accept offline retries (client id / already in that state).
+- **Cold chain**: range per product (catalogue attrs `store_temp_min/max` of the lots' crops, narrowest overlap;
+  overridable per trip, cleared → catalogue again); readings are cargo_temp meters on the trip (a logger device placed
+  on it, or typed); excursion = a run of readings outside the range from its first reading to the first reading back
+  in range (or the last one, "ongoing") lasting ≥ N min (`cold_excursion_minutes`, default 30, 5–720); judged in the
+  same transaction as every reading, range or load change; one high alert `cold_excursion` per excursion (an event
+  alert: people close it); the trip and every lot it carries get `cold_excursion` (the lot keeps it until cleared by
+  hand). Typed readings more than 60 min apart show as "gaps". A logger moved to another trip leaves its old meters
+  and readings with the old trip. Excursions show on the lot (trace), recall and sale views.
 - **Nursery**: germination % = germinated / sown; survival % = (transplanted + sold + ready) / germinated; cost per
   seedling = batch cost / (transplanted + sold); carried into the crop batch as planting material.
 - **Weather damage**: an impact needs a target and either area % or qty lost; est. loss defaults to qty lost ×

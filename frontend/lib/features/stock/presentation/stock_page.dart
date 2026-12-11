@@ -13,6 +13,7 @@ import 'procurement_forms.dart';
 import 'purchase_page.dart' show fmtQ;
 import 'rfq_page.dart' show scoreText;
 import 'stock_forms.dart';
+import 'trip_labels.dart';
 
 String purchaseStatusLabel(AppLocalizations l, String s) => switch (s) {
   'draft' => l.purchaseStatus_draft,
@@ -38,7 +39,7 @@ class StockPage extends ConsumerStatefulWidget {
   ConsumerState<StockPage> createState() => _StockPageState();
 }
 
-enum _Tab { items, requests, rfqs, purchases, parties }
+enum _Tab { items, requests, rfqs, purchases, trips, parties }
 
 class _StockPageState extends ConsumerState<StockPage> with TickerProviderStateMixin {
   TabController? _tc;
@@ -56,6 +57,7 @@ class _StockPageState extends ConsumerState<StockPage> with TickerProviderStateM
     final tabs = [
       _Tab.items,
       if (ref.watch(canProvider('purchases.view'))) ...[_Tab.requests, _Tab.rfqs, _Tab.purchases],
+      if (ref.watch(canProvider('trips.view'))) _Tab.trips,
       if (ref.watch(canProvider('parties.view'))) _Tab.parties,
     ];
     if (_tc == null || tabs.length != _tabs.length) {
@@ -89,6 +91,12 @@ class _StockPageState extends ConsumerState<StockPage> with TickerProviderStateM
         icon: Icons.add_shopping_cart,
         label: l.newPurchase,
       ),
+      _Tab.trips when ref.watch(canProvider('trips.create')) => AdaptiveFab(
+        key: const Key('stock-new-trip'),
+        onPressed: _newTrip,
+        icon: Icons.local_shipping_outlined,
+        label: l.trip_new,
+      ),
       _Tab.parties when ref.watch(canProvider('parties.create')) => AdaptiveFab(
         key: const Key('stock-add-party'),
         onPressed: () => _party(null),
@@ -120,6 +128,7 @@ class _StockPageState extends ConsumerState<StockPage> with TickerProviderStateM
                   _Tab.requests => l.pc_requests,
                   _Tab.rfqs => l.pc_rfqs,
                   _Tab.purchases => l.purchases,
+                  _Tab.trips => l.trips,
                   _Tab.parties => l.parties,
                 },
               ),
@@ -179,6 +188,33 @@ class _StockPageState extends ConsumerState<StockPage> with TickerProviderStateM
                 empty: EmptyState(icon: Icons.receipt_long_outlined, title: l.noPurchases),
                 item: (c, r) => _PurchaseTile(row: r, onEdit: () => _editPurchase(r.id), onOpen: () => _openPurchase(r.id)),
               ),
+              _Tab.trips => _StockList(
+                path: '/v1/trips',
+                empty: EmptyState(icon: Icons.local_shipping_outlined, title: l.trip_none),
+                item: (c, r) => Card(
+                  child: ListTile(
+                    key: Key('trip-${r.id}'),
+                    leading: Icon(r.json['cold_excursion'] == true ? Icons.thermostat : Icons.local_shipping_outlined),
+                    title: Text(
+                      [
+                        '${r.json['code']}',
+                        if (r.json['to_name'] != null || '${r.json['to_text'] ?? ''}'.isNotEmpty)
+                          '${r.json['to_name'] ?? r.json['to_text']}',
+                      ].join(' · '),
+                    ),
+                    subtitle: Text(
+                      [
+                        tripStatusText(l, r.status),
+                        tripTime(r.json['planned_at']),
+                        if ('${r.json['vehicle_no'] ?? ''}'.isNotEmpty) '${r.json['vehicle_no']}',
+                        if (r.json['cold_excursion'] == true) l.trip_excursionFlag,
+                      ].join(' · '),
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _openTrip(r.id),
+                  ),
+                ),
+              ),
               _Tab.parties => _StockList(
                 path: '/v1/parties',
                 empty: EmptyState(icon: Icons.storefront_outlined, title: l.noParties),
@@ -218,6 +254,18 @@ class _StockPageState extends ConsumerState<StockPage> with TickerProviderStateM
   Future<void> _openPurchase(String id) async {
     await context.push<void>('/settings/stock/po/$id');
     if (mounted) await ref.read(stockListProvider('/v1/purchases').notifier).refresh();
+  }
+
+  Future<void> _newTrip() async {
+    final id = await context.push<String>('/settings/stock/trip-form');
+    if (!mounted) return;
+    ref.invalidate(stockListProvider('/v1/trips'));
+    if (id != null) await _openTrip(id);
+  }
+
+  Future<void> _openTrip(String id) async {
+    await context.push<void>('/settings/stock/trip/$id');
+    if (mounted) ref.invalidate(stockListProvider('/v1/trips'));
   }
 
   Future<void> _request(String? id) async {

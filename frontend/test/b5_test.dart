@@ -354,7 +354,8 @@ void main() {
     await t.ensureVisible(find.byKey(const Key('sale-transport')));
     await t.tap(find.byKey(const Key('sale-transport')));
     await t.pumpAndSettle();
-    await t.enterText(find.byKey(const Key('sale-vehicle')), 'mh15ab1234');
+    expect(find.byKey(const Key('sale-vehicle')), findsNothing, reason: 'the vehicle is on a trip since M13-B4');
+    await t.enterText(find.byKey(const Key('sale-freight')), '250');
     await t.pumpAndSettle();
     expect(find.text('2300.00'), findsOneWidget, reason: '2000 + 400 − 100');
     await t.tap(find.byKey(const Key('sale-save')));
@@ -366,7 +367,7 @@ void main() {
         {'lot_id': 'l2', 'qty': 10, 'price': 40},
       ],
       'discount': 100,
-      'vehicle_no': 'MH15AB1234',
+      'freight': 250,
       'freight_by': 'buyer',
     });
     expect(find.text('Saved on this phone; it will sync when online'), findsOneWidget);

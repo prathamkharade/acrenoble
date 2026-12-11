@@ -95,6 +95,20 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 	r.Patch("/:id", perm.Require("finance_records.edit"), m.updateFinance)
 	r.Delete("/:id", perm.Require("finance_records.delete"), m.deleteFinance)
 
+	r = group("/trips") // M13-B4
+	r.Get("/", perm.Require("trips.view"), m.listTrips)
+	r.Post("/", perm.Require("trips.create"), m.createTrip)
+	r.Get("/:id", perm.Require("trips.view"), m.getTrip)
+	r.Patch("/:id", perm.Require("trips.edit"), m.updateTrip)
+	r.Delete("/:id", perm.Require("trips.delete"), m.deleteTrip)
+	r.Post("/:id/depart", perm.Require("trips.edit"), m.departTrip)
+	r.Post("/:id/deliver", perm.Require("trips.edit"), m.deliverTrip)
+	r.Post("/:id/cancel", perm.Require("trips.edit"), m.cancelTrip)
+	r.Post("/:id/loads", perm.Require("trips.edit"), m.addTripLoad)
+	r.Delete("/:id/loads/:lid", perm.Require("trips.edit"), m.deleteTripLoad)
+	r.Get("/:id/readings", perm.Require("trips.view"), m.tripReadings)
+	r.Post("/:id/readings", perm.Require("trips.edit"), m.addTripReading)
+
 	r = group("/payables")
 	r.Get("/", perm.Require("payments.view"), m.payables)
 

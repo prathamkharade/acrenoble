@@ -1,6 +1,7 @@
 package sensors
 
 import (
+	"app/internal/coldchain"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
@@ -376,6 +377,9 @@ func (m *Module) store(c context.Context, dv device, items []item, h health) (re
 		}
 	}
 	if err := afterIngest(c, tx, dv.Org, dv.ID, latest, ids); err != nil {
+		return res, err
+	}
+	if err := coldchain.CheckMeters(c, tx, dv.Org, ids); err != nil { // a logger on a trip: excursion at once (M13-B4)
 		return res, err
 	}
 	if _, err := tx.Exec(c, `UPDATE devices SET last_seen=now(), battery=coalesce($3, battery), rssi=coalesce($4, rssi), snr=coalesce($5, snr)
