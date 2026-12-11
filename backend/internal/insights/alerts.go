@@ -31,7 +31,7 @@ type rule func(ctx context.Context, q db.Querier, org uuid.UUID, th Thresholds) 
 
 var rules = []rule{stockRules, budgetRule, overdueRule, receivableRule, yieldDropRule, expiryRule, sensorRules,
 	plantYieldRule, inputOveruseRule, chemRules, attendanceRule, workerBalanceRule, solarRule, repeatDiseaseRule, peerYieldRule,
-	livestockRules, livestockSensorRules, ledgerRule}
+	livestockRules, livestockSensorRules, ledgerRule, loanFinanceRule}
 
 // sensorRuleNames are the rules sensorRules can return (RunSensorAlerts resolves only these).
 var sensorRuleNames = append([]string{"reading_out_of_range", "sensor_silent", "sensor_battery"}, livestockSensorRuleNames...)

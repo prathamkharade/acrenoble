@@ -263,6 +263,11 @@ func (m *Module) export(c fiber.Ctx) error {
 			JOIN people p ON p.id=l.person_id WHERE p.user_id=$1 AND e.status='posted' ORDER BY e.date, e.no`,
 		"journals_written": `SELECT e.date, e.no, e.narration, e.status, e.created_at FROM journal_entries e
 			WHERE e.created_by=$1 AND e.source_entity='journal' ORDER BY e.date, e.no`,
+		// M13-B2: loans and finance records (policy / application numbers) this member recorded.
+		"loans_recorded": `SELECT l.start_on, l.kind, l.principal, l.rate_pct, l.method, l.tenure_months, l.status, l.purpose, l.notes, l.created_at
+			FROM loans l WHERE l.created_by=$1 AND l.deleted_at IS NULL ORDER BY l.start_on`,
+		"finance_records_recorded": `SELECT f.kind, f.title, f.ref_no, f.amount, f.premium, f.start_on, f.end_on, f.due_on, f.status, f.notes, f.created_at
+			FROM finance_records f WHERE f.created_by=$1 AND f.deleted_at IS NULL ORDER BY f.created_at`,
 		"push_devices":    `SELECT platform, created_at, last_seen_at FROM push_devices WHERE user_id=$1 ORDER BY created_at`,
 		"notify_prefs":    `SELECT notify_prefs FROM users WHERE id=$1`,
 		"alerts_assigned": `SELECT al.rule, al.title, al.status, al.opened_at, al.resolved_at FROM alerts al WHERE al.assignee_id=$1 ORDER BY al.opened_at`,

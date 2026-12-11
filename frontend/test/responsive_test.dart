@@ -45,6 +45,9 @@ import 'package:app/features/livestock/presentation/group_page.dart';
 import 'package:app/features/livestock/presentation/livestock_page.dart';
 import 'package:app/features/livestock/presentation/livestock_specs.dart' show askWithdrawalReason;
 import 'package:app/features/livestock/presentation/production.dart';
+import 'package:app/features/loans/data/loans_repository.dart' hide Json;
+import 'package:app/features/loans/presentation/loan_page.dart';
+import 'package:app/features/loans/presentation/loans_page.dart';
 import 'package:app/features/media/media_page.dart';
 import 'package:app/features/money/data/money_repository.dart';
 import 'package:app/features/money/presentation/money_page.dart';
@@ -762,6 +765,60 @@ class _Ledger extends LedgerRepository {
   };
 }
 
+// M13-B2: loans and finance records, long names and large amounts
+const _lenderLong = 'Maharashtra State Co-operative Agriculture and Rural Development Bank';
+Map<String, dynamic> _loanRow(String id) => {
+  'id': id, 'lender_id': 'pl1', 'lender_name': _lenderLong, 'kind': 'equipment', 'principal': 98765432.5,
+  'rate_pct': 11.75, 'method': 'emi', 'tenure_months': 84, 'moratorium_months': 6, 'start_on': '2026-01-15',
+  'purpose': 'Tractor, rotavator and a drip system for the whole east block', 'status': 'active', 'disbursed': 50000000,
+  'outstanding': 87654321.25, 'next_due_on': '2026-12-15', 'next_due_amount': 1876543.21, 'overdue_amount': 3753086.42,
+  'payments': 3, 'version': 1,
+  'installments': [
+    for (var i = 1; i <= 14; i++)
+      {'id': 'i$i', 'no': i, 'due_on': '2026-${((i - 1) % 12 + 1).toString().padLeft(2, '0')}-15',
+       'principal': 1234567.89, 'interest': 654321.98, 'paid_principal': i < 3 ? 1234567.89 : (i == 3 ? 1000 : 0),
+       'paid_interest': i < 4 ? 654321.98 : 0, 'paid_on': i < 3 ? '2026-02-15' : null, 'prepayment': i == 2,
+       'status': i < 3 ? 'paid' : (i < 6 ? 'overdue' : 'due')},
+  ],
+};
+
+class _Loans extends LoansRepository {
+  _Loans() : super(Dio());
+  @override
+  Future<PageData<Json>> loans(ListQuery q, String? cursor) async => PageData([_loanRow('ln1'), _loanRow('ln2')]);
+  @override
+  Future<Json> loan(String id) async => _loanRow(id);
+  @override
+  Future<List<Json>> parties(List<String> kinds) async => [
+    {'id': 'pl1', 'name': _lenderLong, 'kind': kinds.first},
+  ];
+  @override
+  Future<Json> preview(Json terms) async => {
+    'installments': [
+      {'no': 1, 'due_on': '2026-02-15', 'principal': 0, 'interest': 967078.36},
+      {'no': 2, 'due_on': '2026-03-15', 'principal': 1234567.89, 'interest': 967078.36},
+    ],
+    'total_interest': 45678901.23,
+    'total': 144444333.73,
+  };
+  @override
+  Future<List<Json>> payments(String lenderId, String loanId) async => [
+    for (var i = 0; i < 3; i++)
+      {'id': 'py$i', 'date': '2026-0${i + 2}-15', 'direction': i == 0 ? 'in' : 'out', 'amount': 98765432.5, 'status': 'posted',
+       'allocations': [
+         {'loan_id': loanId, 'amount': 98765432.5, 'principal': 87654321.25, 'interest': 11111111.25, 'prepay': i == 2},
+       ]},
+  ];
+  @override
+  Future<PageData<Json>> finance(ListQuery q, String? cursor) async => PageData([
+    for (var i = 0; i < 4; i++)
+      {'id': 'f$i', 'kind': 'insurance', 'title': 'Pradhan Mantri Fasal Bima Yojana kharif cover for soybean and cotton',
+       'provider_id': 'pl1', 'provider_name': 'Agriculture Insurance Company of India Limited', 'ref_no': 'POL/2026/00012345',
+       'amount': 25000000, 'premium': 500000, 'start_on': '2026-06-01', 'end_on': '2026-11-30', 'due_on': '2026-12-15',
+       'status': 'claimed', 'notes': '', 'version': 1},
+  ]);
+}
+
 Future<void> _pump(WidgetTester t, Size size, Widget page, {double scale = 1, String lang = 'en'}) async {
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
@@ -774,6 +831,7 @@ Future<void> _pump(WidgetTester t, Size size, Widget page, {double scale = 1, St
         stockRepositoryProvider.overrideWithValue(_Stock()),
         moneyRepositoryProvider.overrideWithValue(_Money()),
         ledgerRepositoryProvider.overrideWithValue(_Ledger()),
+        loansRepositoryProvider.overrideWithValue(_Loans()),
         harvestRepositoryProvider.overrideWithValue(_Harvest()),
         assetsRepositoryProvider.overrideWithValue(_Assets()),
         recordsRepositoryProvider.overrideWithValue(_Records()),
@@ -953,6 +1011,14 @@ void main() {
     'Books: periods': () => const BooksPage(),
     'Books: add period': () => const BooksPage(),
     'Account ledger': () => const AccountLedgerPage(accountId: 'a2', name: '1400 $_acctLong'),
+    // M13-B2: loans and finance records — lists, the loan page and every form
+    'Loans: list': () => const LoansPage(),
+    'Loans: loan form': () => const LoansPage(),
+    'Loans: finance': () => const LoansPage(),
+    'Loans: finance form': () => const LoansPage(),
+    'Loans: loan page': () => const LoanPage(loanId: 'ln1'),
+    'Loans: repay': () => const LoanPage(loanId: 'ln1'),
+    'Loans: receive': () => const LoanPage(loanId: 'ln1'),
     // M10c-B9: the last two pages outside the matrix
     'Settings': () => const SettingsPage(),
     'Files': () => const MediaPage(),
@@ -963,6 +1029,7 @@ void main() {
         testWidgets('${p.key} · ${s.key} · text ×$scale · $lang', (t) async {
           await _pump(t, s.value, p.value(), scale: scale, lang: lang);
           if (p.key.startsWith('Books')) await _books(t, p.key.substring(7));
+          if (p.key.startsWith('Loans')) await _loans(t, p.key.substring(7));
           if (p.key == 'Record') {
             // choose Spray: product, dose and PPE appear
             await t.tap(find.byKey(const Key('record-type')));
@@ -1986,5 +2053,62 @@ Future<void> _books(WidgetTester t, String what) async {
       await t.ensureVisible(find.byKey(const Key('period-save')));
       await t.pumpAndSettle();
       expect(find.byKey(const Key('period-save')).hitTestable(), findsOneWidget);
+  }
+}
+
+// Drives the loans screens to the state named in the matrix and checks the save / main control can be reached.
+Future<void> _loans(WidgetTester t, String what) async {
+  Future<void> tap(Finder f) async {
+    await t.ensureVisible(f);
+    await t.pumpAndSettle();
+    await t.tap(f);
+    await t.pumpAndSettle();
+  }
+
+  // lazy lists: scroll the innermost scrollable until the widget is built and on screen
+  Future<void> reach(Finder f) async {
+    if (f.evaluate().isEmpty) {
+      final lists = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).hitTestable();
+      await t.scrollUntilVisible(f, 150, scrollable: lists.last);
+    }
+    await t.ensureVisible(f);
+    await t.pumpAndSettle();
+    expect(f.hitTestable(), findsOneWidget);
+  }
+
+  Future<void> tapAt(Finder f) async {
+    await reach(f);
+    await t.tap(f);
+    await t.pumpAndSettle();
+  }
+
+  switch (what) {
+    case 'list':
+      expect(find.byKey(const Key('loan-ln1')), findsOneWidget);
+      expect(find.byKey(const Key('loans-add')).hitTestable(), findsOneWidget);
+    case 'loan form':
+      await tap(find.byKey(const Key('loans-add')));
+      await tap(find.byKey(const Key('loan-preview')));
+      await reach(find.byKey(const Key('loan-save')));
+    case 'finance':
+      await tap(find.byKey(const Key('loans-tab-finance')));
+      expect(find.byKey(const Key('finance-f0')), findsOneWidget);
+      expect(find.byKey(const Key('finance-add')).hitTestable(), findsOneWidget);
+    case 'finance form':
+      await tap(find.byKey(const Key('loans-tab-finance')));
+      await tap(find.byKey(const Key('finance-f0')));
+      await reach(find.byKey(const Key('finance-save')));
+    case 'loan page':
+      await reach(find.byKey(const Key('loan-repay')));
+      await reach(find.byKey(const Key('loanpay-py2')));
+      await reach(find.byKey(const Key('inst-14')));
+    case 'repay':
+      await tapAt(find.byKey(const Key('loan-repay')));
+      await tap(find.byKey(const Key('loanpay-prepay')));
+      await reach(find.byKey(const Key('loanpay-emi')));
+      await reach(find.byKey(const Key('loanpay-save')));
+    case 'receive':
+      await tapAt(find.byKey(const Key('loan-receive')));
+      await reach(find.byKey(const Key('loanpay-save')));
   }
 }

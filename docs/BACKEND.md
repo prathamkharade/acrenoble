@@ -120,6 +120,14 @@ AN001 → 409 `period_locked`, AN002/AN004 → 409 `journal_immutable` (`httpx.E
 rule); the nightly insights job posts depreciation (`ledger_depreciate`). Every API e2e test ends with `checkLedger`
 (server_test.go): trial balance zero and no drift for every org.
 
+**Loans** (M13-B2, migration 0034 + `internal/money/loans.go`, `loan_schedule.go`): a loan stores its terms; its
+`loan_installments` are derived by `rebuildLoan` (regenerate from the terms with `loanSchedule`, replay every posted
+repayment oldest first with `replayLoan`, write each repayment's principal/interest split back into its payment
+allocation, refresh the cached `disbursed`/`outstanding`/status). It runs on loan create/edit and from
+`applyAllocations` (payment create/edit/delete/approval; a payment being taken back is skipped). The split in the
+allocation is what `ledger_sync_payments` posts (Dr `loan:<id>` + Dr interest / Cr cash); `ledger_acct` creates the
+per-loan liability account on first use. The schedule maths are pure and unit-tested (`loan_schedule_test.go`).
+
 **Demo org** (`internal/demo`, M11): with `DEMO_ENABLED=true` the worker's hourly `demo.reset` rebuilds org `demo`
 once a day after 03:00 IST (`demo.Due`). `demo.Reset` purges the old one with `orgs.Purge` and writes three
 seasons through the real API in-process (`server.InProcess`: same validation, history and stock moves as a

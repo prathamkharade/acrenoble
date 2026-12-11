@@ -86,6 +86,14 @@ class _MoneyPageState extends ConsumerState<MoneyPage> with TickerProviderStateM
       appBar: AppBar(
         title: Text(l.money),
         actions: [
+          if ((ref.watch(canProvider('loans.view')) || ref.watch(canProvider('finance_records.view'))) &&
+              ref.watch(seeMoneyProvider))
+            IconButton(
+              key: const Key('money-loans'),
+              tooltip: l.ln_title,
+              icon: const Icon(Icons.account_balance_outlined),
+              onPressed: () => context.push('/money/loans'),
+            ),
           if (ref.watch(canProvider('ledger.view')) && ref.watch(seeMoneyProvider))
             IconButton(
               key: const Key('money-books'),

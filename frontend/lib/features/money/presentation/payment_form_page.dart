@@ -89,7 +89,7 @@ class _PaymentFormPageState extends ConsumerState<PaymentFormPage> {
         _version = (p['version'] as num?)?.toInt() ?? 1;
         _was = {
           for (final a in ((p['allocations'] as List?) ?? const []).cast<Map<String, dynamic>>())
-            (a['purchase_id'] ?? a['sale_id']) as String: (a['amount'] as num?) ?? 0,
+            if ((a['purchase_id'] ?? a['sale_id']) case final String id) id: (a['amount'] as num?) ?? 0,
         };
       }
       if (_party != null) await _loadBills();

@@ -842,6 +842,24 @@ supervisor transport/nursery/visitors view+create).
   farm-level task, so the herd could not be fed for 24 h after a spray anywhere on the farm; group tasks without a
   field-level place are now not blocked (field work still is; regression in TestLivestockFeedB4; RULES §3).
   Open TODOs: none. Next: **M13-B2** (loans & finance records).
+- **M13-B2 done (2026-12-11)**: loans & finance records. Migration 0034: party kinds lender/insurer/government;
+  `loans` (terms + cached disbursed/outstanding), derived `loan_installments`, `finance_records`; `ledger_acct` makes a
+  `loan:<id>` liability account (23xx) on first use; `ledger_sync_payments` posts loan allocations (in: Cr loan;
+  out: Dr loan by principal + Dr interest). `internal/money`: loan_schedule.go (pure: emi/reducing/flat/bullet,
+  moratorium, replay: due interest → due principal → next installments; prepayment re-schedules, tenure or emi),
+  loans.go (CRUD, /v1/loans/preview, `rebuildLoan` on every loan or payment change incl. approvals/deletes, split written
+  back into the allocation), finance.go (CRUD). Module `loans` (Partner/Manager/Accountant all, Viewer view). Alerts
+  loan_due/loan_overdue, finance_due/finance_overdue. Export sections `loans_recorded`, `finance_records_recorded`;
+  DATA_CATALOG rows. Flutter: Money → Loans & finance (loans list, loan page with schedule, receive / repay /
+  prepay, its payments with delete; finance records list + form; new-lender picker); payments of a loan open the loan
+  page (generic payment form no longer crashes on a loan allocation); en + hi.
+  Checks: unit `TestLoanSchedule*`/`TestLoanReplayPartThenPrepay` (1,00,000 @ 12 % EMI 12 m: principal sums 1,00,000,
+  interest 6,618.55); e2e `TestLoansB2` (disbursement, part payment interest-first, prepayment fewer months / smaller
+  EMI, delete + term edit rebuild, interest in expense, principal on the loan account, overdue + finance alerts,
+  access/tenancy, export, checkLedger) — Go all green + vet + govulncheck; Flutter 4224 + analyze clean; screen
+  matrix +7 loans screens × 9 sizes × 3 scales (found and fixed: AmountRow's LayoutBuilder inside a dialog);
+  Android e2e green with 3 new loan steps (fixed two FAB-tap-during-tab-animation flakes, incl. the B1 period step).
+  Open TODOs: none. Next: **M13-B3** (procurement).
 - Before launch (owner): buy the India VPS, follow DEPLOYMENT.md, set
   `DEMO_ENABLED/DEMO_PASSWORD`, make the Play upload key, fill the Play forms from STORE.md.
 - M11 follow-up (2026-12-08): Lighthouse run (results in FRONTEND.md#web-performance): app perf 0 → mobile 58 /

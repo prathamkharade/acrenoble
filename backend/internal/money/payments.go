@@ -33,6 +33,12 @@ type allocation struct {
 	PurchaseID *uuid.UUID `json:"purchase_id,omitempty"`
 	SaleID     *uuid.UUID `json:"sale_id,omitempty"`
 	Amount     float64    `json:"amount"`
+	// M13-B2: a loan (in = disbursement, out = repayment); principal/interest are written by the loan replay
+	LoanID     *uuid.UUID `json:"loan_id,omitempty"`
+	Principal  *float64   `json:"principal,omitempty"`
+	Interest   *float64   `json:"interest,omitempty"`
+	Prepay     bool       `json:"prepay,omitempty"`
+	Reschedule string     `json:"reschedule,omitempty"`
 }
 
 type paymentIn struct {
@@ -154,6 +160,25 @@ func checkAllocations(c fiber.Ctx, tx pgx.Tx, party uuid.UUID, direction string,
 	seen := map[uuid.UUID]bool{}
 	for i, al := range in {
 		key := "allocations." + itoa(i)
+		if al.LoanID != nil {
+			if al.PurchaseID != nil || al.SaleID != nil || seen[*al.LoanID] || al.Amount <= 0 || math.IsInf(al.Amount, 0) || math.IsNaN(al.Amount) {
+				return nil, validation(map[string]string{key: "invalid"})
+			}
+			seen[*al.LoanID] = true
+			la, bad := checkLoanAllocation(c, tx, httpx.OrgID(c), party, direction, loanAlloc{LoanID: al.LoanID, Amount: al.Amount,
+				Prepay: al.Prepay, Reschedule: al.Reschedule})
+			if bad != "" {
+				return nil, validation(map[string]string{key: bad})
+			}
+			al = allocation{LoanID: la.LoanID, Amount: la.Amount, Prepay: la.Prepay, Reschedule: la.Reschedule}
+			if direction == "in" {
+				p := la.Amount
+				al.Principal = &p
+			}
+			sum += al.Amount
+			out = append(out, al)
+			continue
+		}
 		target, table, ok := al.PurchaseID, "purchases", []string{"approved", "ordered", "received"}
 		if al.SaleID != nil {
 			target, table, ok = al.SaleID, "sales", []string{"confirmed"}
@@ -313,6 +338,16 @@ func applyAllocations(ctx context.Context, tx pgx.Tx, org, id uuid.UUID, sign fl
 		return err
 	}
 	for _, al := range allocs {
+		if al.LoanID != nil {
+			var skip *uuid.UUID
+			if sign < 0 {
+				skip = &id
+			}
+			if err := rebuildLoan(ctx, tx, org, *al.LoanID, skip); err != nil {
+				return err
+			}
+			continue
+		}
 		if al.SaleID != nil {
 			if _, err := tx.Exec(ctx, `UPDATE sales SET paid=greatest(paid+$3, 0),
 				status=CASE WHEN status='confirmed' AND paid+$3 >= total THEN 'paid'

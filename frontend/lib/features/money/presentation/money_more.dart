@@ -41,6 +41,11 @@ class PaymentsList extends ConsumerWidget {
         itemBuilder: (c, r) {
           final out = r.json['direction'] == 'out';
           final allocs = (r.json['allocations'] as List?)?.length ?? 0;
+          // M13-B2: a loan's money is managed on the loan page (its schedule is rebuilt from the payments)
+          final loanId = ((r.json['allocations'] as List?) ?? const [])
+              .map((a) => (a as Map)['loan_id'])
+              .whereType<String>()
+              .firstOrNull;
           return Card(
             child: ListTile(
               key: Key('payment-${r.id}'),
@@ -52,12 +57,13 @@ class PaymentsList extends ConsumerWidget {
                   r.json['date'] ?? '',
                   out ? l.direction_out : l.direction_in,
                   if (r.json['method'] != null) payMethodLabel(l, r.json['method'] as String),
-                  if (allocs > 0) l.billsSettled(allocs),
+                  if (loanId != null) l.ln_loan else if (allocs > 0) l.billsSettled(allocs),
                   paymentStatusLabel(l, r.status),
                 ].where((x) => '$x'.isNotEmpty).join(' · '),
               ),
-              onTap: canEdit
-
+              onTap: loanId != null
+                  ? (ref.watch(canProvider('loans.view')) ? () => context.push('/money/loans/$loanId') : null)
+                  : canEdit
                   ? () async {
                       final saved = await context.push<bool>('/money/payment?id=${r.id}');
                       if (saved == true) await ctrl.refresh();

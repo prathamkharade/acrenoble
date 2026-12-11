@@ -2244,7 +2244,12 @@ Future<void> _flow(WidgetTester t) async {
     step('books UI: close the financial year; a back-dated expense is refused; reopen');
     await t.tap(find.byKey(const Key('books-tab-periods')));
     await pumpUntil(t, find.byKey(const Key('books-add-period')));
+    await settle(t); // the FAB animates in with the tab change: a tap mid-animation can miss
     await t.tap(find.byKey(const Key('books-add-period')));
+    await settle(t);
+    if (find.byKey(const Key('period-save')).evaluate().isEmpty) {
+      await t.tap(find.byKey(const Key('books-add-period')));
+    }
     await pumpUntil(t, find.byKey(const Key('period-save')));
     final fyName = (t.widget<TextField>(find.byKey(const Key('period-name'))).controller!.text);
     await t.tap(find.byKey(const Key('period-save')));
@@ -2263,6 +2268,91 @@ Future<void> _flow(WidgetTester t) async {
     final (stOpen, _) =
         await a.call('POST', '/v1/expenses', {'date': dayB, 'category': fuel, 'amount': 10, 'method': 'cash'});
     expect(stOpen, 201, reason: 'reopened');
+    await t.pageBack();
+    await settle(t);
+
+    // ===== M13-B2: a loan through the UI — new lender, the schedule, money received, a prepayment that
+    // re-schedules — and an insurance record. The books stay balanced with interest and principal apart.
+    step('loans UI: add a loan with a new lender');
+    await pumpUntil(t, find.byKey(const Key('money-loans')));
+    await t.tap(find.byKey(const Key('money-loans')));
+    await pumpUntil(t, find.byKey(const Key('loans-add')));
+    await t.tap(find.byKey(const Key('loans-add')));
+    await pumpUntil(t, find.byKey(const Key('party-new')));
+    await t.tap(find.byKey(const Key('party-new')));
+    await pumpUntil(t, find.byKey(const Key('party-new-name')));
+    await t.enterText(find.byKey(const Key('party-new-name')), 'Co-op Bank $run');
+    await t.tap(find.byKey(const Key('party-new-save')));
+    await pumpUntil(t, find.text('Co-op Bank $run'));
+    await t.ensureVisible(find.byKey(const Key('loan-principal')));
+    await settle(t);
+    await t.enterText(find.byKey(const Key('loan-principal')), '100000');
+    await t.ensureVisible(find.byKey(const Key('loan-rate')));
+    await settle(t);
+    await t.enterText(find.byKey(const Key('loan-rate')), '12');
+    await t.ensureVisible(find.byKey(const Key('loan-tenure')));
+    await settle(t);
+    await t.enterText(find.byKey(const Key('loan-tenure')), '12');
+    await t.ensureVisible(find.byKey(const Key('loan-preview')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('loan-preview')));
+    await pumpUntil(t, find.byKey(const Key('loan-preview-result')));
+    await t.ensureVisible(find.byKey(const Key('loan-save')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('loan-save')));
+    await pumpUntil(t, find.byKey(const Key('loan-receive')));
+    final (_, loansApi) = await a.call('GET', '/v1/loans');
+    final loanApi = (loansApi['items'] as List).cast<Map<String, dynamic>>().firstWhere((x) => x['lender_name'] == 'Co-op Bank $run');
+    final loanId = loanApi['id'] as String;
+    expect(loanApi['outstanding'], 100000);
+
+    step('loans UI: money received from the lender, then a 20,000 prepayment (same EMI, fewer months)');
+    await t.tap(find.byKey(const Key('loan-receive')));
+    await pumpUntil(t, find.byKey(const Key('loanpay-save')));
+    await t.tap(find.byKey(const Key('loanpay-save')));
+    await pollApi('/v1/loans/$loanId', (o) => o['disbursed'] == 100000, 'disbursement posted');
+    await pumpUntil(t, find.byKey(const Key('loan-repay')));
+    await t.tap(find.byKey(const Key('loan-repay')));
+    await pumpUntil(t, find.byKey(const Key('loanpay-amount')));
+    await t.ensureVisible(find.byKey(const Key('loanpay-amount')));
+    await settle(t);
+    await t.enterText(find.byKey(const Key('loanpay-amount')), '20000');
+    await t.tap(find.byKey(const Key('loanpay-prepay')));
+    await settle(t);
+    await t.ensureVisible(find.byKey(const Key('loanpay-save')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('loanpay-save')));
+    final loanAfter = await pollApi('/v1/loans/$loanId', (o) => o['outstanding'] == 80000, 'prepayment re-scheduled');
+    final instsAfter = (loanAfter['installments'] as List).cast<Map<String, dynamic>>();
+    expect(instsAfter.where((x) => x['prepayment'] != true).length, lessThan(12), reason: 'fewer months');
+    final (_, accts) = await a.call('GET', '/v1/ledger/accounts');
+    final loanAcct = (accts['items'] as List).cast<Map<String, dynamic>>().firstWhere((x) => x['system_key'] == 'loan:$loanId');
+    expect(loanAcct['balance'], 80000, reason: 'principal off the loan account');
+    expect((await a.call('GET', '/v1/ledger/reports/trial-balance')).$2['difference'], 0);
+    await pumpUntil(t, find.byKey(const Key('loan-outstanding')));
+    await t.pageBack();
+    await settle(t);
+
+    step('loans UI: an insurance record');
+    await pumpUntil(t, find.byKey(const Key('loans-tab-finance')));
+    await t.tap(find.byKey(const Key('loans-tab-finance')));
+    await pumpUntil(t, find.byKey(const Key('finance-add')));
+    await settle(t); // the FAB animates in with the tab change
+    await t.tap(find.byKey(const Key('finance-add')));
+    await settle(t);
+    if (find.byKey(const Key('finance-title')).evaluate().isEmpty) await t.tap(find.byKey(const Key('finance-add')));
+    await pumpUntil(t, find.byKey(const Key('finance-title')));
+    await t.ensureVisible(find.byKey(const Key('finance-title')));
+    await settle(t);
+    await t.enterText(find.byKey(const Key('finance-title')), 'Crop cover $run');
+    await t.ensureVisible(find.byKey(const Key('finance-amount')));
+    await settle(t);
+    await t.enterText(find.byKey(const Key('finance-amount')), '250000');
+    await t.ensureVisible(find.byKey(const Key('finance-save')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('finance-save')));
+    await pollApi('/v1/finance-records?q=$run', (o) => (o['items'] as List).length == 1, 'finance record saved');
+    await pumpUntil(t, find.text('Crop cover $run'));
     await t.pageBack();
     await settle(t);
     await goTab('Today');

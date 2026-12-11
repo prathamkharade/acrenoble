@@ -30,6 +30,8 @@ import '../features/livestock/presentation/animal_page.dart' deferred as animal_
 import '../features/livestock/presentation/group_page.dart' deferred as group_page;
 import '../features/livestock/presentation/livestock_page.dart' deferred as livestock;
 import '../features/livestock/presentation/production.dart' deferred as production;
+import '../features/loans/presentation/loan_page.dart' deferred as loan;
+import '../features/loans/presentation/loans_page.dart' deferred as loans;
 import '../features/media/media_page.dart' deferred as media;
 import '../features/money/presentation/money_page.dart' deferred as money;
 import '../features/money/presentation/payment_form_page.dart' deferred as payment_form;
@@ -202,6 +204,17 @@ final routerProvider = Provider<GoRouter>((ref) {
                             to: s.uri.queryParameters['to'],
                           ),
                         ),
+                      ),
+                    ],
+                  ),
+                  GoRoute(
+                    path: 'loans',
+                    builder: (_, _) => DeferredPage(loans.loadLibrary, () => loans.LoansPage()),
+                    routes: [
+                      GoRoute(
+                        path: ':id',
+                        builder: (_, s) =>
+                            DeferredPage(loan.loadLibrary, () => loan.LoanPage(loanId: s.pathParameters['id']!)),
                       ),
                     ],
                   ),

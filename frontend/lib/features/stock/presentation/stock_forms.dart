@@ -63,10 +63,24 @@ String partyKindLabel(AppLocalizations l, String k) => switch (k) {
   'lab' => l.partyKind_lab,
   'vet' => l.partyKind_vet,
   'transporter' => l.partyKind_transporter,
+  'lender' => l.partyKind_lender,
+  'insurer' => l.partyKind_insurer,
+  'government' => l.partyKind_government,
   _ => k,
 };
 
-const partyKinds = ['supplier', 'buyer', 'service', 'labour_contractor', 'lab', 'vet', 'transporter'];
+const partyKinds = [
+  'supplier',
+  'buyer',
+  'service',
+  'labour_contractor',
+  'lab',
+  'vet',
+  'transporter',
+  'lender',
+  'insurer',
+  'government',
+];
 
 void showStockError(BuildContext context, Object e) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiException.from(e).message)));

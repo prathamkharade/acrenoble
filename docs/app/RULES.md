@@ -320,9 +320,20 @@ The code is public, so security must never depend on it being secret.
   locked months are left alone; deleting the asset reverses it. Pending/rejected records post nothing.
 - Periods: a posting (or a reversal) dated in a locked fiscal period is refused (409 `period_locked`); periods do not
   overlap; reports read posted entries; the balance sheet shows profit not yet closed as equity.
-- **Loans**: EMI reducing = standard annuity, rounded to the currency's minor unit with the last installment
-  absorbing rounding; a payment pays overdue interest first, then principal, oldest first; prepayment reduces
-  tenure by default (option: reduce EMI). Overdue alert after 1 day; reminder 7 days before due.
+- **Loans** (built M13-B2): methods emi (standard annuity on the reducing balance), reducing (equal principal +
+  interest on the balance), flat (interest on the starting balance every month), bullet (interest monthly, principal
+  at the end); moratorium months are interest-only; each line is rounded to 2 decimals, the last installment absorbing
+  the rounding; installment n falls due n months after the start (clamped to month end). The schedule is derived:
+  regenerated from the terms and every posted repayment replayed oldest first. A repayment pays the interest of the
+  installments already due (oldest first), then their principal, then the next installments in order; a prepayment
+  clears what is due and takes the rest off the principal (a `prepayment` line), regenerating the future installments
+  — by default the same installment amount, fewer months (option `emi`: same months, smaller installment); partly
+  paid future installments keep what was paid. Disbursements are payments in from the lender up to the principal.
+  Interest is expensed when paid (cash basis for interest; no accrual of unpaid interest). Alerts: `loan_overdue`
+  the day after a due date, `loan_due` 7 days before.
+- **Finance records** (built M13-B2): insurance, subsidy, scheme, tax and other records with dates and amounts, no
+  postings (money goes through payments); `finance_due` 7 days before due_on / end_on while applied/active/claimed,
+  `finance_overdue` once passed (an end date only for 30 days).
 - **Procurement**: lowest landed cost = (price + tax + freight share) per base unit; awarding a non-lowest quote
   needs a reason. PO over the approval threshold uses the `purchase` approval. Vendor score = 0.4 on-time +
   0.4 quality + 0.2 price over the last 12 months (needs ≥ 2 reviews, else "not enough data").

@@ -21,7 +21,7 @@ import (
 // (AES-GCM via secure.Keyring; never logged, never in record_history).
 
 var (
-	partyKinds = []string{"supplier", "buyer", "service", "labour_contractor", "lab", "vet", "transporter"}
+	partyKinds = []string{"supplier", "buyer", "service", "labour_contractor", "lab", "vet", "transporter", "lender", "insurer", "government"}
 	gstinRe    = regexp.MustCompile(`^[0-9A-Z]{15}$`)
 	phoneRe    = regexp.MustCompile(`^\+?[0-9 ()-]{6,20}$`)
 )

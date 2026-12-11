@@ -416,3 +416,59 @@ func peerYieldRule(ctx context.Context, q db.Querier, org uuid.UUID, th Threshol
 	}
 	return out, nil
 }
+
+// loanFinanceRule (RULES §17 Loans): a loan installment unpaid a day after its due date → loan_overdue (high);
+// one due within 7 days → loan_due (low). A finance record (insurance, subsidy, scheme, tax) still applied /
+// active / claimed whose due date or end date is within 7 days → finance_due, once passed → finance_overdue.
+func loanFinanceRule(ctx context.Context, q db.Querier, org uuid.UUID, _ Thresholds) ([]found, error) {
+	out, err := collect(ctx, q, `SELECT l.id, pa.name, min(i.due_on), sum(i.principal+i.interest-i.paid_principal-i.paid_interest)::float8,
+			min(i.due_on) < org_today($1)
+		FROM loans l JOIN parties pa ON pa.id=l.lender_id JOIN loan_installments i ON i.loan_id=l.id
+		WHERE l.org_id=$1 AND l.deleted_at IS NULL AND l.status='active' AND i.status<>'paid'
+		  AND i.due_on <= org_today($1) + 7
+		GROUP BY l.id, pa.name LIMIT 500`, []any{org}, func(r pgx.Rows) (found, error) {
+		var id uuid.UUID
+		var lender string
+		var due time.Time
+		var amount float64
+		var overdue bool
+		if err := r.Scan(&id, &lender, &due, &amount, &overdue); err != nil {
+			return found{}, err
+		}
+		d := due.Format("2006-01-02")
+		f := found{Rule: "loan_due", Key: id.String(), Severity: "low", Entity: "loans", EntityID: &id, Module: "loans",
+			Title:  fmt.Sprintf("Loan from %s: %s due on %s", lender, num(round(amount)), d),
+			Params: map[string]any{"lender": lender, "due_on": d, "amount": round(amount)}}
+		if overdue {
+			f.Rule, f.Severity = "loan_overdue", "high"
+			f.Title = fmt.Sprintf("Loan from %s: %s overdue since %s", lender, num(round(amount)), d)
+		}
+		return f, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	fin, err := collect(ctx, q, `SELECT f.id, f.title, f.kind, d.what, d.dt, d.dt < org_today($1)
+		FROM finance_records f, LATERAL (VALUES ('due', f.due_on), ('ends', f.end_on)) d(what, dt)
+		WHERE f.org_id=$1 AND f.deleted_at IS NULL AND f.status IN ('applied','active','claimed')
+		  AND d.dt IS NOT NULL AND d.dt <= org_today($1) + 7 AND (d.what = 'due' OR d.dt >= org_today($1) - 30)
+		LIMIT 500`, []any{org}, func(r pgx.Rows) (found, error) {
+		var id uuid.UUID
+		var title, kind, what string
+		var on time.Time
+		var passed bool
+		if err := r.Scan(&id, &title, &kind, &what, &on, &passed); err != nil {
+			return found{}, err
+		}
+		d := on.Format("2006-01-02")
+		f := found{Rule: "finance_due", Key: id.String() + ":" + what, Severity: "medium", Entity: "finance_records", EntityID: &id,
+			Module: "finance_records", Title: fmt.Sprintf("%s: %s %s", title, map[string]string{"due": "due on", "ends": "ends on"}[what], d),
+			Params: map[string]any{"title": title, "kind": kind, "what": what, "on": d}}
+		if passed {
+			f.Rule, f.Severity = "finance_overdue", "high"
+			f.Title = fmt.Sprintf("%s: %s %s", title, map[string]string{"due": "was due on", "ends": "ended on"}[what], d)
+		}
+		return f, nil
+	})
+	return append(out, fin...), err
+}

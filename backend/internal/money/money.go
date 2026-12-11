@@ -80,6 +80,21 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 	r.Patch("/:id", perm.Require("payments.edit"), m.updatePayment)
 	r.Delete("/:id", perm.Require("payments.delete"), m.deletePayment)
 
+	r = group("/loans")
+	r.Get("/", perm.Require("loans.view"), m.listLoans)
+	r.Post("/", perm.Require("loans.create"), m.createLoan)
+	r.Post("/preview", perm.Require("loans.view"), m.previewLoan)
+	r.Get("/:id", perm.Require("loans.view"), m.getLoan)
+	r.Patch("/:id", perm.Require("loans.edit"), m.updateLoan)
+	r.Delete("/:id", perm.Require("loans.delete"), m.deleteLoan)
+
+	r = group("/finance-records")
+	r.Get("/", perm.Require("finance_records.view"), m.listFinance)
+	r.Post("/", perm.Require("finance_records.create"), m.createFinance)
+	r.Get("/:id", perm.Require("finance_records.view"), m.getFinance)
+	r.Patch("/:id", perm.Require("finance_records.edit"), m.updateFinance)
+	r.Delete("/:id", perm.Require("finance_records.delete"), m.deleteFinance)
+
 	r = group("/payables")
 	r.Get("/", perm.Require("payments.view"), m.payables)
 
