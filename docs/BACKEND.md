@@ -120,6 +120,16 @@ AN001 → 409 `period_locked`, AN002/AN004 → 409 `journal_immutable` (`httpx.E
 rule); the nightly insights job posts depreciation (`ledger_depreciate`). Every API e2e test ends with `checkLedger`
 (server_test.go): trial balance zero and no drift for every org.
 
+**Procurement** (M13-B3, migration 0035 + `internal/stock/procurement.go`, `receipts.go`): requests → RFQs → quotes
+→ award → purchase order → goods receipts. The comparison (`landed`, `loadRFQ`) is computed on read in Go; the
+quote's `landed_total` is a cache refreshed on every quote change. Award creates a normal purchase (lines carry the
+freight share in `purchase_lines.freight`), runs the purchase approval (`submit`) and `placeOrder` gives the
+`PO<yy>-NNNN` number (`doc_next_no`, also PR/RFQ/GRN); `decidePurchase` orders an approved quote purchase. A goods
+receipt posts stock at price × (1 + tax) + freight ÷ qty and `ledger_sync_purchases` posts one entry per receipt
+(event `grn:<id>`) instead of the single `received` entry, so a purchase received in parts keeps stock, payables
+and the trial balance in step. `autoReview` writes the vendor review; `vendor_score(party)` (SQL) is the 12-month
+weighted score read with every party.
+
 **Loans** (M13-B2, migration 0034 + `internal/money/loans.go`, `loan_schedule.go`): a loan stores its terms; its
 `loan_installments` are derived by `rebuildLoan` (regenerate from the terms with `loanSchedule`, replay every posted
 repayment oldest first with `replayLoan`, write each repayment's principal/interest split back into its payment

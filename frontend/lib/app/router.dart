@@ -44,7 +44,10 @@ import '../features/settings/settings_page.dart' deferred as settings;
 import '../features/stock/presentation/approval_rules_page.dart' deferred as approval_rules;
 import '../features/stock/presentation/approvals_page.dart' deferred as approvals;
 import '../features/stock/presentation/item_page.dart' deferred as item;
+import '../features/stock/presentation/procurement_forms.dart' deferred as procurement_forms;
 import '../features/stock/presentation/purchase_form_page.dart' deferred as purchase_form;
+import '../features/stock/presentation/purchase_page.dart' deferred as purchase_page;
+import '../features/stock/presentation/rfq_page.dart' deferred as rfq_page;
 import '../features/stock/presentation/stock_page.dart' deferred as stock;
 import '../features/team/presentation/role_page.dart' deferred as role;
 import '../features/team/presentation/team_page.dart' deferred as team;
@@ -260,6 +263,37 @@ final routerProvider = Provider<GoRouter>((ref) {
                         builder: (_, s) => DeferredPage(
                           purchase_form.loadLibrary,
                           () => purchase_form.PurchaseFormPage(purchaseId: s.uri.queryParameters['id']),
+                        ),
+                      ),
+                      GoRoute(
+                        path: 'po/:id',
+                        builder: (_, s) => DeferredPage(
+                          purchase_page.loadLibrary,
+                          () => purchase_page.PurchasePage(purchaseId: s.pathParameters['id']!),
+                        ),
+                      ),
+                      GoRoute(
+                        path: 'request',
+                        builder: (_, s) => DeferredPage(
+                          procurement_forms.loadLibrary,
+                          () => procurement_forms.RequestFormPage(requestId: s.uri.queryParameters['id']),
+                        ),
+                      ),
+                      GoRoute(
+                        path: 'rfq-form',
+                        builder: (_, s) => DeferredPage(
+                          procurement_forms.loadLibrary,
+                          () => procurement_forms.RFQFormPage(
+                            rfqId: s.uri.queryParameters['id'],
+                            requestId: s.uri.queryParameters['request'],
+                          ),
+                        ),
+                      ),
+                      GoRoute(
+                        path: 'rfq/:id',
+                        builder: (_, s) => DeferredPage(
+                          rfq_page.loadLibrary,
+                          () => rfq_page.RFQPage(rfqId: s.pathParameters['id']!),
                         ),
                       ),
                       GoRoute(

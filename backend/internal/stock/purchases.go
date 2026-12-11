@@ -31,7 +31,8 @@ type lineIn struct {
 	TaxPct   float64   `json:"tax_pct"`
 	BatchNo  string    `json:"batch_no"`
 	ExpiryOn *string   `json:"expiry_on"`
-	Unit     string    `json:"unit"` // optional: qty (and price per unit) entered in this unit, stored in the item's unit
+	Unit     string    `json:"unit"`    // optional: qty (and price per unit) entered in this unit, stored in the item's unit
+	Freight  float64   `json:"freight"` // the line's share of a quote's freight (kept when a PO is edited)
 }
 
 type purchaseIn struct {
@@ -112,6 +113,9 @@ func (m *Module) checkPurchase(c fiber.Ctx, in *purchaseIn, creating bool) (map[
 			if l.TaxPct < 0 || l.TaxPct > 100 {
 				f[k+"tax_pct"] = "invalid"
 			}
+			if l.Freight < 0 || l.Freight > 1e12 {
+				f[k+"freight"] = "invalid"
+			}
 			if len(l.BatchNo) > 60 {
 				f[k+"batch_no"] = "too_long"
 			}
@@ -163,18 +167,31 @@ func writeLines(ctx context.Context, tx pgx.Tx, org, id uuid.UUID, lines []lineI
 	}
 	total := 0.0
 	for i, l := range lines {
-		if _, err := tx.Exec(ctx, `INSERT INTO purchase_lines(org_id, purchase_id, item_id, qty, price, tax_pct, batch_no, expiry_on, sort)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, org, id, l.ItemID, l.Qty, l.Price, l.TaxPct, l.BatchNo, l.ExpiryOn, i); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO purchase_lines(org_id, purchase_id, item_id, qty, price, tax_pct, batch_no, expiry_on, sort, freight)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, org, id, l.ItemID, l.Qty, l.Price, l.TaxPct, l.BatchNo, l.ExpiryOn, i, l.Freight); err != nil {
 			return 0, err
 		}
-		total += lineTotal(l.Qty, l.Price, l.TaxPct)
+		total += lineTotal(l.Qty, l.Price, l.TaxPct) + l.Freight
 	}
 	return math.Round(total*100) / 100, nil
 }
 
-const purchaseJSON = `to_jsonb(t) - 'org_id' || jsonb_build_object('party_name', p.name,
-	'lines', coalesce((SELECT jsonb_agg(to_jsonb(l) - 'org_id' - 'purchase_id' || jsonb_build_object('item_name', i.name, 'unit', i.unit) ORDER BY l.sort)
-		FROM purchase_lines l JOIN items i ON i.id=l.item_id WHERE l.purchase_id=t.id), '[]'::jsonb),
+const purchaseJSON = `to_jsonb(t) - 'org_id' || jsonb_build_object('party_name', p.name, 'party_gstin', p.gstin,
+	'lines', coalesce((SELECT jsonb_agg(to_jsonb(l) - 'org_id' - 'purchase_id' || jsonb_build_object('item_name', i.name, 'unit', i.unit,
+			'received', coalesce(r.recv, 0), 'rejected', coalesce(r.rej, 0)) ORDER BY l.sort)
+		FROM purchase_lines l JOIN items i ON i.id=l.item_id
+		LEFT JOIN LATERAL (SELECT sum(rl.qty_received) recv, sum(rl.qty_rejected) rej FROM purchase_receipt_lines rl WHERE rl.purchase_line_id=l.id) r ON true
+		WHERE l.purchase_id=t.id), '[]'::jsonb),
+	'receipts', coalesce((SELECT jsonb_agg(jsonb_build_object('id', g.id, 'no', g.no, 'date', g.date, 'notes', g.notes, 'received_by_name', u.name,
+			'document_id', g.document_id,
+			'lines', (SELECT jsonb_agg(jsonb_build_object('purchase_line_id', rl.purchase_line_id, 'item_name', i.name, 'unit', i.unit,
+				'qty_received', rl.qty_received, 'qty_rejected', rl.qty_rejected, 'reason', rl.reason) ORDER BY pl.sort)
+				FROM purchase_receipt_lines rl JOIN purchase_lines pl ON pl.id=rl.purchase_line_id JOIN items i ON i.id=pl.item_id WHERE rl.receipt_id=g.id),
+			'review', (SELECT jsonb_build_object('id', vr.id, 'on_time', vr.on_time, 'quality', vr.quality, 'price', vr.price, 'days_late', vr.days_late,
+				'reject_pct', vr.reject_pct, 'note', vr.note, 'edited', vr.edited, 'version', vr.version) FROM vendor_reviews vr WHERE vr.receipt_id=g.id AND vr.deleted_at IS NULL))
+			ORDER BY g.date, g.created_at)
+		FROM purchase_receipts g LEFT JOIN users u ON u.id=g.received_by WHERE g.purchase_id=t.id), '[]'::jsonb),
+	'rfq', (SELECT jsonb_build_object('id', r.id, 'no', r.no, 'delivery_days', q.delivery_days, 'terms', q.terms) FROM quotes q JOIN rfqs r ON r.id=q.rfq_id WHERE q.id=t.quote_id),
 	'approval_id', (SELECT ap.id FROM approvals ap WHERE ap.entity_type='purchases' AND ap.entity_id=t.id AND ap.status='pending'))`
 const purchaseFrom = ` FROM purchases t LEFT JOIN parties p ON p.id=t.party_id`
 
@@ -195,6 +212,7 @@ func hideMoney(a *perm.Access) func(json.RawMessage) (json.RawMessage, error) {
 				if lm, ok := l.(map[string]any); ok {
 					delete(lm, "price")
 					delete(lm, "tax_pct")
+					delete(lm, "freight")
 				}
 			}
 		}
@@ -278,7 +296,16 @@ func decidePurchase(ctx context.Context, tx pgx.Tx, org, id, by uuid.UUID, appro
 	if approved {
 		status = "approved"
 	}
-	_, err := tx.Exec(ctx, `UPDATE purchases SET status=$3, version=version+1, updated_by=$4 WHERE id=$1 AND org_id=$2 AND status='pending'`, id, org, status, by)
+	tag, err := tx.Exec(ctx, `UPDATE purchases SET status=$3, version=version+1, updated_by=$4 WHERE id=$1 AND org_id=$2 AND status='pending'`, id, org, status, by)
+	if err != nil || !approved || tag.RowsAffected() == 0 {
+		return err
+	}
+	// an approved purchase from an awarded quote becomes its purchase order at once
+	fromQuote, err := exists(ctx, tx, `SELECT 1 FROM purchases WHERE id=$1 AND quote_id IS NOT NULL`, id)
+	if err != nil || !fromQuote {
+		return err
+	}
+	_, err = placeOrder(ctx, tx, org, id, by, nil, false)
 	return err
 }
 
@@ -497,6 +524,11 @@ func (m *Module) receivePurchase(c fiber.Ctx) error {
 			return nil, httpx.Err(409, "already_received", "This purchase was already received or cancelled")
 		}
 		org := httpx.OrgID(c)
+		if parts, err := exists(c, tx, `SELECT 1 FROM purchase_receipts WHERE purchase_id=$1`, id); err != nil {
+			return nil, err
+		} else if parts {
+			return nil, httpx.Err(409, "use_receipts", "This purchase is being received in parts; add a goods receipt or close it")
+		}
 		date := in.Date
 		if date == "" {
 			var err error
@@ -504,13 +536,13 @@ func (m *Module) receivePurchase(c fiber.Ctx) error {
 				return nil, err
 			}
 		}
-		rows, err := tx.Query(c, `SELECT item_id, qty, price, tax_pct, batch_no, expiry_on::text FROM purchase_lines WHERE purchase_id=$1 ORDER BY sort`, id)
+		rows, err := tx.Query(c, `SELECT item_id, qty, price, tax_pct, batch_no, expiry_on::text, freight FROM purchase_lines WHERE purchase_id=$1 ORDER BY sort`, id)
 		if err != nil {
 			return nil, err
 		}
 		lines, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (lineIn, error) {
 			var l lineIn
-			return l, r.Scan(&l.ItemID, &l.Qty, &l.Price, &l.TaxPct, &l.BatchNo, &l.ExpiryOn)
+			return l, r.Scan(&l.ItemID, &l.Qty, &l.Price, &l.TaxPct, &l.BatchNo, &l.ExpiryOn, &l.Freight)
 		})
 		if err != nil {
 			return nil, err
@@ -529,11 +561,7 @@ func (m *Module) receivePurchase(c fiber.Ctx) error {
 			return map[string]any{"date": date, "assets": n}, err
 		}
 		for _, l := range lines {
-			var cost *float64
-			if l.Price != nil {
-				x := *l.Price * (1 + l.TaxPct/100)
-				cost = &x
-			}
+			cost := poLine{Qty: l.Qty, Price: l.Price, TaxPct: l.TaxPct, Freight: l.Freight}.unitCost()
 			if _, err := Post(c, tx, org, a.UserID, Move{ItemID: l.ItemID, Kind: "purchase_in", Qty: l.Qty, UnitCost: cost, BatchNo: l.BatchNo,
 				ExpiryOn: l.ExpiryOn, RefEntity: "purchases", RefID: &id, Date: date}); err != nil {
 				return nil, err
@@ -564,8 +592,8 @@ func receiveAssets(ctx context.Context, tx pgx.Tx, org, by, purchase uuid.UUID, 
 			pooled = &n
 		}
 		var cost *float64
-		if l.Price != nil {
-			x := math.Round(lineTotal(l.Qty, l.Price, l.TaxPct)*100) / 100
+		if l.Price != nil || l.Freight > 0 {
+			x := math.Round((lineTotal(l.Qty, l.Price, l.TaxPct)+l.Freight)*100) / 100
 			cost = &x
 		}
 		var aid uuid.UUID
@@ -614,6 +642,11 @@ func (m *Module) cancelPurchase(c fiber.Ctx) error {
 	return m.transition(c, "cancel", func(tx pgx.Tx, id uuid.UUID, status string) (map[string]any, error) {
 		if status == "received" || status == "paid" || status == "cancelled" {
 			return nil, httpx.Err(409, "already_received", "A received purchase cannot be cancelled; post a stock adjustment instead")
+		}
+		if parts, err := exists(c, tx, `SELECT 1 FROM purchase_receipts WHERE purchase_id=$1`, id); err != nil {
+			return nil, err
+		} else if parts {
+			return nil, httpx.Err(409, "partly_received", "Goods were already received; close the order instead")
 		}
 		if err := approvals.Cancel(c, tx, "purchases", id); err != nil {
 			return nil, err

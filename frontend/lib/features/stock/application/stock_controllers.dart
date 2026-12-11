@@ -12,6 +12,7 @@ class StockListController extends PagedNotifier<StockRow> {
   ListQuery get initialQuery => switch (path) {
     '/v1/items' => const ListQuery(sort: 'name'),
     '/v1/approvals' => const ListQuery(sort: '-created_at', filters: {'status': 'pending'}),
+    '/v1/purchase-requests' || '/v1/rfqs' => const ListQuery(sort: '-created_at'),
     _ => const ListQuery(sort: '-date'),
   };
 

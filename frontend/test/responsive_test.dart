@@ -59,11 +59,15 @@ import 'package:app/features/records/presentation/records_page.dart';
 import 'package:app/features/settings/alert_settings_page.dart';
 import 'package:app/features/settings/notifications_page.dart';
 import 'package:app/features/settings/settings_page.dart';
+import 'package:app/features/stock/data/procurement_repository.dart' hide Json;
 import 'package:app/features/stock/data/stock_repository.dart';
 import 'package:app/features/stock/presentation/approval_rules_page.dart';
 import 'package:app/features/stock/presentation/approvals_page.dart';
 import 'package:app/features/stock/presentation/item_page.dart';
+import 'package:app/features/stock/presentation/procurement_forms.dart';
 import 'package:app/features/stock/presentation/purchase_form_page.dart';
+import 'package:app/features/stock/presentation/purchase_page.dart';
+import 'package:app/features/stock/presentation/rfq_page.dart';
 import 'package:app/features/stock/presentation/stock_page.dart';
 import 'package:app/features/team/data/team_repository.dart';
 import 'package:app/features/team/presentation/org_settings_dialog.dart';
@@ -381,6 +385,13 @@ class _Stock extends StockRepository {
         '/v1/parties' => [
           StockRow({'id': 'pa1', 'name': 'Shri Ganesh Agro Kendra and Fertiliser Depot', 'kind': 'labour_contractor',
             'contact_name': 'Rameshwar Prasad Vishwakarma', 'version': 1}),
+          StockRow({'id': 'pa2', 'name': _supLong, 'kind': 'supplier', 'version': 1,
+            'score': {'score': 3.85, 'reviews': 12, 'on_time': 3.5, 'quality': 4, 'price': 4.25}}),
+        ],
+        '/v1/purchase-requests' => [StockRow(_requestRow)],
+        '/v1/rfqs' => [
+          StockRow({'id': 'rf1', 'no': 'RFQ26-0012', 'title': 'Fertiliser and seed for the rabi season on the east block',
+            'status': 'open', 'due_on': '2026-12-20', 'lines': 12, 'parties': 7, 'quotes': 5}),
         ],
         '/v1/features' => [StockRow({'id': 'st1', 'name': 'Main store near the pump house'}), StockRow({'id': 'st2', 'name': 'Cold store'})],
         '/v1/approval-rules' => [
@@ -389,6 +400,8 @@ class _Stock extends StockRepository {
         '/v1/org/roles' => [StockRow({'id': 'ro1', 'name': _longRole})],
         '/v1/purchases' => [
           StockRow({'id': 'p1', 'party_name': 'Shri Ganesh Agro Kendra and Fertiliser Depot', 'date': '2026-12-06', 'status': 'approved', 'total': 1234567.5, 'lines': [{}, {}]}),
+          StockRow({'id': 'p2', 'po_no': 'PO26-0123', 'party_name': _supLong, 'date': '2026-12-06', 'status': 'ordered', 'total': 98765432.5,
+            'lines': [{}, {}], 'receipts': [{}]}),
         ],
         _ => [StockRow({'id': 'ap1', 'summary': 'Purchase of 12 line(s) $_long', 'requester_name': 'Sanjay Kumar Patil', 'amount': 1234567.5})],
       });
@@ -765,6 +778,75 @@ class _Ledger extends LedgerRepository {
   };
 }
 
+// M13-B3: procurement, long names and large amounts
+const _supLong = 'Maharashtra Agro Industries Development Corporation Fertiliser Depot';
+const _requestRow = {
+  'id': 'pr1', 'no': 'PR26-0042', 'status': 'open', 'need_by': '2026-12-20', 'requested_by_name': 'Kamlabai Shankarrao Deshmukh',
+  'notes': 'Top dressing for the cotton on plots 3 to 7', 'version': 1,
+  'lines': [
+    {'item_id': 'i1', 'item_name': 'Urea 46 % neem coated fertiliser in 45 kg bags', 'qty': 12345.5, 'unit': 'kg', 'note': 'Before the rain'},
+    {'item_id': 'i1', 'item_name': 'DAP 18:46:0', 'qty': 250, 'unit': 'kg', 'note': ''},
+  ],
+};
+Map<String, dynamic> _rfqRow() => {
+  'id': 'rf1', 'no': 'RFQ26-0012', 'title': 'Fertiliser and seed for the rabi season on the east block', 'status': 'open',
+  'due_on': '2026-12-20', 'request_no': 'PR26-0042', 'version': 3, 'notes': '',
+  'lines': [
+    for (var i = 0; i < 3; i++)
+      {'id': 'rl$i', 'item_id': 'i1', 'item_name': 'Urea 46 % neem coated fertiliser in 45 kg bags $i', 'unit': 'kg', 'qty': 12345.5,
+       'best_quote_id': 'q0', 'awarded_quote_id': null},
+  ],
+  'parties': [
+    for (var i = 0; i < 3; i++) {'party_id': 'pa$i', 'name': '$_supLong $i', 'quoted': i < 2, 'score': {'score': 3.85, 'reviews': 12}},
+  ],
+  'quotes': [
+    for (var i = 0; i < 3; i++)
+      {'id': 'q$i', 'party_id': 'pa$i', 'party_name': '$_supLong $i', 'quoted_on': '2026-12-08', 'valid_until': '2026-12-31',
+       'delivery_days': 14, 'terms': '30 days credit, delivery at the farm gate', 'freight': 12345.5, 'landed_total': 98765432.25,
+       'status': 'received', 'version': 1, 'expired': i == 2, 'complete': true, 'lowest': i == 0,
+       'lines': [
+         for (var k = 0; k < 3; k++)
+           {'rfq_line_id': 'rl$k', 'price': 1234.5, 'tax_pct': 18, 'freight_share': 4115.17, 'line_landed': 32921810.75,
+            'landed_unit': 2666.7123 + i, 'best': i == 0, 'awarded': false},
+       ]},
+  ],
+  'purchases': [
+    {'id': 'p2', 'po_no': 'PO26-0123', 'status': 'ordered', 'party_name': _supLong},
+  ],
+};
+Map<String, dynamic> _poRow() => {
+  'id': 'p2', 'po_no': 'PO26-0123', 'party_id': 'pa2', 'party_name': _supLong, 'party_gstin': '27AAAAA0000A1Z5', 'date': '2026-12-06',
+  'ordered_on': '2026-12-06', 'expected_on': '2026-12-20', 'status': 'ordered', 'total': 98765432.5, 'is_asset': false, 'version': 4,
+  'rfq': {'id': 'rf1', 'no': 'RFQ26-0012', 'delivery_days': 14, 'terms': '30 days credit'},
+  'lines': [
+    for (var i = 0; i < 3; i++)
+      {'id': 'pl$i', 'item_id': 'i1', 'item_name': 'Urea 46 % neem coated fertiliser in 45 kg bags $i', 'unit': 'kg', 'qty': 12345.5,
+       'price': 1234.5, 'tax_pct': 18, 'freight': 4115.17, 'received': 6000.25, 'rejected': 123.5},
+  ],
+  'receipts': [
+    for (var r = 0; r < 2; r++)
+      {'id': 'g$r', 'no': 'GRN26-00${r + 1}', 'date': '2026-12-1$r', 'notes': 'Truck MH-12-AB-1234, bags checked one by one',
+       'received_by_name': 'Kamlabai Shankarrao Deshmukh',
+       'lines': [
+         for (var i = 0; i < 3; i++)
+           {'purchase_line_id': 'pl$i', 'item_name': 'Urea 46 % neem coated fertiliser in 45 kg bags $i', 'unit': 'kg',
+            'qty_received': 3000.125, 'qty_rejected': 61.75, 'reason': 'Torn and wet bags at the bottom of the truck'},
+       ],
+       'review': {'id': 'vr$r', 'on_time': r == 0 ? 5 : 2, 'quality': 3, 'price': null, 'days_late': r * 7, 'reject_pct': 2.06,
+         'note': 'Came after two calls to the depot', 'edited': r == 1, 'version': 1}},
+  ],
+};
+
+class _Procure extends ProcurementRepository {
+  _Procure() : super(Dio());
+  @override
+  Future<Map<String, dynamic>> get(String path) async => path.startsWith('/v1/rfqs/')
+      ? _rfqRow()
+      : path.startsWith('/v1/purchase-requests/')
+      ? Map<String, dynamic>.of(_requestRow)
+      : _poRow();
+}
+
 // M13-B2: loans and finance records, long names and large amounts
 const _lenderLong = 'Maharashtra State Co-operative Agriculture and Rural Development Bank';
 Map<String, dynamic> _loanRow(String id) => {
@@ -829,6 +911,7 @@ Future<void> _pump(WidgetTester t, Size size, Widget page, {double scale = 1, St
         workRepositoryProvider.overrideWithValue(_Work()),
         farmRepositoryProvider.overrideWithValue(_Farm()),
         stockRepositoryProvider.overrideWithValue(_Stock()),
+        procurementRepositoryProvider.overrideWithValue(_Procure()),
         moneyRepositoryProvider.overrideWithValue(_Money()),
         ledgerRepositoryProvider.overrideWithValue(_Ledger()),
         loansRepositoryProvider.overrideWithValue(_Loans()),
@@ -1019,6 +1102,17 @@ void main() {
     'Loans: loan page': () => const LoanPage(loanId: 'ln1'),
     'Loans: repay': () => const LoanPage(loanId: 'ln1'),
     'Loans: receive': () => const LoanPage(loanId: 'ln1'),
+    // M13-B3: procurement — the two Stock tabs, both forms, the RFQ page with its dialogs, the PO page with its dialogs
+    'Procure: requests': () => const StockPage(),
+    'Procure: RFQs': () => const StockPage(),
+    'Procure: request form': () => const RequestFormPage(requestId: 'pr1'),
+    'Procure: RFQ form': () => const RFQFormPage(rfqId: 'rf1'),
+    'Procure: RFQ page': () => const RFQPage(rfqId: 'rf1'),
+    'Procure: quote form': () => const RFQPage(rfqId: 'rf1'),
+    'Procure: award dialog': () => const RFQPage(rfqId: 'rf1'),
+    'Procure: PO page': () => const PurchasePage(purchaseId: 'p2'),
+    'Procure: goods receipt': () => const PurchasePage(purchaseId: 'p2'),
+    'Procure: review dialog': () => const PurchasePage(purchaseId: 'p2'),
     // M10c-B9: the last two pages outside the matrix
     'Settings': () => const SettingsPage(),
     'Files': () => const MediaPage(),
@@ -1030,6 +1124,7 @@ void main() {
           await _pump(t, s.value, p.value(), scale: scale, lang: lang);
           if (p.key.startsWith('Books')) await _books(t, p.key.substring(7));
           if (p.key.startsWith('Loans')) await _loans(t, p.key.substring(7));
+          if (p.key.startsWith('Procure')) await _procure(t, p.key.substring(9));
           if (p.key == 'Record') {
             // choose Spray: product, dose and PPE appear
             await t.tap(find.byKey(const Key('record-type')));
@@ -1489,7 +1584,7 @@ void main() {
               await tapKey('grid-select-variety');
               expect(find.byKey(const Key('grid-variety-0')), findsOneWidget);
             case 'Stock: parties + party form':
-              await tab(2);
+              await tab(4);
               await tapKey('stock-add-party');
               await reach('party-name');
               await reach('party-save');
@@ -2110,5 +2205,73 @@ Future<void> _loans(WidgetTester t, String what) async {
     case 'receive':
       await tapAt(find.byKey(const Key('loan-receive')));
       await reach(find.byKey(const Key('loanpay-save')));
+  }
+}
+
+// Drives the procurement screens to the state named in the matrix and checks the main controls can be reached.
+Future<void> _procure(WidgetTester t, String what) async {
+  Future<void> reach(Finder f) async {
+    if (f.evaluate().isEmpty) {
+      final lists = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).hitTestable();
+      await t.scrollUntilVisible(f, 150, scrollable: lists.last);
+    }
+    await t.ensureVisible(f);
+    await t.pumpAndSettle();
+    expect(f.hitTestable(), findsOneWidget, reason: '$f');
+  }
+
+  Future<void> tapAt(Finder f) async {
+    await reach(f);
+    await t.tap(f);
+    await t.pumpAndSettle();
+  }
+
+  Future<void> tab(int i) async {
+    await t.ensureVisible(find.byType(Tab).at(i));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(Tab).at(i));
+    await t.pumpAndSettle();
+  }
+
+  switch (what) {
+    case 'requests':
+      await tab(1);
+      await reach(find.byKey(const Key('request-pr1')));
+      await reach(find.byKey(const Key('request-rfq-pr1')));
+      expect(find.byKey(const Key('stock-new-request')).hitTestable(), findsOneWidget);
+    case 'RFQs':
+      await tab(2);
+      await reach(find.byKey(const Key('rfq-rf1')));
+      expect(find.byKey(const Key('stock-new-rfq')).hitTestable(), findsOneWidget);
+    case 'request form':
+      await reach(find.byKey(const Key('pc-line-item-1')));
+      await reach(find.byKey(const Key('request-save')));
+    case 'RFQ form':
+      await reach(find.byKey(const Key('rfq-supplier-pa2')));
+      await reach(find.byKey(const Key('rfq-save')));
+    case 'RFQ page':
+      await reach(find.byKey(const Key('cmp-rl2')));
+      await reach(find.byKey(const Key('quote-award-$_supLong 0')));
+      await reach(find.byKey(const Key('rfq-po-p2')));
+    case 'quote form':
+      await tapAt(find.byKey(const Key('rfq-add-quote')));
+      await reach(find.byKey(const Key('quote-price-2')));
+      await reach(find.byKey(const Key('quote-save')));
+    case 'award dialog':
+      await tapAt(find.byKey(const Key('quote-award-$_supLong 1')));
+      await reach(find.byKey(const Key('award-reason')));
+      await reach(find.byKey(const Key('award-ok')));
+    case 'PO page':
+      await reach(find.byKey(const Key('po-receive')));
+      await reach(find.byKey(const Key('po-close')));
+      await reach(find.byKey(const Key('review-edit-GRN26-002')));
+    case 'goods receipt':
+      await tapAt(find.byKey(const Key('po-receive')));
+      await reach(find.byKey(const Key('grn-rej-2')));
+      await reach(find.byKey(const Key('grn-save')));
+    case 'review dialog':
+      await tapAt(find.byKey(const Key('review-edit-GRN26-001')));
+      await reach(find.byKey(const Key('review-price')));
+      await reach(find.byKey(const Key('review-save')));
   }
 }

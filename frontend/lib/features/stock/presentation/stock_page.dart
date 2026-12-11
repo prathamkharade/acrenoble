@@ -9,6 +9,9 @@ import '../../../shared/widgets/adaptive_fab.dart';
 import '../../../shared/widgets/paged_list_view.dart';
 import '../application/stock_controllers.dart';
 import '../data/stock_repository.dart';
+import 'procurement_forms.dart';
+import 'purchase_page.dart' show fmtQ;
+import 'rfq_page.dart' show scoreText;
 import 'stock_forms.dart';
 
 String purchaseStatusLabel(AppLocalizations l, String s) => switch (s) {
@@ -35,7 +38,7 @@ class StockPage extends ConsumerStatefulWidget {
   ConsumerState<StockPage> createState() => _StockPageState();
 }
 
-enum _Tab { items, purchases, parties }
+enum _Tab { items, requests, rfqs, purchases, parties }
 
 class _StockPageState extends ConsumerState<StockPage> with TickerProviderStateMixin {
   TabController? _tc;
@@ -52,7 +55,7 @@ class _StockPageState extends ConsumerState<StockPage> with TickerProviderStateM
     final l = AppLocalizations.of(context);
     final tabs = [
       _Tab.items,
-      if (ref.watch(canProvider('purchases.view'))) _Tab.purchases,
+      if (ref.watch(canProvider('purchases.view'))) ...[_Tab.requests, _Tab.rfqs, _Tab.purchases],
       if (ref.watch(canProvider('parties.view'))) _Tab.parties,
     ];
     if (_tc == null || tabs.length != _tabs.length) {
@@ -67,6 +70,18 @@ class _StockPageState extends ConsumerState<StockPage> with TickerProviderStateM
         onPressed: () => _addItem(context, ref),
         icon: Icons.add,
         label: l.addItem,
+      ),
+      _Tab.requests when ref.watch(canProvider('purchases.create')) => AdaptiveFab(
+        key: const Key('stock-new-request'),
+        onPressed: () => _request(null),
+        icon: Icons.playlist_add,
+        label: l.pc_newRequest,
+      ),
+      _Tab.rfqs when ref.watch(canProvider('purchases.edit')) => AdaptiveFab(
+        key: const Key('stock-new-rfq'),
+        onPressed: () => _newRFQ(null),
+        icon: Icons.request_quote_outlined,
+        label: l.pc_newRFQ,
       ),
       _Tab.purchases when ref.watch(canProvider('purchases.create')) => AdaptiveFab(
         key: const Key('stock-new-purchase'),
@@ -102,6 +117,8 @@ class _StockPageState extends ConsumerState<StockPage> with TickerProviderStateM
               Tab(
                 text: switch (t) {
                   _Tab.items => l.items,
+                  _Tab.requests => l.pc_requests,
+                  _Tab.rfqs => l.pc_rfqs,
                   _Tab.purchases => l.purchases,
                   _Tab.parties => l.parties,
                 },
@@ -132,10 +149,35 @@ class _StockPageState extends ConsumerState<StockPage> with TickerProviderStateM
                   ),
                 ),
               ),
+              _Tab.requests => _StockList(
+                path: '/v1/purchase-requests',
+                empty: EmptyState(icon: Icons.playlist_add_check, title: l.pc_noRequests),
+                item: (c, r) => _RequestTile(row: r, onEdit: () => _request(r.id), onRFQ: () => _newRFQ(r.id)),
+              ),
+              _Tab.rfqs => _StockList(
+                path: '/v1/rfqs',
+                empty: EmptyState(icon: Icons.request_quote_outlined, title: l.pc_noRFQs),
+                item: (c, r) => Card(
+                  child: ListTile(
+                    key: Key('rfq-${r.id}'),
+                    leading: const Icon(Icons.request_quote_outlined),
+                    title: Text('${r.json['no']}${'${r.json['title'] ?? ''}'.isEmpty ? '' : ' · ${r.json['title']}'}'),
+                    subtitle: Text(
+                      [
+                        rfqStatusLabel(l, r.status),
+                        l.pc_rfqCounts('${r.json['lines']}', '${r.json['parties']}', '${r.json['quotes']}'),
+                        if (r.json['due_on'] != null) '${l.pc_dueOn}: ${r.json['due_on']}',
+                      ].join(' · '),
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _openRFQ(r.id),
+                  ),
+                ),
+              ),
               _Tab.purchases => _StockList(
                 path: '/v1/purchases',
                 empty: EmptyState(icon: Icons.receipt_long_outlined, title: l.noPurchases),
-                item: (c, r) => _PurchaseTile(row: r, onEdit: () => _editPurchase(r.id)),
+                item: (c, r) => _PurchaseTile(row: r, onEdit: () => _editPurchase(r.id), onOpen: () => _openPurchase(r.id)),
               ),
               _Tab.parties => _StockList(
                 path: '/v1/parties',
@@ -149,6 +191,7 @@ class _StockPageState extends ConsumerState<StockPage> with TickerProviderStateM
                       [
                         partyKindLabel(l, r.json['kind'] as String? ?? ''),
                         if ((r.json['contact_name'] as String? ?? '').isNotEmpty) r.json['contact_name'],
+                        if (r.json['kind'] == 'supplier') scoreText(l, r.json['score']),
                       ].join(' · '),
                     ),
                     trailing: ref.watch(canProvider('parties.edit')) ? const Icon(Icons.edit_outlined) : null,
@@ -170,6 +213,31 @@ class _StockPageState extends ConsumerState<StockPage> with TickerProviderStateM
   Future<void> _editPurchase(String id) async {
     final saved = await context.push<bool>('/settings/stock/purchase?id=$id');
     if (saved == true && mounted) await ref.read(stockListProvider('/v1/purchases').notifier).refresh();
+  }
+
+  Future<void> _openPurchase(String id) async {
+    await context.push<void>('/settings/stock/po/$id');
+    if (mounted) await ref.read(stockListProvider('/v1/purchases').notifier).refresh();
+  }
+
+  Future<void> _request(String? id) async {
+    final saved = await context.push<bool>('/settings/stock/request${id == null ? '' : '?id=$id'}');
+    if (saved == true && mounted) await ref.read(stockListProvider('/v1/purchase-requests').notifier).refresh();
+  }
+
+  Future<void> _newRFQ(String? requestId) async {
+    final id = await context.push<String>('/settings/stock/rfq-form${requestId == null ? '' : '?request=$requestId'}');
+    if (!mounted) return;
+    ref.invalidate(stockListProvider('/v1/purchase-requests'));
+    ref.invalidate(stockListProvider('/v1/rfqs'));
+    if (id != null) await _openRFQ(id);
+  }
+
+  Future<void> _openRFQ(String id) async {
+    await context.push<void>('/settings/stock/rfq/$id');
+    if (!mounted) return;
+    ref.invalidate(stockListProvider('/v1/rfqs'));
+    ref.invalidate(stockListProvider('/v1/purchases'));
   }
 
   Future<void> _party(StockRow? r) async {
@@ -243,10 +311,63 @@ class _StockPageState extends ConsumerState<StockPage> with TickerProviderStateM
 void _snack(BuildContext context, Object e) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiException.from(e).message)));
 
-class _PurchaseTile extends ConsumerWidget {
-  const _PurchaseTile({required this.row, required this.onEdit});
+class _RequestTile extends ConsumerWidget {
+  const _RequestTile({required this.row, required this.onEdit, required this.onRFQ});
   final StockRow row;
-  final VoidCallback onEdit;
+  final VoidCallback onEdit, onRFQ;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = AppLocalizations.of(context);
+    final r = row;
+    final lines = (r.json['lines'] as List? ?? const []).cast<Map<String, dynamic>>();
+    final canRFQ = ref.watch(canProvider('purchases.edit'));
+    // The action sits under the text, not as a ListTile trailing: a button there eats a small phone's row.
+    return Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListTile(
+            key: Key('request-${r.id}'),
+            leading: const Icon(Icons.playlist_add_check),
+            title: Text(
+              '${r.json['no']} · ${lines.map((x) => '${x['item_name']} ${fmtQ(x['qty'])} ${x['unit'] ?? ''}').join(', ')}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              [
+                requestStatusLabel(l, r.status),
+                if (r.json['need_by'] != null) '${l.pc_needBy}: ${r.json['need_by']}',
+                if ('${r.json['requested_by_name'] ?? ''}'.isNotEmpty) l.pc_requestedBy('${r.json['requested_by_name']}'),
+              ].join(' · '),
+            ),
+            onTap: r.status == 'open' ? onEdit : null,
+          ),
+          if ((r.status == 'open' && canRFQ) || (r.status != 'open' && r.json['rfq_id'] != null))
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 8, bottom: 4),
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: r.status == 'open'
+                    ? TextButton(key: Key('request-rfq-${r.id}'), onPressed: onRFQ, child: Text(l.pc_makeRFQ))
+                    : TextButton(
+                        key: Key('request-open-rfq-${r.id}'),
+                        onPressed: () => context.push('/settings/stock/rfq/${r.json['rfq_id']}'),
+                        child: Text(l.pc_rfqs),
+                      ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PurchaseTile extends ConsumerWidget {
+  const _PurchaseTile({required this.row, required this.onEdit, required this.onOpen});
+  final StockRow row;
+  final VoidCallback onEdit, onOpen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -270,11 +391,12 @@ class _PurchaseTile extends ConsumerWidget {
         ref.watch(canProvider('purchases.edit'));
     return Card(
       child: ListTile(
-        onTap: editable ? onEdit : null,
+        onTap: editable ? onEdit : onOpen,
         leading: const Icon(Icons.receipt_long_outlined),
         title: Text((r.json['party_name'] as String?) ?? '—'),
         subtitle: Text(
           [
+            ?r.json['po_no'],
             r.json['date'] ?? '',
             purchaseStatusLabel(l, r.status),
             '$lines ${l.items.toLowerCase()}',
@@ -282,7 +404,7 @@ class _PurchaseTile extends ConsumerWidget {
           ].join(' · '),
         ),
         trailing: switch (r.status) {
-          'approved' || 'ordered' when canReceive => TextButton(
+          'approved' || 'ordered' when canReceive && (r.json['receipts'] as List? ?? const []).isEmpty => TextButton(
             key: Key('receive-${r.id}'),
             onPressed: () => act(() => repo.receive(r.id)),
             child: Text(l.receive),

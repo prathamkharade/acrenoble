@@ -334,9 +334,19 @@ The code is public, so security must never depend on it being secret.
 - **Finance records** (built M13-B2): insurance, subsidy, scheme, tax and other records with dates and amounts, no
   postings (money goes through payments); `finance_due` 7 days before due_on / end_on while applied/active/claimed,
   `finance_overdue` once passed (an end date only for 30 days).
-- **Procurement**: lowest landed cost = (price + tax + freight share) per base unit; awarding a non-lowest quote
-  needs a reason. PO over the approval threshold uses the `purchase` approval. Vendor score = 0.4 on-time +
-  0.4 quality + 0.2 price over the last 12 months (needs ≥ 2 reviews, else "not enough data").
+- **Procurement** (built M13-B3): lowest landed cost = (price + tax + freight share) per item unit; the quote's
+  freight is shared by line value incl. tax (equally when every line is 0). Best = lowest landed per unit per line
+  (ties: all marked); awarding a line where the quote is not the best needs a reason. An award (whole quote, or some
+  lines) makes a purchase that goes through the `purchase` approval; approved → ordered at once with a PO number and
+  expected date = today + the quote's delivery days. Goods are received in parts: accepted = received − rejected,
+  never above what is still open; accepted goods go to stock and payables at price × (1 + tax) + freight per unit,
+  per receipt; rejected goods cost nothing. Every line fully accepted, or the order closed short → received, total =
+  accepted value. A purchase with receipts cannot be cancelled or received in one go. Each receipt writes a review:
+  on time 5/4/3/2/1 for ≤ 0 / ≤ 2 / ≤ 5 / ≤ 10 / more days late (no expected date → not rated), quality the same
+  steps for 0 / ≤ 2 / ≤ 5 / ≤ 10 / more % rejected, price for awarded ÷ best landed ≤ 1 / 1.05 / 1.10 / 1.20 / more
+  (no quote → not rated); people can correct a review. Vendor score = 0.4 on-time + 0.4 quality + 0.2 price over
+  the last 12 months (parts not rated drop out and the weights re-normalise; needs ≥ 2 reviews, else "not enough
+  data"); the manual party rating stays as a separate note.
 - **Cold chain**: range per product (catalogue default, overridable per trip); excursion = readings outside range
   for ≥ 30 min (org setting); manual readings are spaced ≤ 60 min or the trip shows "gaps". Excursions show on the
   lot, trace and recall views.

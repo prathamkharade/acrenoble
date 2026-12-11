@@ -268,6 +268,13 @@ func (m *Module) export(c fiber.Ctx) error {
 			FROM loans l WHERE l.created_by=$1 AND l.deleted_at IS NULL ORDER BY l.start_on`,
 		"finance_records_recorded": `SELECT f.kind, f.title, f.ref_no, f.amount, f.premium, f.start_on, f.end_on, f.due_on, f.status, f.notes, f.created_at
 			FROM finance_records f WHERE f.created_by=$1 AND f.deleted_at IS NULL ORDER BY f.created_at`,
+		// M13-B3: purchase requests raised, goods received, RFQ notes and vendor review notes written by this member.
+		"purchase_requests_raised": `SELECT r.no, r.need_by, r.status, r.notes, r.created_at FROM purchase_requests r
+			WHERE r.requested_by=$1 AND r.deleted_at IS NULL ORDER BY r.created_at`,
+		"goods_received": `SELECT g.no, g.date, g.notes, g.created_at FROM purchase_receipts g WHERE g.received_by=$1 ORDER BY g.date, g.no`,
+		"rfqs_written": `SELECT q.no, q.title, q.notes, q.created_at FROM rfqs q WHERE q.created_by=$1 AND q.deleted_at IS NULL ORDER BY q.created_at`,
+		"vendor_review_notes": `SELECT v.date, v.on_time, v.quality, v.price, v.note, v.updated_at FROM vendor_reviews v
+			WHERE v.updated_by=$1 AND v.note <> '' AND v.deleted_at IS NULL ORDER BY v.date`,
 		"push_devices":    `SELECT platform, created_at, last_seen_at FROM push_devices WHERE user_id=$1 ORDER BY created_at`,
 		"notify_prefs":    `SELECT notify_prefs FROM users WHERE id=$1`,
 		"alerts_assigned": `SELECT al.rule, al.title, al.status, al.opened_at, al.resolved_at FROM alerts al WHERE al.assignee_id=$1 ORDER BY al.opened_at`,

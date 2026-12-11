@@ -119,7 +119,8 @@ func (m *Module) checkParty(in *partyIn, creating bool) (map[string]any, error) 
 	return v, nil
 }
 
-const partyJSON = `to_jsonb(t) - 'search' - 'org_id' - 'phone_enc' || jsonb_build_object('phone_enc', encode(t.phone_enc, 'base64'))`
+const partyJSON = `to_jsonb(t) - 'search' - 'org_id' - 'phone_enc' || jsonb_build_object('phone_enc', encode(t.phone_enc, 'base64'),
+	'score', vendor_score(t.id))`
 
 // decryptPhone swaps phone_enc (base64 ciphertext) for the plain phone.
 func (m *Module) decryptPhone(j json.RawMessage) (json.RawMessage, error) {

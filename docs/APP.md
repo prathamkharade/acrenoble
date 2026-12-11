@@ -860,6 +860,22 @@ supervisor transport/nursery/visitors view+create).
   matrix +7 loans screens × 9 sizes × 3 scales (found and fixed: AmountRow's LayoutBuilder inside a dialog);
   Android e2e green with 3 new loan steps (fixed two FAB-tap-during-tab-animation flakes, incl. the B1 period step).
   Open TODOs: none. Next: **M13-B3** (procurement).
+- **M13-B3 done (2026-12-11)**: procurement. Migration 0035: doc_counters + `doc_next_no` (PR/RFQ/PO/GRN<yy>-NNNN),
+  purchase_requests(+lines), rfqs(+lines, parties), quotes(+lines), purchases.po_no/quote_id/ordered_on/expected_on,
+  purchase_lines.freight, purchase_receipts(+lines), vendor_reviews, `vendor_score()`; `ledger_sync_purchases` posts
+  one entry per goods receipt (event `grn:<id>`). `internal/stock/procurement.go` (requests, RFQs, quotes, landed-cost
+  comparison, award → purchase + approval → `placeOrder`), `receipts.go` (partial GRN to stock at cost incl. tax +
+  freight share, close short, auto review, review edits). Party rows carry `score`. Export sections
+  purchase_requests_raised, goods_received, rfqs_written, vendor_review_notes; DATA_CATALOG row. Flutter: Stock gains
+  Requests and RFQs tabs; request form, RFQ form, RFQ page (comparison with best per line marked by icon + word,
+  quotes, award with reason), PO page (order, goods receipt through the Outbox, close, review edit, printable PO PDF);
+  supplier score on the party list; en + hi.
+  Checks: `TestProcurementB3` (3 quotes → lowest landed awarded, non-lowest needs a reason → PO with expected date →
+  two partial GRNs, ledger per receipt, late delivery on-time 5 → 2, score 0.4/0.4/0.2, approval holds a PO, close
+  short, tenancy/access, export, checkLedger) — Go all green + vet + govulncheck; Flutter 4496 + analyze clean;
+  screen matrix +10 procurement screens × 9 sizes × 3 scales (found and fixed: request row action eating a small
+  phone's row); Android e2e green with 3 new procurement steps (RFQ from a request, typed quote + award, GRN).
+  Open TODOs: none. Next: **M13-B4** (trips & cold chain).
 - Before launch (owner): buy the India VPS, follow DEPLOYMENT.md, set
   `DEMO_ENABLED/DEMO_PASSWORD`, make the Play upload key, fill the Play forms from STORE.md.
 - M11 follow-up (2026-12-08): Lighthouse run (results in FRONTEND.md#web-performance): app perf 0 → mobile 58 /

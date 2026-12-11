@@ -65,6 +65,36 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 	r.Post("/:id/receive", perm.Require("purchases.view"), m.receivePurchase) // purchases.edit or stock.create, checked inside
 	r.Post("/:id/pay", perm.Require("purchases.edit"), m.payPurchase)
 	r.Post("/:id/cancel", perm.Require("purchases.edit"), m.cancelPurchase)
+	r.Post("/:id/order", perm.Require("purchases.edit"), m.orderPurchase)
+	r.Post("/:id/receipts", perm.Require("purchases.view"), m.createReceipt) // purchases.edit or stock.create, checked inside
+	r.Post("/:id/close", perm.Require("purchases.edit"), m.closePurchase)
+
+	// procurement (M13-B3)
+	r = group("/purchase-requests")
+	r.Get("/", perm.Require("purchases.view"), m.listRequests)
+	r.Post("/", perm.Require("purchases.create"), m.createRequest)
+	r.Get("/:id", perm.Require("purchases.view"), m.getRequest)
+	r.Patch("/:id", perm.Require("purchases.create"), m.updateRequest) // own request, or purchases.edit
+	r.Delete("/:id", perm.Require("purchases.delete"), m.deleteRequest)
+	r.Post("/:id/cancel", perm.Require("purchases.create"), m.cancelRequest)
+
+	r = group("/rfqs")
+	r.Get("/", perm.Require("purchases.view"), m.listRFQs)
+	r.Post("/", perm.Require("purchases.edit"), m.createRFQ)
+	r.Get("/:id", perm.Require("purchases.view"), m.getRFQ)
+	r.Patch("/:id", perm.Require("purchases.edit"), m.updateRFQ)
+	r.Delete("/:id", perm.Require("purchases.delete"), m.deleteRFQ)
+	r.Post("/:id/cancel", perm.Require("purchases.edit"), m.cancelRFQ)
+	r.Post("/:id/award", perm.Require("purchases.edit"), m.awardRFQ)
+
+	r = group("/quotes")
+	r.Post("/", perm.Require("purchases.edit"), m.createQuote)
+	r.Patch("/:id", perm.Require("purchases.edit"), m.updateQuote)
+	r.Delete("/:id", perm.Require("purchases.edit"), m.deleteQuote)
+
+	r = group("/vendor-reviews")
+	r.Get("/", perm.Require("parties.view"), m.listReviews)
+	r.Patch("/:id", perm.Require("purchases.edit"), m.updateReview)
 
 	// Under its own prefix: a second group on /activities would run the middleware twice.
 	r = group("/activity-inputs")

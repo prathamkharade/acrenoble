@@ -655,11 +655,15 @@ Future<void> _flow(WidgetTester t) async {
     await t.tap(find.byKey(const Key('more-stock')));
     await pumpUntil(t, find.text('Purchases'));
     await settle(t);
+    await t.ensureVisible(find.text('Purchases')); // five tabs since M13-B3: it may be scrolled off
+    await settle(t);
     await t.tap(find.text('Purchases'));
     await pumpUntil(t, find.byKey(Key('receive-${purchase['id']}')));
     await settle(t);
     await t.tap(find.byKey(Key('receive-${purchase['id']}')));
     await pumpUntil(t, find.textContaining('Received'));
+    await t.ensureVisible(find.text('Items'));
+    await settle(t);
     await t.tap(find.text('Items'));
     await pumpUntil(t, find.text('100 l in stock'));
 
@@ -2354,6 +2358,111 @@ Future<void> _flow(WidgetTester t) async {
     await pollApi('/v1/finance-records?q=$run', (o) => (o['items'] as List).length == 1, 'finance record saved');
     await pumpUntil(t, find.text('Crop cover $run'));
     await t.pageBack();
+    await settle(t);
+    await goTab('Today');
+
+    // ===== M13-B3: procurement — a request becomes an RFQ to three suppliers (UI), quotes come in (two by API,
+    // one typed), the lowest landed cost is awarded (UI) → purchase order; goods arrive in two parts (the first
+    // through the UI on time, the second a week late) → the supplier's on-time score drops.
+    step('procurement UI: a request → RFQ to three suppliers');
+    final sups = <Map<String, dynamic>>[];
+    for (final n in ['A', 'B', 'C']) {
+      final (stS, s) = await a.call('POST', '/v1/parties', {'kind': 'supplier', 'name': 'Supplier $n $run'});
+      expect(stS, 201, reason: '$s');
+      sups.add(s);
+    }
+    final (stPr, pr) = await a.call('POST', '/v1/purchase-requests', {
+      'lines': [
+        {'item_id': itemId, 'qty': 10},
+      ],
+    });
+    expect(stPr, 201, reason: '$pr');
+    Future<void> stockTab(String name) async {
+      final f = find.descendant(of: find.byType(TabBar), matching: find.text(name));
+      await pumpUntil(t, f);
+      await t.ensureVisible(f);
+      await settle(t);
+      await t.tap(f);
+      await settle(t);
+    }
+    Future<void> tapKey(Key k) async {
+      await pumpUntil(t, find.byKey(k));
+      await t.ensureVisible(find.byKey(k));
+      await settle(t);
+      await t.tap(find.byKey(k));
+      await settle(t);
+    }
+    await openMore('more-stock', const Key('stock-add-item'));
+    await stockTab('Requests');
+    await tapKey(Key('request-rfq-${pr['id']}'));
+    await pumpUntil(t, find.byKey(const Key('rfq-save')));
+    for (final s in sups) {
+      await tapKey(Key('rfq-supplier-${s['id']}'));
+    }
+    await tapKey(const Key('rfq-save'));
+    await pumpUntil(t, find.byKey(const Key('rfq-page')));
+    final (_, rfqs) = await a.call('GET', '/v1/rfqs?filter[request_id]=${pr['id']}');
+    final rfq = (rfqs['items'] as List).single as Map<String, dynamic>;
+    expect(rfq['parties'], 3);
+    final (_, rfqFull) = await a.call('GET', '/v1/rfqs/${rfq['id']}');
+    final rfqLine = ((rfqFull['lines'] as List).single as Map)['id'];
+    for (final (s, price, freight) in [(sups[0], 160, 0), (sups[1], 152, 100)]) {
+      final (stQ, q) = await a.call('POST', '/v1/quotes', {
+        'rfq_id': rfq['id'], 'party_id': s['id'], 'delivery_days': 0, 'freight': freight,
+        'lines': [
+          {'rfq_line_id': rfqLine, 'price': price},
+        ],
+      });
+      expect(stQ, 201, reason: '$q');
+    }
+    await t.pageBack(); // re-open the RFQ: it now shows the two quotes
+    await settle(t);
+    await stockTab('RFQs');
+    await tapKey(Key('rfq-${rfq['id']}'));
+
+    step('procurement UI: the third quote typed in; award the lowest landed cost → PO');
+    await tapKey(const Key('rfq-add-quote'));
+    await pumpUntil(t, find.byKey(const Key('quote-price-0')));
+    await t.enterText(find.byKey(const Key('quote-price-0')), '150');
+    await tapKey(const Key('quote-save'));
+    await pollApi('/v1/rfqs/${rfq['id']}', (o) => (o['quotes'] as List).length == 3, 'third quote saved');
+    final (_, cmp) = await a.call('GET', '/v1/rfqs/${rfq['id']}');
+    final lowest = (cmp['quotes'] as List).cast<Map<String, dynamic>>().firstWhere((q) => q['lowest'] == true);
+    expect(lowest['party_name'], 'Supplier C $run', reason: '150 beats 160 and 152 + 100 freight');
+    // the quote cards are below the comparison in a lazy list: scroll until the award button is built
+    await t.scrollUntilVisible(find.byKey(Key('quote-award-Supplier C $run')), 200,
+        scrollable: find.descendant(of: find.byKey(const Key('rfq-page')), matching: find.byType(Scrollable)).first);
+    await settle(t);
+    await tapKey(Key('quote-award-Supplier C $run'));
+    await tapKey(const Key('award-ok'));
+    await pumpUntil(t, find.byKey(const Key('po-receive')));
+    final (_, pos) = await a.call('GET', '/v1/purchases?filter[status]=ordered');
+    final po = (pos['items'] as List).cast<Map<String, dynamic>>().firstWhere((p) => p['quote_id'] == lowest['id']);
+    expect(po['po_no'], startsWith('PO'));
+    expect(po['total'], 1500);
+
+    step('procurement UI: 6 of 10 received on time; the rest a week late → on-time score drops');
+    await tapKey(const Key('po-receive'));
+    await pumpUntil(t, find.byKey(const Key('grn-recv-0')));
+    await t.enterText(find.byKey(const Key('grn-recv-0')), '6');
+    await tapKey(const Key('grn-save'));
+    await pollApi('/v1/purchases/${po['id']}', (o) => (o['receipts'] as List).length == 1, 'first goods receipt');
+    final late = DateTime.parse(po['expected_on'] as String).add(const Duration(days: 7));
+    final lateOn = '${late.year}-${'${late.month}'.padLeft(2, '0')}-${'${late.day}'.padLeft(2, '0')}';
+    final (stG, poDone) = await a.call('POST', '/v1/purchases/${po['id']}/receipts', {
+      'date': lateOn,
+      'lines': [
+        {'purchase_line_id': ((po['lines'] as List).single as Map)['id'], 'qty_received': 4},
+      ],
+    });
+    expect(stG, 200, reason: '$poDone');
+    expect(poDone['status'], 'received');
+    final (_, supC) = await a.call('GET', '/v1/parties/${lowest['party_id']}');
+    expect((supC['score'] as Map)['on_time'], 3.5, reason: 'on time (5) then 7 days late (2)');
+    expect((await a.call('GET', '/v1/ledger/reports/trial-balance')).$2['difference'], 0);
+    await t.pageBack(); // PO page → RFQ page
+    await settle(t);
+    await t.pageBack(); // → Stock
     await settle(t);
     await goTab('Today');
 

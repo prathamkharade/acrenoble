@@ -9,17 +9,18 @@ import '../data/stock_repository.dart';
 import 'stock_forms.dart';
 
 class _Line {
-  _Line({this.item, String qty = '', String price = '', String tax = '0', this.unit = ''})
+  _Line({this.item, String qty = '', String price = '', String tax = '0', this.unit = '', this.freight = 0})
     : qty = TextEditingController(text: qty),
       price = TextEditingController(text: price),
       tax = TextEditingController(text: tax);
   StockRow? item;
   String unit;
+  final num freight; // a quote's freight share (M13-B3), kept as it was
   final TextEditingController qty, price, tax;
 
   num get total {
     final q = parseNum(qty.text) ?? 0, p = parseNum(price.text) ?? 0, t = parseNum(tax.text) ?? 0;
-    return q * p * (1 + t / 100);
+    return q * p * (1 + t / 100) + freight;
   }
 
   void dispose() {
@@ -93,6 +94,7 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
                 qty: '${x['qty'] ?? ''}',
                 price: x['price'] == null ? '' : '${x['price']}',
                 tax: '${x['tax_pct'] ?? 0}',
+                freight: (x['freight'] as num?) ?? 0,
               ),
             );
           }
@@ -127,6 +129,7 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
             if (x.unit != x.item!.unit) 'unit': x.unit,
             'price': ?parseNum(x.price.text),
             'tax_pct': parseNum(x.tax.text) ?? 0,
+            if (x.freight > 0) 'freight': x.freight,
           },
     ];
     if (lines.isEmpty || lines.any((x) => (x['qty'] as num? ?? 0) <= 0)) {
