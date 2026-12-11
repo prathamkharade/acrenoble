@@ -22,9 +22,9 @@ class AssetSpecs {
   static const assetStatuses = ['active', 'in_repair', 'idle', 'sold', 'scrapped'];
   static const meterKinds = [
     'electricity', 'water_flow', 'water_level', 'fuel', 'rain', 'soil_moisture', 'soil_temp', 'air_temp', //
-    'humidity', 'solar', 'cold_store', 'machine_hours', 'other',
+    'humidity', 'solar', 'grid_export', 'cold_store', 'machine_hours', 'other',
   ];
-  static const cumulativeKinds = {'electricity', 'water_flow', 'fuel', 'solar', 'machine_hours'};
+  static const cumulativeKinds = {'electricity', 'water_flow', 'fuel', 'solar', 'grid_export', 'machine_hours'};
 
   String statusLabel(String s) => switch (s) {
     'in_repair' => l.inRepair,
@@ -45,6 +45,7 @@ class AssetSpecs {
     'air_temp' => l.mkAirTemp,
     'humidity' => l.mkHumidity,
     'solar' => l.mkSolar,
+    'grid_export' => l.mkGridExport,
     'cold_store' => l.mkColdStore,
     'machine_hours' => l.mkMachineHours,
     _ => l.mkOther,
@@ -103,6 +104,14 @@ class AssetSpecs {
     ]),
     FieldSpec('unit', l.unit, FieldKind.text, required: true, helper: l.meterUnitHelp),
     FieldSpec('farm_id', l.farm, FieldKind.ref, required: true, createOnly: true, load: _farms),
+    // M13-B6: a solar / export meter on the plant feeds its savings (machine page)
+    FieldSpec(
+      'target_id',
+      l.eb_meterMachine,
+      FieldKind.ref,
+      createOnly: true,
+      load: () => _api.options('/v1/assets', (x) => x['name'] as String? ?? ''),
+    ),
     FieldSpec('alert_min', l.alertMin, FieldKind.number, min: -1e12),
     FieldSpec('alert_max', l.alertMax, FieldKind.number, min: -1e12),
     _notes,

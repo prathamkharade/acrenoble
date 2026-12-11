@@ -599,7 +599,7 @@ class _Harvest extends HarvestRepository {
   Future<PageData<HarvestRow>> list(String path, ListQuery q, String? cursor) async => PageData(switch (path) {
     '/v1/lots' => [
       HarvestRow({'id': 'l1', 'farm_id': 'f1', 'code': 'L261206-001-12', 'crop_name': 'Mango Alphonso (Hapus)', 'date': '2026-12-06',
-        'qty': 1234567.5, 'qty_left': 123456.25, 'unit': 'quintal', 'status': 'part_sold'}),
+        'crop_id': 'c1', 'qty': 1234567.5, 'qty_left': 123456.25, 'unit': 'quintal', 'status': 'part_sold'}),
     ],
     _ => [
       HarvestRow({'id': 's1', 'party_name': 'Shri Ganesh Fruit Commission Agents, Vashi APMC', 'date': '2026-12-06',
@@ -1095,6 +1095,10 @@ void main() {
     'Work: nursery': () => const WorkPage(),
     'Nursery page': () => const NurseryPage(batchId: 'nb1'),
     'Incident page': () => const IncidentPage(incidentId: 'in1'),
+    // M13-B6: electricity bills, solar card (Asset page), market prices, sale hint (Sale form)
+    'Assets: bills + bill form': () => const AssetsPage(),
+    'Stock: market prices + price form': () => const StockPage(),
+    'Market price import dialog': () => const StockPage(),
     'Schedule form': () => const ScheduleForm(),
     'Plant page': () => const PlantPage(plantId: 'pl1', code: 'NO-B1-F1-P1-R02-004'),
     'Plot grid: select by variety': () => const PlotGridPage(plotId: 'p1', title: 'North orchard › F1 › P1'),
@@ -1670,6 +1674,27 @@ void main() {
               await t.pumpAndSettle();
               await tapKey('grid-select-variety');
               expect(find.byKey(const Key('grid-variety-0')), findsOneWidget);
+            case 'Asset page':
+              await reach('solar-title');
+            case 'Assets: bills + bill form':
+              await tab(t.widgetList(find.byType(Tab)).length - 1);
+              await reach('bill-2026-11-01');
+              await tapKey('bill-add');
+              for (final k in ['bill-meter', 'bill-provider', 'bill-from', 'bill-units', 'bill-export-credit', 'bill-total', 'bill-save']) {
+                await reach(k);
+              }
+            case 'Stock: market prices + price form':
+              await tab(t.widgetList(find.byType(Tab)).length - 1);
+              await reach('price-Mango Alphonso (Hapus)-Agricultural Produce Market Committee, Vashi');
+              await tapKey('price-add');
+              for (final k in ['price-crop', 'price-market', 'price-date', 'price-modal', 'price-max', 'price-unit', 'price-save']) {
+                await reach(k);
+              }
+            case 'Market price import dialog':
+              await tab(t.widgetList(find.byType(Tab)).length - 1);
+              await tapKey('price-import');
+              await reach('price-csv');
+              await reach('price-import-go');
             case 'Stock: parties + party form':
               await tab(5);
               await tapKey('stock-add-party');
@@ -1711,6 +1736,7 @@ void main() {
                 await reach(k);
               }
             case 'Sale form':
+              await reach('sale-market-hint');
               await tapKey('sale-transport');
               await tapKey('sale-add-line');
               for (final k in ['sale-buyer', 'sale-lot', 'sale-qty', 'sale-discount', 'sale-freight', 'sale-save']) {
@@ -2120,6 +2146,33 @@ class _Entity extends EntityApi {
       '/v1/water-sources' => _items([
         {'id': 'w1', 'name': _long, 'fields': [{'name': _long}], 'meters': [{'name': 'Borewell flow meter', 'last_value': 123456.7, 'unit': 'kl'}]},
       ]),
+      // M13-B6
+      '/v1/utility-bills' => _items([
+        {'id': 'eb1', 'meter_id': 'm1', 'meter_name': '$_long pump electricity meter', 'provider_id': 'pa1', 'period_from': '2026-11-01',
+          'period_to': '2026-11-30', 'units_billed': 123456, 'units_metered': 100000, 'mismatch': true, 'mismatch_pct': 23.5,
+          'total': 1234567.5, 'paid': 0, 'status': 'unpaid', 'version': 1},
+        {'id': 'eb2', 'meter_id': 'm1', 'meter_name': 'Grid', 'period_from': '2026-10-01', 'period_to': '2026-10-31',
+          'units_billed': 300, 'units_metered': 300, 'mismatch': false, 'total': 2260, 'paid': 2260, 'status': 'paid', 'version': 1},
+      ]),
+      '/v1/meters' => _items([
+        {'id': 'm1', 'kind': 'electricity', 'name': '$_long pump electricity meter'},
+      ]),
+      '/v1/market-prices' => _items([
+        {'id': 'mp1', 'crop_id': 'c1', 'crop_name': 'Mango Alphonso (Hapus)', 'market': 'Agricultural Produce Market Committee, Vashi',
+          'variety': _long, 'date': '2026-12-06', 'min': 1234567, 'max': 2345678.5, 'modal': 1999999.25, 'unit': 'quintal', 'shared': false,
+          'version': 1},
+        {'id': 'mp2', 'crop_id': 'c1', 'crop_name': 'Mango', 'market': 'Pune', 'date': '2026-12-05', 'modal': 5000, 'unit': 'quintal',
+          'shared': true, 'source': 'api', 'version': 1},
+      ]),
+      '/v1/market-prices/hint' => {
+        'hint': {'modal': 1999999.25, 'unit': 'quintal', 'per_unit': 1999999.25, 'market': 'Agricultural Produce Market Committee, Vashi',
+          'date': '2026-12-06', 'source': 'manual', 'shared': false},
+      },
+      '/v1/insights/solar/a1' => {
+        'applicable': true, 'lifetime_kwh': 1234567.5, 'projected_lifetime_kwh': 98765432.1, 'monthly_savings': 123456.78,
+        'net_cost': 12345678, 'subsidy': 1234567, 'payback_months': 123.4, 'roi_pct': 456.7, 'months': [],
+        'missing': ['export_meter', 'useful_life'],
+      },
       '/v1/lab-tests' => _items([
         {'id': 't1', 'kind': 'soil', 'target_name': _long, 'date': '2026-11-20', 'results': {'N': 120, 'P': 18.5, 'K': 240, 'pH': 7.8, 'OC': 0.45},
           'next_due': '2027-11-20'},

@@ -48,6 +48,7 @@ var Registry = []Module{
 	{"finance_records", "money", crud, true},
 	{"loans", "money", crud, true},                                           // M13-B2: loans, schedules (money moves through payments)
 	{"ledger", "money", []string{View, Create, Edit, Approve, Export}, true}, // M13: accounts, journals, periods, reports
+	{"market", "money", crud, false},                                         // M13-B6: mandi prices (org rows private, api rows shared)
 	{"people", "people", crud, false},
 	{"attendance", "people", crud, false},
 	{"worker_money", "people", crudApp, true},
@@ -136,7 +137,7 @@ func except(codes []string, drop ...string) []string {
 
 var (
 	fieldMods = []string{"catalog", "structure", "plants", "crops", "observations", "activities", "harvest", "attendance", "weather", "tests", "waste", "ecology", "risks"}
-	moneyMods = []string{"purchases", "sales", "expenses", "payments", "budgets", "finance_records", "worker_money", "parties", "ledger", "loans"}
+	moneyMods = []string{"purchases", "sales", "expenses", "payments", "budgets", "finance_records", "worker_money", "parties", "ledger", "loans", "market"}
 	allMods   = func() []string {
 		var k []string
 		for _, m := range Registry {
@@ -155,7 +156,7 @@ func Templates() []Template {
 		{Name: "Manager", SeeMoney: true, Visibility: "all",
 			Permissions: except(pick(allMods, nil), "roles.create", "roles.edit", "roles.delete", "settings.edit", "members.delete")},
 		{Name: "Supervisor", Visibility: "all",
-			Permissions: append(pick(slices.Concat(fieldMods, []string{"livestock"}), rw), pick([]string{"tasks_assign", "people", "stock", "trips", "assets", "water", "energy", "documents", "knowledge", "alerts", "cover", "compliance"}, []string{View, Create, Edit})...)},
+			Permissions: append(pick(slices.Concat(fieldMods, []string{"livestock"}), rw), pick([]string{"tasks_assign", "people", "stock", "trips", "assets", "water", "energy", "documents", "knowledge", "alerts", "cover", "compliance", "market"}, []string{View, Create, Edit})...)},
 		{Name: "Field worker", Visibility: "assigned",
 			Permissions: append(append(pick([]string{"activities", "observations", "harvest", "attendance"}, []string{View, Create}),
 				"activities.edit"), // tick own tasks done; visibility=assigned limits it to their rows
@@ -164,7 +165,7 @@ func Templates() []Template {
 		{Name: "Accountant", SeeMoney: true, Visibility: "all",
 			Permissions: append(pick(moneyMods, nil), pick([]string{"people", "stock", "trips", "catalog", "reports", "documents", "alerts", "livestock"}, []string{View, Export})...)},
 		{Name: "Storekeeper", Visibility: "all",
-			Permissions: append(pick([]string{"stock", "parties", "catalog", "trips"}, rw), pick([]string{"purchases", "harvest", "assets"}, []string{View, Create})...)},
+			Permissions: append(pick([]string{"stock", "parties", "catalog", "trips"}, rw), append(pick([]string{"purchases", "harvest", "assets"}, []string{View, Create}), "market.view")...)},
 		{Name: "Viewer", Visibility: "all", Permissions: pick(except(allMods, "members", "roles", "settings", "approvals"), []string{View})},
 	}
 }

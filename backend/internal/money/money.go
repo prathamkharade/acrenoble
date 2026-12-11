@@ -122,6 +122,13 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 	r.Patch("/:id", perm.Require("risks.edit"), m.updateImpact)
 	r.Delete("/:id", perm.Require("risks.delete"), m.deleteImpact)
 
+	r = group("/utility-bills") // M13-B6 electricity bills (amounts need see_money)
+	r.Get("/", perm.Require("energy.view"), m.listBills)
+	r.Post("/", perm.Require("energy.create"), m.createBill)
+	r.Get("/:id", perm.Require("energy.view"), m.getBill)
+	r.Patch("/:id", perm.Require("energy.edit"), m.updateBill)
+	r.Delete("/:id", perm.Require("energy.delete"), m.deleteBill)
+
 	r = group("/payables")
 	r.Get("/", perm.Require("payments.view"), m.payables)
 

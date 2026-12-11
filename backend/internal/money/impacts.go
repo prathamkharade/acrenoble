@@ -18,7 +18,8 @@ import (
 
 // Weather damage (M13-B5, RULES §17): an incident's impacts — what it hit (field, plot, crop batch, animal group,
 // asset, feature), how much (area % and/or qty lost) and the estimated loss. The loss is typed, or else qty lost ×
-// the crop's latest sale price (lots of that crop sold in the year before the incident; est_source 'sales'); no
+// the crop's market modal price (latest in the 30 days up to the incident's last day; est_source 'market', B6), or
+// else its latest sale price (lots of that crop sold in the year before the incident; est_source 'sales'); no
 // price → left empty with a reason. Impacts on a crop batch, or on a field/plot it grew on at the incident's date,
 // feed the batch's weather_loss metric. The list for one incident also returns the weather_daily days it covered
 // and the insurance claims (finance_records.incident_id) that cite it.
@@ -220,23 +221,32 @@ func impactAfter(ctx context.Context, tx db.Querier, org, id uuid.UUID) error {
 	if _, err := tx.Exec(ctx, `UPDATE incident_impacts SET unit=NULL WHERE id=$1 AND qty_lost IS NULL AND unit IS NOT NULL`, id); err != nil {
 		return err
 	}
-	// qty lost × the latest sale price of the crop hit (per the lost qty's unit, same unit kind)
-	_, err := tx.Exec(ctx, `UPDATE incident_impacts t SET est_loss = p.est, est_source = CASE WHEN p.est IS NULL THEN NULL ELSE 'sales' END
-		FROM (SELECT (SELECT round(x.qty_lost * u.to_base * (sl.price / lu.to_base), 2)
-			FROM incident_impacts x JOIN incidents i ON i.id=x.incident_id JOIN units u ON u.code=x.unit,
-				sale_lines sl JOIN sales s ON s.id=sl.sale_id JOIN lots l ON l.id=sl.lot_id JOIN units lu ON lu.code=l.unit
-			WHERE x.id=$1 AND u.kind=lu.kind AND sl.org_id=$2 AND s.deleted_at IS NULL AND s.status IN ('confirmed','paid')
-			  AND l.nursery_batch_id IS NULL
-			  AND s.date BETWEEN coalesce(i.end_on, i.date) - 365 AND coalesce(i.end_on, i.date) + 30
-			  AND l.crop_id = (CASE x.target_type WHEN 'crop_batch' THEN (SELECT crop_id FROM crop_batches WHERE id=x.target_id)
+	// qty lost × the crop's market modal price (latest within 30 days before the incident's last day, B6), else its
+	// latest sale price (per the lost qty's unit, same unit kind)
+	_, err := tx.Exec(ctx, `WITH x AS (SELECT x.id, x.qty_lost, u.to_base, u.kind, coalesce(i.end_on, i.date) AS on_day, i.date,
+				CASE x.target_type WHEN 'crop_batch' THEN (SELECT crop_id FROM crop_batches WHERE id=x.target_id)
 				ELSE (SELECT b.crop_id FROM batch_areas ba JOIN crop_batches b ON b.id=ba.batch_id
 					WHERE ba.org_id=$2 AND ba.deleted_at IS NULL AND b.deleted_at IS NULL
 					  AND (x.target_type='field' AND ba.field_id=x.target_id OR x.target_type='plot' AND (ba.plot_id=x.target_id
 					    OR ba.plot_id IS NULL AND ba.field_id=(SELECT field_id FROM plots WHERE id=x.target_id)))
 					  AND b.start_date <= i.date AND (b.end_date IS NULL OR b.end_date >= i.date)
-					ORDER BY b.start_date DESC LIMIT 1) END)
-			ORDER BY s.date DESC, sl.id DESC LIMIT 1) AS est) p
-		WHERE t.id=$1 AND coalesce(t.est_source, 'sales') = 'sales'`, id, org)
+					ORDER BY b.start_date DESC LIMIT 1) END AS crop_id
+			FROM incident_impacts x JOIN incidents i ON i.id=x.incident_id JOIN units u ON u.code=x.unit WHERE x.id=$1),
+		mk AS (SELECT round(x.qty_lost * x.to_base * (mp.modal / pu.to_base), 2) AS est
+			FROM x JOIN market_prices mp ON mp.crop_id = x.crop_id JOIN units pu ON pu.code = mp.unit
+			WHERE (mp.org_id = $2 OR mp.org_id IS NULL) AND mp.deleted_at IS NULL AND pu.kind = x.kind
+			  AND mp.date BETWEEN x.on_day - 30 AND x.on_day
+			ORDER BY mp.date DESC, mp.org_id IS NULL, mp.updated_at DESC LIMIT 1),
+		sl AS (SELECT round(x.qty_lost * x.to_base * (sl.price / lu.to_base), 2) AS est
+			FROM x, sale_lines sl JOIN sales s ON s.id=sl.sale_id JOIN lots l ON l.id=sl.lot_id JOIN units lu ON lu.code=l.unit
+			WHERE x.kind=lu.kind AND sl.org_id=$2 AND s.deleted_at IS NULL AND s.status IN ('confirmed','paid')
+			  AND l.nursery_batch_id IS NULL AND l.crop_id = x.crop_id
+			  AND s.date BETWEEN x.on_day - 365 AND x.on_day + 30
+			ORDER BY s.date DESC, sl.id DESC LIMIT 1),
+		p AS (SELECT coalesce((SELECT est FROM mk), (SELECT est FROM sl)) AS est,
+			CASE WHEN EXISTS (SELECT 1 FROM mk) THEN 'market' WHEN EXISTS (SELECT 1 FROM sl) THEN 'sales' END AS src)
+		UPDATE incident_impacts t SET est_loss = p.est, est_source = p.src
+		FROM p WHERE t.id=$1 AND coalesce(t.est_source, 'sales') IN ('sales','market')`, id, org)
 	return err
 }
 

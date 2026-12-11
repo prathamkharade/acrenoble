@@ -283,6 +283,9 @@ func (m *Module) export(c fiber.Ctx) error {
 		"nursery_notes": `SELECT n.code, n.notes, n.updated_at FROM nursery_batches n WHERE (n.created_by=$1 OR n.updated_by=$1) AND n.notes <> ''
 			AND n.deleted_at IS NULL UNION ALL SELECT n.code, l.notes, l.created_at FROM nursery_logs l JOIN nursery_batches n ON n.id=l.batch_id
 			WHERE l.created_by=$1 AND l.notes <> '' AND l.deleted_at IS NULL ORDER BY 3`,
+		// M13-B6: electricity bills (consumer no. and notes) recorded by this member.
+		"utility_bill_notes": `SELECT b.period_from, b.consumer_no, b.notes, b.updated_at FROM utility_bills b WHERE (b.created_by=$1 OR b.updated_by=$1)
+			AND (b.consumer_no <> '' OR b.notes <> '') AND b.deleted_at IS NULL ORDER BY b.period_from`,
 		"impact_notes": `SELECT x.target_type, x.notes, x.updated_at FROM incident_impacts x WHERE (x.created_by=$1 OR x.updated_by=$1) AND x.notes <> ''
 			AND x.deleted_at IS NULL ORDER BY x.updated_at`,
 		"push_devices":    `SELECT platform, created_at, last_seen_at FROM push_devices WHERE user_id=$1 ORDER BY created_at`,

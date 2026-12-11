@@ -32,6 +32,7 @@ var payMethods = []string{"cash", "bank", "upi", "cheque"}
 type allocation struct {
 	PurchaseID *uuid.UUID `json:"purchase_id,omitempty"`
 	SaleID     *uuid.UUID `json:"sale_id,omitempty"`
+	BillID     *uuid.UUID `json:"bill_id,omitempty"` // M13-B6: an electricity bill of this provider (out only)
 	Amount     float64    `json:"amount"`
 	// M13-B2: a loan (in = disbursement, out = repayment); principal/interest are written by the loan replay
 	LoanID     *uuid.UUID `json:"loan_id,omitempty"`
@@ -161,7 +162,7 @@ func checkAllocations(c fiber.Ctx, tx pgx.Tx, party uuid.UUID, direction string,
 	for i, al := range in {
 		key := "allocations." + itoa(i)
 		if al.LoanID != nil {
-			if al.PurchaseID != nil || al.SaleID != nil || seen[*al.LoanID] || al.Amount <= 0 || math.IsInf(al.Amount, 0) || math.IsNaN(al.Amount) {
+			if al.PurchaseID != nil || al.SaleID != nil || al.BillID != nil || seen[*al.LoanID] || al.Amount <= 0 || math.IsInf(al.Amount, 0) || math.IsNaN(al.Amount) {
 				return nil, validation(map[string]string{key: "invalid"})
 			}
 			seen[*al.LoanID] = true
@@ -174,6 +175,28 @@ func checkAllocations(c fiber.Ctx, tx pgx.Tx, party uuid.UUID, direction string,
 			if direction == "in" {
 				p := la.Amount
 				al.Principal = &p
+			}
+			sum += al.Amount
+			out = append(out, al)
+			continue
+		}
+		if al.BillID != nil {
+			if al.PurchaseID != nil || al.SaleID != nil || direction != "out" || seen[*al.BillID] || !(al.Amount > 0) || math.IsInf(al.Amount, 0) {
+				return nil, validation(map[string]string{key: "invalid"})
+			}
+			seen[*al.BillID] = true
+			var open float64
+			err := tx.QueryRow(c, `SELECT total-paid FROM utility_bills WHERE id=$1 AND org_id=$2 AND provider_id=$3 AND deleted_at IS NULL FOR UPDATE`,
+				*al.BillID, httpx.OrgID(c), party).Scan(&open)
+			if err == pgx.ErrNoRows {
+				return nil, validation(map[string]string{key: "not_payable"})
+			}
+			if err != nil {
+				return nil, err
+			}
+			al = allocation{BillID: al.BillID, Amount: math.Round(al.Amount*100) / 100}
+			if al.Amount > open+0.005 {
+				return nil, validation(map[string]string{key: "over_open_amount"})
 			}
 			sum += al.Amount
 			out = append(out, al)
@@ -344,6 +367,14 @@ func applyAllocations(ctx context.Context, tx pgx.Tx, org, id uuid.UUID, sign fl
 				skip = &id
 			}
 			if err := rebuildLoan(ctx, tx, org, *al.LoanID, skip); err != nil {
+				return err
+			}
+			continue
+		}
+		if al.BillID != nil {
+			if _, err := tx.Exec(ctx, `UPDATE utility_bills SET paid=greatest(paid+$3, 0),
+				status=CASE WHEN paid+$3 >= total - 0.005 THEN 'paid' ELSE 'unpaid' END,
+				version=version+1, updated_by=$4 WHERE id=$1 AND org_id=$2`, *al.BillID, org, sign*al.Amount, by); err != nil {
 				return err
 			}
 			continue

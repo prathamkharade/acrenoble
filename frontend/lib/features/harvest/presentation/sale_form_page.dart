@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../../../shared/widgets/paged_list_view.dart' show ContentWidth;
+import '../../stock/presentation/market_prices.dart' show MarketHint;
 import '../data/harvest_repository.dart';
 import 'harvest_page.dart' show fmtQty;
 
@@ -297,6 +298,11 @@ class _SaleFormPageState extends ConsumerState<SaleFormPage> {
                 ],
               ),
             ),
+            if (lot?.json['crop_id'] is String) // M13-B6: today's mandi price for the lot's crop
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: MarketHint(cropId: lot!.json['crop_id'] as String, unit: lot.unit, price: _num(x.price.text)),
+              ),
           ],
         ),
       ),

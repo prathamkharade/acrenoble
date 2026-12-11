@@ -1,7 +1,7 @@
 // Package meterkind is the one list of meter kinds (manual and sensor). Each kind names the permission
 // module that gates its meters and readings (water, energy, weather, assets, sensors) and whether its
 // readings are a running counter (rolled up as deltas) or a level (min/avg/max). The meters.kind CHECK
-// in the migrations must list the same keys (migration 0032 holds the current list).
+// in the migrations must list the same keys (migration 0038 holds the current list).
 package meterkind
 
 type Kind struct {
@@ -27,6 +27,8 @@ var Kinds = map[string]Kind{
 	"barn_temp": {"livestock", false}, "barn_humidity": {"livestock", false},
 	// M13-B4: cold-chain logger on a trip (migration 0036)
 	"cargo_temp": {"trips", false},
+	// M13-B6: energy exported to the grid by a solar plant (migration 0038)
+	"grid_export": {"energy", true},
 }
 
 // Livestock lists the kinds whose new readings re-run the livestock sensor alerts at once.

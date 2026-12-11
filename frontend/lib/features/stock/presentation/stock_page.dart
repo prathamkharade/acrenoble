@@ -9,6 +9,7 @@ import '../../../shared/widgets/adaptive_fab.dart';
 import '../../../shared/widgets/paged_list_view.dart';
 import '../application/stock_controllers.dart';
 import '../data/stock_repository.dart';
+import 'market_prices.dart';
 import 'procurement_forms.dart';
 import 'purchase_page.dart' show fmtQ;
 import 'rfq_page.dart' show scoreText;
@@ -39,7 +40,7 @@ class StockPage extends ConsumerStatefulWidget {
   ConsumerState<StockPage> createState() => _StockPageState();
 }
 
-enum _Tab { items, requests, rfqs, purchases, trips, parties }
+enum _Tab { items, requests, rfqs, purchases, trips, parties, prices }
 
 class _StockPageState extends ConsumerState<StockPage> with TickerProviderStateMixin {
   TabController? _tc;
@@ -59,6 +60,7 @@ class _StockPageState extends ConsumerState<StockPage> with TickerProviderStateM
       if (ref.watch(canProvider('purchases.view'))) ...[_Tab.requests, _Tab.rfqs, _Tab.purchases],
       if (ref.watch(canProvider('trips.view'))) _Tab.trips,
       if (ref.watch(canProvider('parties.view'))) _Tab.parties,
+      if (ref.watch(canProvider('market.view'))) _Tab.prices, // M13-B6
     ];
     if (_tc == null || tabs.length != _tabs.length) {
       _tc?.dispose();
@@ -97,6 +99,14 @@ class _StockPageState extends ConsumerState<StockPage> with TickerProviderStateM
         icon: Icons.local_shipping_outlined,
         label: l.trip_new,
       ),
+      _Tab.prices when ref.watch(canProvider('market.create')) => AdaptiveFab(
+        key: const Key('price-add'),
+        onPressed: () async {
+          if (await showPriceForm(context, ref, null)) refreshPrices(ref);
+        },
+        icon: Icons.add_chart_outlined,
+        label: l.mp_add,
+      ),
       _Tab.parties when ref.watch(canProvider('parties.create')) => AdaptiveFab(
         key: const Key('stock-add-party'),
         onPressed: () => _party(null),
@@ -109,6 +119,15 @@ class _StockPageState extends ConsumerState<StockPage> with TickerProviderStateM
       appBar: AppBar(
         title: Text(l.stock),
         actions: [
+          if (current == _Tab.prices && ref.watch(canProvider('market.create')))
+            IconButton(
+              key: const Key('price-import'),
+              tooltip: l.mp_import,
+              icon: const Icon(Icons.upload_file_outlined),
+              onPressed: () async {
+                if (await showPriceImport(context, ref)) refreshPrices(ref);
+              },
+            ),
           if (ref.watch(canProvider('settings.edit')))
             IconButton(
               key: const Key('stock-rules'),
@@ -129,6 +148,7 @@ class _StockPageState extends ConsumerState<StockPage> with TickerProviderStateM
                   _Tab.rfqs => l.pc_rfqs,
                   _Tab.purchases => l.purchases,
                   _Tab.trips => l.trips,
+                  _Tab.prices => l.mp_tab,
                   _Tab.parties => l.parties,
                 },
               ),
@@ -188,6 +208,7 @@ class _StockPageState extends ConsumerState<StockPage> with TickerProviderStateM
                 empty: EmptyState(icon: Icons.receipt_long_outlined, title: l.noPurchases),
                 item: (c, r) => _PurchaseTile(row: r, onEdit: () => _editPurchase(r.id), onOpen: () => _openPurchase(r.id)),
               ),
+              _Tab.prices => const PricesTab(),
               _Tab.trips => _StockList(
                 path: '/v1/trips',
                 empty: EmptyState(icon: Icons.local_shipping_outlined, title: l.trip_none),

@@ -15,6 +15,7 @@ import '../application/assets_controllers.dart';
 import '../data/assets_repository.dart';
 import 'asset_page.dart' show BreakdownTile;
 import 'asset_specs.dart';
+import 'bills.dart';
 import 'device_controls.dart';
 
 String _fmt(num? n) => n == null ? '–' : (n == n.roundToDouble() ? n.toInt().toString() : n.toStringAsFixed(1));
@@ -55,6 +56,7 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
       if (ref.watch(canProvider('assets.view'))) 'breakdowns',
       if (ref.watch(canProvider('water.view'))) 'water',
       if (ref.watch(canProvider('tests.view'))) 'tests',
+      if (ref.watch(canProvider('energy.view')) && ref.watch(seeMoneyProvider)) 'bills', // M13-B6
     ];
     if (tabs.join() != _tabs.join()) {
       _tc?.dispose();
@@ -93,6 +95,16 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
         icon: Icons.water_outlined,
         label: l.recordIrrigation,
       ),
+      'bills' when ref.watch(canProvider('energy.create')) => AdaptiveFab(
+        key: const Key('bill-add'),
+        onPressed: () async {
+          if (await showBillForm(context, ref, null)) {
+            await ref.read(entityListProvider(billsPath).notifier).refresh();
+          }
+        },
+        icon: Icons.receipt_long_outlined,
+        label: l.eb_add,
+      ),
       'tests' when ref.watch(canProvider('tests.create')) => AdaptiveFab(
         key: const Key('test-add'),
         onPressed: () => _editTest(null),
@@ -130,6 +142,7 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
                 text: switch (t) {
                   'machines' => l.machines,
                   'meters' => l.meters,
+                  'bills' => l.eb_tab,
                   'sensors' => l.sensors,
                   'breakdowns' => l.breakdowns,
                   'water' => l.waterTab,
@@ -209,6 +222,7 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
                 ),
               ),
               'water' => const _WaterTab(),
+              'bills' => const BillsTab(),
               'tests' => EntityList(
                 path: '/v1/lab-tests',
                 empty: EmptyState(icon: Icons.science_outlined, title: l.noLabTests),
@@ -251,6 +265,7 @@ class _AssetsPageState extends ConsumerState<AssetsPage> with TickerProviderStat
     try {
       await ref.read(entityApiProvider).create('/v1/meters', {
         ...body,
+        if (body['target_id'] != null) 'target_type': 'asset',
         'cumulative': AssetSpecs.cumulativeKinds.contains(kind),
       });
     } catch (e) {

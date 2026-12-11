@@ -28,6 +28,7 @@ import (
 	"app/internal/demo"
 	"app/internal/insights"
 	"app/internal/ledger"
+	"app/internal/market"
 	"app/internal/legal"
 	"app/internal/media"
 	"app/internal/money"
@@ -158,6 +159,7 @@ func New(d *kit.Deps) *fiber.App {
 	insights.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	records.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	sensors.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
+	market.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	ask.Register(v1.Group("/ask", requireAuth, member, idem), d, func(ctx context.Context, path, authz string) (int, []byte, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "/v1"+path, nil)
 		if err != nil {
@@ -277,6 +279,7 @@ func NewWorker(d *kit.Deps, email notify.EmailSender, sms notify.SMSSender) *job
 	}
 	w.Every(time.Hour, "weather.fetch", weather.Job(d.DB, owm))
 	w.Every(time.Hour, "insights.nightly", insights.Job(d.DB))
+	w.Every(time.Hour, "market.agmarknet", market.Job(d.DB, market.NewAgmarknet(d.Cfg.AgmarknetKey, d.Cfg.AgmarknetEndpoint)))
 	w.Handle(sensors.JobDownlink, sensors.DownlinkJob(d))
 	w.Handle(sensors.JobVendorCommand, sensors.VendorCommandJob(d))
 	w.Every(time.Hour, "sensors.rollup", sensors.Job(d.DB))

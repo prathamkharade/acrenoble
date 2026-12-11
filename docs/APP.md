@@ -925,6 +925,30 @@ supervisor transport/nursery/visitors view+create).
   `E2E_TEST=m13_b5` (sow → germinate → cull → transplant on the phone; hail damage added on the incident page,
   shown on the crop batch).
   Open TODOs: none. Next: **M13-B6** (energy bills, solar ROI, market prices).
+- **M13-B6 done (2026-12-11)**: energy bills, solar ROI, market prices. Migration 0038: utility_bills (electricity
+  meter, provider, consumer no., period, units billed, fixed/energy/tax, export kWh/credit, total, paid/status;
+  unique per meter + period start), `meter_use()` (a meter's use over dates from readings + daily rollups),
+  `ledger_sync_utility_bills` (Dr Electricity / Cr payables or cash), meter kind `grid_export`, market_prices (org rows
+  private, api rows shared), impact est_source `market`, module `market` (role grants). `internal/money/bills.go`
+  (CRUD, metered units / mismatch / tariff / export rate on read, payment allocations `bill_id`), `internal/market`
+  (CRUD, CSV import, sale hint, Agmarknet job + config `AGMARKNET_API_KEY/ENDPOINT` with prod guard),
+  `internal/insights/solar.go` (`SolarROI` pure + `GET /v1/insights/solar/:id`), weather-damage estimate = market
+  modal price first. Export `utility_bill_notes`; DATA_CATALOG row.
+  Flutter: Assets → Bills tab (list with mismatch, bill form, mark paid, delete), meter form gets "machine or plant"
+  (target asset) and the grid-export kind, solar savings card on the machine page, Stock → Market prices tab (list,
+  price form, CSV paste import), sale form market hint with the gap; en + hi.
+  As built vs plan: O&M = breakdown repair costs (expenses cannot target an asset); subsidy = finance_records kind
+  subsidy on the asset; ROI uses average monthly savings × 12 × useful life; market_prices key includes variety and
+  grade; CSV-imported rows stay private (only the api job writes shared rows); bills are online (no Outbox) like
+  finance records; bill payment_id became payment allocations.
+  Checks: unit `TestSolarROI`; e2e `TestEnergyMarketB6` (12 bills + 12 months of readings → tariff 8, export rate 3,
+  ₹3,500/month, payback 60 months, ROI 400 % = hand calc; 10 % mismatch flag; ledger + checkLedger; payment
+  allocation, has_payments, cash bill; CSV import good/bad rows; hint 2500/quintal → 25/kg; impact estimate switches
+  to the modal price and back; Agmarknet fake server → shared rows both orgs read, cannot edit; see_money, tenancy,
+  permissions, export) — Go all green + vet + govulncheck; Flutter 4828 + analyze clean; screen matrix +3 screens
+  (Assets: bills, Stock: market prices, price import) + solar card on Asset page + sale hint × 9 sizes × 3 scales;
+  Android e2e `E2E_TEST=m13_b6` (bill typed on the phone, solar payback on the machine page, CSV pasted, sale hint).
+  Open TODOs: none. Next: **M13-B7** (visitor register).
 - Before launch (owner): buy the India VPS, follow DEPLOYMENT.md, set
   `DEMO_ENABLED/DEMO_PASSWORD`, make the Play upload key, fill the Play forms from STORE.md.
 - M11 follow-up (2026-12-08): Lighthouse run (results in FRONTEND.md#web-performance): app perf 0 → mobile 58 /

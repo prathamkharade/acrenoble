@@ -10,6 +10,7 @@ import '../../../shared/widgets/mini_chart.dart';
 import '../../../shared/widgets/paged_list_view.dart';
 import '../../../shared/widgets/record_form.dart';
 import 'asset_specs.dart';
+import 'bills.dart';
 
 final _assetProvider = FutureProvider.autoDispose.family<Map<String, dynamic>, String>(
   (ref, id) => ref.read(entityApiProvider).get('/v1/assets/$id'),
@@ -125,6 +126,7 @@ class AssetPage extends ConsumerWidget {
                     ),
                   ),
                 ),
+                SolarCard(assetId),
                 ListTile(
                   title: Text(l.maintenancePlans, style: Theme.of(context).textTheme.titleSmall),
                   trailing: canCreate

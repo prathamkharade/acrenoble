@@ -55,12 +55,14 @@ type Config struct {
 	FCMServiceAccount   string // Google service-account JSON (or base64 of it); empty = push off
 	FCMEndpoint         string // FCM API origin (tests use a fake server)
 	OpenWeatherEndpoint string // OWM API origin (tests use a fake server)
+	AgmarknetKey        string // data.gov.in key; empty = no market price fetch (manual + CSV import still work)
+	AgmarknetEndpoint   string // data.gov.in API origin (tests use a fake server)
 	AnthropicKey        string // empty = "Ask your farm" off
 	AnthropicEndpoint   string // Claude API origin (tests use a fake server)
 	AskModel            string
 	AskFallbackModel    string // asked again once when AskModel refuses ("" = no fallback)
-	AskDailyLimit       int  // questions per org per day
-	VendorAllowPrivate  bool // vendor connections may reach private/loopback addresses (dev/tests only)
+	AskDailyLimit       int    // questions per org per day
+	VendorAllowPrivate  bool   // vendor connections may reach private/loopback addresses (dev/tests only)
 	DemoEnabled         bool   // build the demo org and rebuild it nightly (internal/demo)
 	DemoPassword        string // password of demo.reviewer and demo.worker (given to app-store reviewers)
 	SMSHTTPURL          string
@@ -133,6 +135,8 @@ func Load() (*Config, error) {
 		FCMServiceAccount:   str("FCM_SERVICE_ACCOUNT", ""),
 		FCMEndpoint:         str("FCM_ENDPOINT", "https://fcm.googleapis.com"),
 		OpenWeatherEndpoint: str("OPENWEATHER_ENDPOINT", "https://api.openweathermap.org"),
+		AgmarknetKey:        str("AGMARKNET_API_KEY", ""),
+		AgmarknetEndpoint:   str("AGMARKNET_ENDPOINT", "https://api.data.gov.in"),
 		AnthropicKey:        str("ANTHROPIC_API_KEY", ""),
 		AnthropicEndpoint:   str("ANTHROPIC_ENDPOINT", "https://api.anthropic.com"),
 		AskModel:            str("ASK_MODEL", "claude-opus-5-5"),
@@ -217,6 +221,9 @@ func (c *Config) validate() error {
 		}
 		if c.OpenWeatherEndpoint != "https://api.openweathermap.org" {
 			errs = append(errs, errors.New("OPENWEATHER_ENDPOINT must be the OpenWeatherMap API in production"))
+		}
+		if strings.Contains(c.AgmarknetKey, devMarker) || c.AgmarknetEndpoint != "https://api.data.gov.in" {
+			errs = append(errs, errors.New("AGMARKNET_API_KEY must be a real key and AGMARKNET_ENDPOINT the data.gov.in API in production"))
 		}
 		if c.VendorAllowPrivate {
 			errs = append(errs, errors.New("VENDOR_ALLOW_PRIVATE is not allowed in production"))

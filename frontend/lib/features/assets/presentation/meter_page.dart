@@ -247,7 +247,7 @@ class _MeterPageState extends ConsumerState<MeterPage> {
 }
 
 String _module(String kind) => switch (kind) {
-  'electricity' || 'fuel' || 'solar' || 'cold_store' || 'power' => 'energy',
+  'electricity' || 'fuel' || 'solar' || 'grid_export' || 'cold_store' || 'power' => 'energy',
   'rain' || 'air_temp' || 'humidity' || 'wind' || 'solar_radiation' || 'leaf_wetness' || 'co2' => 'weather',
   'machine_hours' => 'assets',
   'trunk_diameter' || 'pest_count' || 'door' || 'smoke' || 'actuator' => 'sensors',

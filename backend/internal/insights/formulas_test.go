@@ -141,3 +141,23 @@ func TestThresholdsValid(t *testing.T) {
 	require.Equal(t, "invalid", f["attendance_hour"])
 	require.Equal(t, "invalid", f["solar_low_pct"])
 }
+
+func TestSolarROI(t *testing.T) {
+	f := func(x float64) *float64 { return &x }
+	var months []SolarMonth
+	for i := 0; i < 12; i++ {
+		months = append(months, SolarMonth{Month: "2026-01", Generated: 500, Exported: 100})
+	}
+	out := SolarROI(SolarIn{Cost: f(300000), Subsidy: f(90000), LifeYears: f(25), Tariff: f(8), ExportRate: f(3), HasExportMeter: true, Months: months})
+	// self-used 400 × 8 + 100 × 3 = 3500 a month; net cost 210000 → 60 months; ROI (3500×300 − 210000)/210000 = 400 %
+	if *out.MonthlySavings != 3500 || *out.PaybackMonths != 60 || *out.ROIPct != 400 || out.LifetimeKWh != 6000 || *out.NetCost != 210000 {
+		t.Fatalf("got %+v", out)
+	}
+	if len(out.Missing) != 0 {
+		t.Fatalf("missing %v", out.Missing)
+	}
+	out = SolarROI(SolarIn{Months: months, HasExportMeter: true})
+	if out.PaybackMonths != nil || out.SavingsToDate != nil || len(out.Missing) != 4 { // tariff, export_rate, asset_cost, useful_life
+		t.Fatalf("got %+v", out)
+	}
+}

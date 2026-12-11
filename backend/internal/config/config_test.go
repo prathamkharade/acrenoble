@@ -20,6 +20,7 @@ func prodConfig() *Config {
 
 		AnthropicEndpoint:   "https://api.anthropic.com",
 		OpenWeatherEndpoint: "https://api.openweathermap.org",
+		AgmarknetEndpoint:   "https://api.data.gov.in",
 	}
 }
 
@@ -103,6 +104,8 @@ func TestValidateIntegrationsProd(t *testing.T) {
 		"anthropic dev key":       func(c *Config) { c.AnthropicKey = "DEV-ONLY" },
 		"anthropic fake endpoint": func(c *Config) { c.AnthropicEndpoint = "http://127.0.0.1:9999" },
 		"owm fake endpoint":       func(c *Config) { c.OpenWeatherEndpoint = "http://127.0.0.1:9999" },
+		"agmarknet fake endpoint": func(c *Config) { c.AgmarknetEndpoint = "http://127.0.0.1:9999" },
+		"agmarknet sample key":    func(c *Config) { c.AgmarknetKey = "DEV-ONLY" },
 		"vendor private":          func(c *Config) { c.VendorAllowPrivate = true },
 		"demo without password":   func(c *Config) { c.DemoEnabled = true },
 		"demo short password":     func(c *Config) { c.DemoEnabled = true; c.DemoPassword = "short" },

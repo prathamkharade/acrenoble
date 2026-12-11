@@ -27,7 +27,7 @@ Every write of a tracked table appends to `record_history` (diff, user, time, so
 | lookup_lists / lookup_values | list key*; value: code*, labels{lang}*, sort, active, merged_into, attrs jsonb (e.g. soil test param unit/range) | ~60 lists: soil types, irrigation methods, field status, activity types, growth stages, grades, seasons, feature types, waste streams… |
 | catalog_items | kind* (crop, variety, rootstock, fertilizer, pesticide, fungicide, herbicide, bio-input, seed, machine_model, equipment, pest, disease, weed, pollinator…), name*, brand, manufacturer, attrs jsonb (kind schema: N-P-K %, active ingredient + %, formulation, PHI/REI days, toxicity class, dose ranges, crop spacing, expected yield…), parent_id (variety/rootstock → crop), reg_status registered/restricted/banned/unknown, status private/pending/approved/rejected/merged, origin_org_id, merged_into, review_note, reviewed_by/at, search | farmers' per-org data (price, supplier) never lives here |
 | plans | code*, name*, max_members, max_area_m2, max_plants, storage_mb, max_sensors, features[], active (NULL limit = unlimited) | admin sets org.plan + expiry; new orgs get `free` |
-| market_prices | commodity cat:*, market*, date*, min/max/modal | shared; Agmarknet import (later) |
+| market_prices | see M13 below (built M13-B6) | org rows private; api rows shared |
 | weather_points | id, lat/lon rounded to 0.1° (unique), label (resolved place name), level(village/city/district), last_fetched, active_until | shared across orgs; fetched only while a farm using it was active in the last 7 days |
 
 ## Tenancy
@@ -237,11 +237,12 @@ expected (tags identify animals, not people); any column that turns out personal
 | crop_batches.planting_material (+) | {source nursery, qty, unit plants, cost, nursery[{batch_id, code, qty, date}]} | rewritten from transplanted logs · B5 |
 | incidents (+) | event (frost/hail/heat/cold/flood/drought/wind/cyclone/lightning/heavy_rain, fixed list), start_on, end_on (dates: the weather_daily days covered) | any kind; the app asks for it on weather/flood · B5 |
 | incident_impacts | incident_id*, target_type (field/plot/crop_batch/animal_group/asset/feature)* + target_id*, area_pct (0–100], qty_lost + unit, est_loss, est_source typed/sales, notes (pii free text), version | area or qty required · feeds crop batch metrics weather_loss / weather_loss_kg (missing-data reason when unpriced) · claims via finance_records.incident_id · B5 |
-| utility_bills | meter_id*, provider party, consumer_no, period_from/to*, units_billed, units_metered (from readings), fixed, energy, tax, export_kwh, export_credit, total*, due_on, payment_id, doc | mismatch flag > 5 % · B6 |
-| market_prices | product cat:*, variety, grade, market*, date*, min, max, modal*, unit*, source(manual/import/api) | unique(org or platform, product, market, date) · offline read |
+| utility_bills | meter_id* (electricity), farm_id (the meter's), provider_id (party), consumer_no (pii identifier), period_from/to*, units_billed, fixed, energy, tax, export_kwh, export_credit, total* (payable), paid, status unpaid/paid, due_on, document_id, notes | built B6 (migration 0038) · units_metered = `meter_use()` on read · mismatch > 5 % · ledger event `posted` · paid via payments.allocations bill_id · unique (meter, period_from) |
+| market_prices | org_id (NULL = shared api row), crop_id cat:*, variety, grade, market*, state, date*, min, max, modal*, unit* (default quintal), source manual/import/api | built B6 · unique (org or shared, crop, lower(market), variety, grade, date) — variety and grade added to the key (Agmarknet lists several per market and day) · hint = latest ≤ 7 days |
 | visits | farm_id*, name*, phone, organisation, purpose lk:*, host (member or person), vehicle_no, people_count, in_at*, out_at, material_in/out, checklist jsonb (biosecurity, safety briefing), ack | name T1, phone T2, vehicle_no identifier; retention 1 year · offline yes · B7 |
-Solar ROI has no table: computed from the solar asset (cost, subsidy), solar meter readings, export readings and
-utility_bills tariffs (`internal/insights`).
+Solar ROI has no table: computed from the solar asset (cost, useful life), subsidies (finance_records kind subsidy on the asset),
+solar and `grid_export` meters targeting the asset, O&M = breakdown repair costs, and the farm's utility_bills tariffs
+(`internal/insights/solar.go`, B6).
 
 ## Insights
 | Table | Fields | Notes |

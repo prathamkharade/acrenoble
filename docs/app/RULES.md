@@ -374,15 +374,23 @@ The code is public, so security must never depend on it being secret.
   stock and removes an untouched seedling lot. A closed batch takes only stage and cost notes.
 - **Weather damage** (built M13-B5): an impact needs a target and either area % or qty lost (a unit with the qty);
   est. loss is typed, or else qty lost × the crop's latest sale price (confirmed/paid sales of that crop from a
-  year before to 30 days after the incident; same unit kind) — B6 puts the market modal price first; no price →
+  year before to 30 days after the incident; same unit kind) — since B6 the market modal price comes first; no price →
   empty, a missing-data reason on the batch's `weather_loss`. A batch's impacts = on the batch, or on its fields and
   plots while the incident's days overlap its season. The incident page shows the weather days it covered and the
   insurance claims citing it (finance_records.incident_id).
-- **Energy**: bill mismatch when |billed − metered| > 5 %. Solar savings = self-used kWh × effective tariff (bill
-  energy charge / units) + export kWh × export rate − O&M; payback = net cost (cost − subsidy) / avg monthly savings;
-  ROI % = (lifetime savings − net cost) / net cost. Missing tariff or readings → missing-data reason, not zero.
-- **Market prices**: org rows are private; imported/api rows are platform-shared by market. The sale form hints today's
-  (or latest ≤ 7 days) modal price for the lot's product.
+- **Energy** (built M13-B6): bill mismatch when |billed − metered| > 5 % of metered (metered = the meter's readings over
+  the period: last reading on/before the end − last before the start; no reading → no flag). A bill posts Dr
+  Electricity / Cr payables of the power company (no company → paid in cash). Solar savings per month = self-used kWh
+  (solar meters on the plant − grid_export meters on it; no export meter → all counted as self-used, with a reason) ×
+  effective tariff (energy charge / units billed over the farm's bills of the last 12 months) + exported kWh × export
+  rate (export credit / export kWh) − O&M (the plant's breakdown repair costs that month); payback months = net cost
+  (cost − subsidies not applied/rejected/expired) / average monthly savings; ROI % = (average monthly savings × 12 ×
+  useful life − net cost) / net cost. Missing tariff, readings, cost or life → missing-data reason, not zero.
+- **Market prices** (built M13-B6): rows typed or imported from CSV are the org's own (private); the Agmarknet job
+  (data.gov.in key, once a day, the states orgs are in, commodities matched to shared catalogue crops by name or
+  attrs.agmarknet, ₹/quintal) writes shared rows every org reads but cannot change. The sale form hints the latest
+  modal price ≤ 7 days old for the lot's crop, per the lot's unit, and the gap to the typed price. Weather-damage
+  estimates use the modal price (latest in the 30 days up to the incident's last day) before the latest sale price.
 - **Visitors**: no ID numbers or photos of people; phone optional; records older than 1 year are purged nightly;
   livestock farms show the biosecurity checklist; "on site now" list for emergencies; overstay alert after the
   farm's closing time.
