@@ -37,6 +37,7 @@ import '../features/money/presentation/money_page.dart' deferred as money;
 import '../features/money/presentation/payment_form_page.dart' deferred as payment_form;
 import '../features/money/presentation/worker_page.dart' deferred as worker;
 import '../features/records/presentation/documents.dart' deferred as inspection;
+import '../features/records/presentation/gate_page.dart' deferred as gate;
 import '../features/records/presentation/incident_page.dart' deferred as incident_page;
 import '../features/records/presentation/records_page.dart' deferred as records;
 import '../features/settings/alert_settings_page.dart' deferred as alert_settings;
@@ -361,6 +362,10 @@ final routerProvider = Provider<GoRouter>((ref) {
                         builder: (_, _) => DeferredPage(vendors.loadLibrary, () => vendors.VendorConnectionsPage()),
                       ),
                     ],
+                  ),
+                  GoRoute(
+                    path: 'gate',
+                    builder: (_, _) => DeferredPage(gate.loadLibrary, () => gate.GatePage()),
                   ),
                   GoRoute(
                     path: 'records',

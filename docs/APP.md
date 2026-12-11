@@ -949,6 +949,26 @@ supervisor transport/nursery/visitors view+create).
   (Assets: bills, Stock: market prices, price import) + solar card on Asset page + sale hint × 9 sizes × 3 scales;
   Android e2e `E2E_TEST=m13_b6` (bill typed on the phone, solar payback on the machine page, CSV pasted, sale hint).
   Open TODOs: none. Next: **M13-B7** (visitor register).
+- **M13-B7 done (2026-12-12)**: visitor register. Migration 0039: lookup list visit_purpose (8 values), visits (farm,
+  name, phone AES-GCM, organisation, purpose, host member/person, vehicle no., people count, in/out time, material
+  in/out, checklist jsonb, ack, notes; PII comments, retention 1 year), `visit_overstay()`, module `visitors` (role
+  grants). Backend: `visits` is a records spec (generic CRUD gained kTime, kChecks and the encrypted `phone` flag),
+  filter on_site, overstay on read; alert `visitor_overstay` (threshold `visitor_close_hour`, default 18, checked hourly
+  by insights.Job); job `visitors.purge` hard-deletes visits older than a year with their history. Export
+  `visit_records`; DATA_CATALOG row.
+  Flutter: More → Visitor register (gate page: On site now / All visits, Check in through the Outbox with a client id,
+  one-tap Check out, overstay flag, edit/delete; biosecurity checklist only when livestock is on), Alerts & costs gets
+  "Visitors should leave by (hour)"; en + hi.
+  As built vs plan: Supervisor gets view+create+edit (check-out is an edit); closing time is one org-level hour (no
+  per-farm hours); after-hours arrivals overstay at the next day's closing time; "purged nightly" became an hourly
+  job (same result).
+  Checks: e2e `TestVisitorsB7` (Outbox replay with the same key → one row, same id without key → 409; phone stored
+  encrypted and read plain; validation incl. out before in; on site + search; overstay alert opens then resolves on
+  check-out; tenancy, permissions, conflict, export; purge removes a 1-year-old visit and its history) — Go all green
+  + vet + govulncheck; Flutter 4884 + analyze clean; screen matrix +2 screens (Gate: on site + check-in form, Gate:
+  all visits + visit edit) × 9 sizes × 3 scales; Android e2e `E2E_TEST=m13_b7` (overstay shown, check-in on the
+  phone stored once with checklist and ack, both checked out → nobody on site).
+  Open TODOs: none. Next: **M13-B8** (battle test).
 - Before launch (owner): buy the India VPS, follow DEPLOYMENT.md, set
   `DEMO_ENABLED/DEMO_PASSWORD`, make the Play upload key, fill the Play forms from STORE.md.
 - M11 follow-up (2026-12-08): Lighthouse run (results in FRONTEND.md#web-performance): app perf 0 → mobile 58 /

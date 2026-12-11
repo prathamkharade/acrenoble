@@ -391,6 +391,8 @@ The code is public, so security must never depend on it being secret.
   attrs.agmarknet, ₹/quintal) writes shared rows every org reads but cannot change. The sale form hints the latest
   modal price ≤ 7 days old for the lot's crop, per the lot's unit, and the gap to the typed price. Weather-damage
   estimates use the modal price (latest in the 30 days up to the incident's last day) before the latest sale price.
-- **Visitors**: no ID numbers or photos of people; phone optional; records older than 1 year are purged nightly;
-  livestock farms show the biosecurity checklist; "on site now" list for emergencies; overstay alert after the
-  farm's closing time.
+- **Visitors** (built M13-B7): no ID numbers or photos of people; phone optional (encrypted); visits checked in
+  more than 1 year ago are hard-deleted with their history (hourly job); livestock farms show the biosecurity checklist
+  (footbath, clean clothes, no animal contact in 48 h) besides the safety briefing; "on site now" list for
+  emergencies; overstay = still checked in after the org's closing hour (`visitor_close_hour`, default 18:00, Alerts
+  & costs) of the day they came (after-hours arrivals: the next day's) → alert `visitor_overstay`, checked hourly.

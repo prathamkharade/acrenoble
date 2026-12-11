@@ -5,9 +5,11 @@ package records
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +25,7 @@ import (
 	"app/internal/platform/kit"
 	"app/internal/platform/listquery"
 	"app/internal/platform/perm"
+	"app/internal/platform/secure"
 )
 
 type kind int
@@ -45,6 +48,8 @@ const (
 	kBool                 // true/false
 	kUnit                 // units.code
 	kMedia                // media uploaded by the caller
+	kTime                 // RFC 3339 timestamp
+	kChecks               // small object of named ticks {"key": true} (≤ 20 keys of ≤ 40 chars)
 )
 
 // field: JSON key = SQL column. Column names come only from specs, never from requests.
@@ -71,6 +76,7 @@ type entity struct {
 	money               []string
 	extra               string // jsonb_build_object(...) merged into every row
 	assigned            bool   // visibility=assigned → own rows (created_by)
+	phone               bool   // optional "phone" stored AES-GCM in phone_enc (RULES §15 T2), plain in responses
 	// after runs in the write transaction after create/update (op) and may reject it (rolls back).
 	after func(c fiber.Ctx, tx pgx.Tx, id uuid.UUID, op string) error
 	// beforeDelete runs in the delete transaction.
@@ -214,6 +220,23 @@ func decode(c fiber.Ctx, q db.Querier, f field, raw json.RawMessage) (any, strin
 			return nil, "too_long", nil
 		}
 		return out, "", nil
+	case kChecks:
+		var m map[string]bool
+		if !null && json.Unmarshal(raw, &m) != nil {
+			return nil, "invalid", nil
+		}
+		if m == nil {
+			m = map[string]bool{}
+		}
+		if len(m) > 20 {
+			return nil, "too_long", nil
+		}
+		for k := range m {
+			if k == "" || len(k) > 40 {
+				return nil, "invalid", nil
+			}
+		}
+		return m, "", nil
 	}
 	if null {
 		return nil, "", nil
@@ -246,6 +269,12 @@ func decode(c fiber.Ctx, q db.Querier, f field, raw json.RawMessage) (any, strin
 			return nil, "invalid", nil
 		}
 		return s, "", nil
+	case kTime:
+		var t time.Time
+		if json.Unmarshal(raw, &t) != nil {
+			return nil, "invalid", nil
+		}
+		return t, "", nil
 	case kUnit:
 		var s string
 		if json.Unmarshal(raw, &s) != nil {
@@ -281,8 +310,29 @@ var (
 )
 
 // values validates a request body against the spec.
-func (e *entity) values(c fiber.Ctx, q db.Querier, body map[string]json.RawMessage, creating bool) (map[string]any, error) {
+var phoneRe = regexp.MustCompile(`^\+?[0-9 ()-]{6,20}$`)
+
+func (e *entity) values(c fiber.Ctx, q db.Querier, keys *secure.Keyring, body map[string]json.RawMessage, creating bool) (map[string]any, error) {
 	f, v := map[string]string{}, map[string]any{}
+	if raw, ok := body["phone"]; ok && e.phone {
+		var p string
+		if string(raw) != "null" && json.Unmarshal(raw, &p) != nil {
+			f["phone"] = "invalid"
+		}
+		switch p = strings.TrimSpace(p); {
+		case f["phone"] != "":
+		case p == "":
+			v["phone_enc"] = nil
+		case !phoneRe.MatchString(p):
+			f["phone"] = "invalid"
+		default:
+			enc, err := keys.Encrypt([]byte(p))
+			if err != nil {
+				return nil, err
+			}
+			v["phone_enc"] = enc
+		}
+	}
 	fields := e.fields
 	if e.place {
 		fields = append(slices.Clone(fields), farmField, fieldField)
@@ -360,15 +410,19 @@ func (e *entity) values(c fiber.Ctx, q db.Querier, body map[string]json.RawMessa
 
 func (e *entity) sel() string {
 	s := `to_jsonb(t) - 'org_id' - 'search'`
+	if e.phone {
+		s += ` - 'phone_enc' || jsonb_build_object('phone_enc', encode(t.phone_enc, 'base64'))`
+	}
 	if e.extra != "" {
 		s += ` || ` + e.extra
 	}
 	return s
 }
 
-// post hides money keys from roles without see_money.
-func (e *entity) post(c fiber.Ctx) func(json.RawMessage) (json.RawMessage, error) {
-	if len(e.money) == 0 || perm.FromCtx(c).SeeMoney {
+// post hides money keys from roles without see_money and swaps phone_enc for the plain phone.
+func (e *entity) post(c fiber.Ctx, keys *secure.Keyring) func(json.RawMessage) (json.RawMessage, error) {
+	hide := len(e.money) > 0 && !perm.FromCtx(c).SeeMoney
+	if !hide && !e.phone {
 		return nil
 	}
 	return func(j json.RawMessage) (json.RawMessage, error) {
@@ -376,8 +430,21 @@ func (e *entity) post(c fiber.Ctx) func(json.RawMessage) (json.RawMessage, error
 		if err := json.Unmarshal(j, &row); err != nil {
 			return nil, err
 		}
-		for _, k := range e.money {
-			delete(row, k)
+		if hide {
+			for _, k := range e.money {
+				delete(row, k)
+			}
+		}
+		if e.phone {
+			row["phone"] = nil
+			if s, ok := row["phone_enc"].(string); ok && s != "" {
+				if b, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(s, "\n", "")); err == nil {
+					if pt, err := keys.Decrypt(b); err == nil {
+						row["phone"] = string(pt)
+					}
+				}
+			}
+			delete(row, "phone_enc")
 		}
 		return json.Marshal(row)
 	}
@@ -413,7 +480,7 @@ func (m *Module) fetch(c fiber.Ctx, q db.Querier, e *entity, id uuid.UUID) (json
 	if err != nil {
 		return nil, err
 	}
-	if p := e.post(c); p != nil {
+	if p := e.post(c, m.d.Keys); p != nil {
 		return p(j)
 	}
 	return j, nil
@@ -458,7 +525,7 @@ func (m *Module) list(e *entity) fiber.Handler {
 		}
 		p := listquery.MakePage(q, items, func(x row) (any, string) { return x.Sort, x.ID.String() })
 		out := listquery.Page[json.RawMessage]{Items: make([]json.RawMessage, len(p.Items)), NextCursor: p.NextCursor, HasMore: p.HasMore}
-		post := e.post(c)
+		post := e.post(c, m.d.Keys)
 		for i, x := range p.Items {
 			if post != nil {
 				if x.J, err = post(x.J); err != nil {
@@ -521,7 +588,7 @@ func (m *Module) create(e *entity) fiber.Handler {
 			return err
 		}
 		defer tx.Rollback(c)
-		v, err := e.values(c, tx, body, true)
+		v, err := e.values(c, tx, m.d.Keys, body, true)
 		if err != nil {
 			return err
 		}
@@ -636,7 +703,7 @@ func (m *Module) update(e *entity) fiber.Handler {
 			}
 			return c.Status(409).JSON(fiber.Map{"error": httpx.ErrConflict, "current": j})
 		}
-		v, err := e.values(c, tx, body, false)
+		v, err := e.values(c, tx, m.d.Keys, body, false)
 		if err != nil {
 			return err
 		}

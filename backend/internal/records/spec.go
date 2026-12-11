@@ -179,11 +179,30 @@ var entities = []*entity{
 			'impact_loss', (SELECT sum(x.est_loss) FROM incident_impacts x WHERE x.incident_id=t.id AND x.deleted_at IS NULL))`,
 		after: incidentAfter,
 	},
+	{ // M13-B7 visitor register: gate check-in/out, "on site now" (?on_site=true), overstay; purged a year after check-in
+		path: "visits", table: "visits", module: "visitors", place: true, phone: true,
+		fields: []field{{name: "name", k: kText, max: 120}, {name: "organisation", k: kText, max: 120},
+			{name: "purpose", k: kLookup, list: "visit_purpose"}, {name: "host_user_id", k: kUser},
+			{name: "host_person_id", k: kRef, table: "people"}, {name: "vehicle_no", k: kText, max: 20},
+			{name: "people_count", k: kInt, min: 1, max: 500}, {name: "in_at", k: kTime}, {name: "out_at", k: kTime},
+			{name: "material_in", k: kText, max: 500}, {name: "material_out", k: kText, max: 500},
+			{name: "checklist", k: kChecks}, {name: "ack", k: kBool}, notes},
+		required: []string{"name", "purpose", "farm_id"},
+		sorts:    map[string]listquery.Field{"in_at": f("t.in_at", tTime), "updated_at": updated},
+		defSort:  "-in_at",
+		filters: map[string]listquery.Field{"on_site": f("(t.out_at IS NULL)", tBool), "purpose": f("t.purpose", tUUID),
+			"host_user_id": f("t.host_user_id", tUUID), "in_at": f("t.in_at", tTime)},
+		search: true, fuzzy: "t.name",
+		extra: `jsonb_build_object('farm_name', (SELECT name FROM farms WHERE id=t.farm_id),
+			'host_name', coalesce((SELECT name FROM users WHERE id=t.host_user_id), (SELECT name FROM people WHERE id=t.host_person_id)),
+			'overstay', visit_overstay(t.org_id, t.in_at, t.out_at))`,
+		after: visitAfter,
+	},
 }
 
 func init() {
 	for t, cs := range map[string][]string{"documents": {"type"}, "absences": {"reason"}, "waste_records": {"stream", "method"},
-		"certifications": {"type"}} {
+		"certifications": {"type"}, "visits": {"purpose"}} {
 		for _, c := range cs {
 			refs.Declare(refs.Lookup, refs.Column{Table: t, Column: c})
 		}

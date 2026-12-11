@@ -113,13 +113,15 @@ type Thresholds struct {
 	ActivityDropPct   float64 `json:"activity_drop_pct"`   // collar activity/rumination ≥ N % below: illness (40)
 	// cold chain (M13-B4, RULES §17): a trip's cargo out of range for ≥ N minutes is an excursion (30)
 	ColdExcursionMinutes int `json:"cold_excursion_minutes"`
+	// visitors (M13-B7): still on site after this org-local hour = overstay (18; read by visit_overstay() in SQL)
+	VisitorCloseHour int `json:"visitor_close_hour"`
 }
 
 func DefaultThresholds() Thresholds {
 	return Thresholds{PlantDropPct: 40, YieldDropPct: 25, InputOverPct: 150, BudgetWarnPct: 90, ExpiryDays: 30, OverdueTaskDay: 1,
 		SilentHours: 6, BatteryLowPct: 20, WorkerOwedDays: 7, AttendanceHour: 18, SolarLowPct: 70,
 		MilkDropPct: 25, NoHeatDays: 60, BirthDueDays: 7, DoseDueDays: 3, FlockMortalityPct: 1, THIMax: 72,
-		ActivitySpikePct: 80, ActivityDropPct: 40, ColdExcursionMinutes: 30}
+		ActivitySpikePct: 80, ActivityDropPct: 40, ColdExcursionMinutes: 30, VisitorCloseHour: 18}
 }
 
 // WorkerOwed: the farm owes the worker (negative ledger balance) more than days × the day wage.

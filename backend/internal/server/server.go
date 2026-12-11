@@ -279,6 +279,7 @@ func NewWorker(d *kit.Deps, email notify.EmailSender, sms notify.SMSSender) *job
 	}
 	w.Every(time.Hour, "weather.fetch", weather.Job(d.DB, owm))
 	w.Every(time.Hour, "insights.nightly", insights.Job(d.DB))
+	w.Every(time.Hour, "visitors.purge", records.PurgeVisits(d.DB)) // visits older than 1 year (RULES §17)
 	w.Every(time.Hour, "market.agmarknet", market.Job(d.DB, market.NewAgmarknet(d.Cfg.AgmarknetKey, d.Cfg.AgmarknetEndpoint)))
 	w.Handle(sensors.JobDownlink, sensors.DownlinkJob(d))
 	w.Handle(sensors.JobVendorCommand, sensors.VendorCommandJob(d))

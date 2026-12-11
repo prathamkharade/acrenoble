@@ -102,6 +102,9 @@ per-IP limits. For SMS also restrict destination countries in your provider cons
 - Weather: `weather.OWM.CheckPlan` runs once when the worker starts (geocoding + One Call 3.0) and logs `ok`,
   `no_onecall` (key works, One Call by Call not subscribed), `invalid_key`, `rate_limited` or `unreachable`. Live test:
   `OPENWEATHER_API_KEY=… go test -run OWMLive ./internal/weather` (skipped without a key).
+- Visitors (M13-B7, `internal/records` spec `visits`): phone through the spec's `phone` flag (AES-GCM in `phone_enc`,
+  plain on read); job `visitors.purge` (hourly) hard-deletes visits checked in over a year ago and their
+  record_history; `insights.Job` runs `RunVisitorAlerts` hourly for orgs with someone on site (overstay alert).
 - Market prices (M13-B6, `internal/market`): job `market.agmarknet` runs hourly and fetches at most once per 20 h when
   `AGMARKNET_API_KEY` (data.gov.in) is set: every state an org is in, up to 40 pages of 500, commodities matched to
   shared catalogue crops by name or `attrs.agmarknet`, upserted as shared rows (org NULL, source api, ₹/quintal). The

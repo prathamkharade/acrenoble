@@ -472,3 +472,21 @@ func loanFinanceRule(ctx context.Context, q db.Querier, org uuid.UUID, _ Thresho
 	})
 	return append(out, fin...), err
 }
+
+// visitorRule (RULES §17 Visitors): a visitor still checked in after the farm's closing time (visitor_close_hour,
+// visit_overstay()) — one alert per visit, resolved by checking them out. Runs hourly too (Job), not only nightly.
+func visitorRule(ctx context.Context, q db.Querier, org uuid.UUID, _ Thresholds) ([]found, error) {
+	return collect(ctx, q, `SELECT v.id, v.name, f.name, v.in_at FROM visits v JOIN farms f ON f.id=v.farm_id
+		WHERE v.org_id=$1 AND v.deleted_at IS NULL AND v.out_at IS NULL AND visit_overstay(v.org_id, v.in_at, v.out_at)`,
+		[]any{org}, func(r pgx.Rows) (found, error) {
+			var id uuid.UUID
+			var name, farm string
+			var in time.Time
+			if err := r.Scan(&id, &name, &farm, &in); err != nil {
+				return found{}, err
+			}
+			return found{Rule: "visitor_overstay", Key: id.String(), Severity: "medium", Entity: "visits", EntityID: &id,
+				Module: "visitors", Title: name + " is still on " + farm + " after closing time",
+				Params: map[string]any{"name": name, "farm": farm, "in_at": in}}, nil
+		})
+}

@@ -286,6 +286,9 @@ func (m *Module) export(c fiber.Ctx) error {
 		// M13-B6: electricity bills (consumer no. and notes) recorded by this member.
 		"utility_bill_notes": `SELECT b.period_from, b.consumer_no, b.notes, b.updated_at FROM utility_bills b WHERE (b.created_by=$1 OR b.updated_by=$1)
 			AND (b.consumer_no <> '' OR b.notes <> '') AND b.deleted_at IS NULL ORDER BY b.period_from`,
+		// M13-B7: visits this member logged at the gate (visitor details are kept 1 year, then purged).
+		"visit_records": `SELECT v.in_at, v.out_at, v.name, v.organisation, v.vehicle_no, v.material_in, v.material_out, v.notes
+			FROM visits v WHERE (v.created_by=$1 OR v.updated_by=$1) AND v.deleted_at IS NULL ORDER BY v.in_at`,
 		"impact_notes": `SELECT x.target_type, x.notes, x.updated_at FROM incident_impacts x WHERE (x.created_by=$1 OR x.updated_by=$1) AND x.notes <> ''
 			AND x.deleted_at IS NULL ORDER BY x.updated_at`,
 		"push_devices":    `SELECT platform, created_at, last_seen_at FROM push_devices WHERE user_id=$1 ORDER BY created_at`,

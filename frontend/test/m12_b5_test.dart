@@ -351,6 +351,8 @@ void main() {
     expect(find.byKey(const Key('setting-thi_max')), findsNothing);
     expect(find.byKey(const Key('setting-yield_drop_pct')), findsOneWidget);
     await t.scrollUntilVisible(find.byKey(const Key('settings-save')), 300, scrollable: find.byType(Scrollable).first);
+    await t.ensureVisible(find.byKey(const Key('settings-save')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('settings-save')));
     await t.pumpAndSettle();
     final th = off.saved!['thresholds'] as Map;

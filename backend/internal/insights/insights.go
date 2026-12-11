@@ -373,8 +373,28 @@ func Job(pool db.Querier) func(context.Context) error {
 				return err
 			}
 		}
+		// Hourly: visitor overstay (opens soon after closing time, resolves once they are checked out).
+		rows, err = pool.Query(ctx, `SELECT DISTINCT org_id FROM visits WHERE out_at IS NULL AND deleted_at IS NULL
+			UNION SELECT org_id FROM alerts WHERE rule='visitor_overstay' AND status <> 'resolved'`)
+		if err != nil {
+			return err
+		}
+		ids, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if err := RunVisitorAlerts(ctx, pool, id); err != nil {
+				return err
+			}
+		}
 		return nil
 	}
+}
+
+// RunVisitorAlerts evaluates only the visitor overstay rule for one org.
+func RunVisitorAlerts(ctx context.Context, q db.Querier, org uuid.UUID) error {
+	return run(ctx, q, org, []rule{visitorRule}, []string{"visitor_overstay"})
 }
 
 // ---------------------------------------------------------------- alerts inbox

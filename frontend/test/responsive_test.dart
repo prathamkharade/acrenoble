@@ -55,6 +55,7 @@ import 'package:app/features/money/presentation/payment_form_page.dart';
 import 'package:app/features/money/presentation/worker_page.dart';
 import 'package:app/features/records/data/records_repository.dart';
 import 'package:app/features/records/presentation/documents.dart' show InspectionPage;
+import 'package:app/features/records/presentation/gate_page.dart';
 import 'package:app/features/records/presentation/incident_page.dart'
     show IncidentPage, incidentDamageProvider, incidentProvider;
 import 'package:app/features/records/presentation/records_page.dart';
@@ -1099,6 +1100,9 @@ void main() {
     'Assets: bills + bill form': () => const AssetsPage(),
     'Stock: market prices + price form': () => const StockPage(),
     'Market price import dialog': () => const StockPage(),
+    // M13-B7: visitor register (gate)
+    'Gate: on site + check-in form': () => const GatePage(),
+    'Gate: all visits + visit edit': () => const GatePage(),
     'Schedule form': () => const ScheduleForm(),
     'Plant page': () => const PlantPage(plantId: 'pl1', code: 'NO-B1-F1-P1-R02-004'),
     'Plot grid: select by variety': () => const PlotGridPage(plotId: 'p1', title: 'North orchard › F1 › P1'),
@@ -1569,6 +1573,8 @@ void main() {
                 'Batch page + stage dialog': 'batch-detail',
                 'Nursery page': 'nursery-detail',
                 'Incident page': 'incident-detail',
+                'Gate: on site + check-in form': 'gate-on-site',
+                'Gate: all visits + visit edit': 'gate-all',
                 'Schedule form': 'schedule-form',
                 'Plant page': 'plant-list',
                 'Animal page: health form': 'animal-list',
@@ -1601,6 +1607,17 @@ void main() {
 
             await t.pumpAndSettle();
             expect(find.byKey(Key(k)).hitTestable(), findsOneWidget, reason: k);
+          }
+          // a field of the open record form (its ListView builds fields lazily)
+          Future<void> reachInForm(String k) async {
+            final f = find.byKey(Key(k));
+            if (f.evaluate().isEmpty) {
+              final list = find.descendant(of: find.byType(rf.RecordForm), matching: find.byType(Scrollable)).first;
+              await t.scrollUntilVisible(f, 120, scrollable: list, maxScrolls: 40);
+            }
+            await t.ensureVisible(f);
+            await t.pumpAndSettle();
+            expect(f.hitTestable(), findsOneWidget, reason: k);
           }
           Future<void> tab(int i) async {
             await t.ensureVisible(find.byType(Tab).at(i));
@@ -1682,6 +1699,21 @@ void main() {
               await tapKey('bill-add');
               for (final k in ['bill-meter', 'bill-provider', 'bill-from', 'bill-units', 'bill-export-credit', 'bill-total', 'bill-save']) {
                 await reach(k);
+              }
+            case 'Gate: on site + check-in form':
+              await reach('visit-$_long');
+              await reach('check-out-$_long');
+              await tapKey('gate-check-in');
+              for (final k in ['visit-name', 'visit-purpose', 'visit-farm_id', 'visit-phone', 'visit-vehicle_no', 'visit-chk_safety_briefing',
+                'visit-ack', 'visit-save']) {
+                await reachInForm(k);
+              }
+            case 'Gate: all visits + visit edit':
+              await tab(1);
+              await reach('visit-Asha');
+              await tapKey('visit-Asha');
+              for (final k in ['visit-material_out', 'visit-save']) {
+                await reachInForm(k);
               }
             case 'Stock: market prices + price form':
               await tab(t.widgetList(find.byType(Tab)).length - 1);
@@ -2145,6 +2177,13 @@ class _Entity extends EntityApi {
       ]),
       '/v1/water-sources' => _items([
         {'id': 'w1', 'name': _long, 'fields': [{'name': _long}], 'meters': [{'name': 'Borewell flow meter', 'last_value': 123456.7, 'unit': 'kl'}]},
+      ]),
+      // M13-B7
+      '/v1/visits' => _items([
+        {'id': 'v1', 'name': _long, 'organisation': _long, 'farm_name': _long, 'people_count': 12, 'vehicle_no': 'MH12AB1234',
+          'in_at': '2026-12-10T04:30:00Z', 'out_at': null, 'overstay': true, 'checklist': {'safety_briefing': true}, 'version': 1},
+        {'id': 'v2', 'name': 'Asha', 'farm_name': 'North', 'people_count': 1, 'in_at': '2026-12-11T04:30:00Z',
+          'out_at': '2026-12-11T06:00:00Z', 'overstay': false, 'checklist': {}, 'version': 2},
       ]),
       // M13-B6
       '/v1/utility-bills' => _items([
