@@ -293,3 +293,33 @@ The code is public, so security must never depend on it being secret.
     layer flock of 300 (eggs, mortality, sample weighings, RD vaccine), built to show milk_drop, no_heat, birth_due,
     dose_due.
 
+
+## 17. Business & site (M13, planned 2026-12-11)
+- **Ledger is derived, never typed twice**: every money write calls `ledger.Post(tx, source, lines)` in the same
+  transaction; source (entity, id, event) is unique so retries and the backfill are idempotent. Edits to a source
+  post a reversal + new entry. Users only type manual journals (approval kind `journal`). Totals shown elsewhere
+  (cash book, receivables, budgets) must reconcile with the ledger; a nightly check raises `ledger_mismatch`.
+- Accrual basis: purchase received → Dr stock/expense, Dr input tax, Cr AP; paid → Dr AP, Cr cash/bank. Sale
+  confirmed → Dr AR, Cr income, Cr output tax; returns reverse. Wages earned → Dr wages, Cr wages payable; advances →
+  Dr worker advance (party sub-ledger). Depreciation monthly job (straight line from assets.useful_life_y).
+- **Loans**: EMI reducing = standard annuity, rounded to the currency's minor unit with the last installment
+  absorbing rounding; a payment pays overdue interest first, then principal, oldest first; prepayment reduces
+  tenure by default (option: reduce EMI). Overdue alert after 1 day; reminder 7 days before due.
+- **Procurement**: lowest landed cost = (price + tax + freight share) per base unit; awarding a non-lowest quote
+  needs a reason. PO over the approval threshold uses the `purchase` approval. Vendor score = 0.4 on-time +
+  0.4 quality + 0.2 price over the last 12 months (needs ≥ 2 reviews, else "not enough data").
+- **Cold chain**: range per product (catalogue default, overridable per trip); excursion = readings outside range
+  for ≥ 30 min (org setting); manual readings are spaced ≤ 60 min or the trip shows "gaps". Excursions show on the
+  lot, trace and recall views.
+- **Nursery**: germination % = germinated / sown; survival % = (transplanted + sold + ready) / germinated; cost per
+  seedling = batch cost / (transplanted + sold); carried into the crop batch as planting material.
+- **Weather damage**: an impact needs a target and either area % or qty lost; est. loss defaults to qty lost ×
+  latest market modal price; linked to an insurance claim when one exists.
+- **Energy**: bill mismatch when |billed − metered| > 5 %. Solar savings = self-used kWh × effective tariff (bill
+  energy charge / units) + export kWh × export rate − O&M; payback = net cost (cost − subsidy) / avg monthly savings;
+  ROI % = (lifetime savings − net cost) / net cost. Missing tariff or readings → missing-data reason, not zero.
+- **Market prices**: org rows are private; imported/api rows are platform-shared by market. The sale form hints today's
+  (or latest ≤ 7 days) modal price for the lot's product.
+- **Visitors**: no ID numbers or photos of people; phone optional; records older than 1 year are purged nightly;
+  livestock farms show the biosecurity checklist; "on site now" list for emergencies; overstay alert after the
+  farm's closing time.

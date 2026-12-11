@@ -44,9 +44,9 @@ risks/incidents; cover plans; nightly metrics, YoY comparison, anomaly flags, al
 global search; offline daily field work; sensor ingest API and simulator; demo account; English and Hindi.
 NON-goals v1: livestock/dairy/poultry/grazing (tables reserved, milestone M12), GPS/maps/satellite/drones,
 device location permission, in-app payments, bank/UPI/ID numbers, photos of people, SMS/OTP login,
-statutory payroll (PF/ESI/TDS), double-entry ledger and GST returns (we give a cash book and cost accounting
-with CSV export for the accountant), users in more than one org, AI chat, a farmer-to-farmer marketplace,
-visitor register and CCTV, buying sensor hardware for farmers (we integrate and recommend), live
+statutory payroll (PF/ESI/TDS), GST/VAT returns filing (the M13 double-entry ledger gives tax ledgers and
+exports, not returns), users in more than one org, AI chat, a farmer-to-farmer marketplace,
+CCTV (the visitor register is in M13), buying sensor hardware for farmers (we integrate and recommend), live
 collaborative editing.
 
 ## Entities (summary — full fields in `docs/app/DATA_MODEL.md`)
@@ -67,6 +67,7 @@ unless noted.
 | Assets & resources | assets, maintenance_plans, meters, readings (partitioned), devices, weather_daily, soil_tests, water_tests | none | readings yes |
 | Knowledge & risk | documents, attachments, knowledge (sop/protocol/manual/training/lesson), training_records, cover_plans, absences, waste_records, ecology_records, certifications, inspections, risks, incidents | incident description T1 (no medical details), absences T1 | waste/ecology/incidents yes |
 | Insights | metric_facts (nightly rollups), alerts, search_index | none | last loaded |
+| M13 business & site | accounts, journal_entries/lines, fiscal_periods, finance_records, loans, loan_installments, rfqs, quotes, purchase receipts, vendor_reviews, trips, trip_loads, nursery_batches, incident_impacts, utility_bills, market_prices, visits | visits.name T1, phone T2, id-less; trip driver via people | visits, trips, nursery, prices yes |
 Every list has search, filters and sorts as listed per table in DATA_MODEL.md, plus one global search box
 (plants by code, people, fields, items, lots, documents, tasks).
 
@@ -138,6 +139,7 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
 | M10c | Backlog: every open TODO (2–31) closed, in batches B1–B9 below (one batch per session) | each batch: its tests + `task test` + `task lint` + Android e2e + screen matrix; B9 = full regression ×3 |
 | M11 | Demo org + deterministic 3-season seed (regenerated nightly), reviewer account, store readiness, Hindi pass, perf/cost audit, deploy | `task test`, demo login smoke test, Lighthouse/size budget |
 | M12 | Livestock, herd, dairy, poultry, grazing/fodder (framework 13–14), in batches B1–B6 below ("Start M12-B<n>") | each batch: its check + `task test` + `task lint` + Android e2e; B6 = full regression ×3 |
+| M13 | Business & site: double-entry ledger, loans + finance records, procurement (RFQ/quotes/PO/GRN/vendor scores), trips + cold chain, nursery batches, weather damage, electricity bills, solar ROI, market prices, visitor register — batches B1–B8 below ("Start M13-B<n>") | each batch: its check + `task test` + `task lint` + Android e2e; B8 = full regression ×3 |
 
 ### M10c backlog plan (decided 2026-12-07; "Start M10c-B<n>")
 Decisions (user, 2026-12-07): **FCM push** built fully, tested against a fake FCM server, off until a service
@@ -219,6 +221,61 @@ Decided (user, 2026-12-08): animals can be kept **animal by animal for every spe
 in a plot), at any flock size (no cap); a flock may also be kept as a count. Open questions for the owner (defaults
 used until answered): pig/fish in scope (default: pig yes, fish no); milk sold to a dairy co-op via daily slips (default: buyer party +
 daily sale, no co-op integration).
+
+### M13 plan (decided 2026-12-11; "Start M13-B<n>"; spec in DATA_MODEL "M13" + RULES §17)
+Fit with what exists (checked 2026-12-11): `finance_records` and `market_prices` were in the docs and the permission
+registry but **never built** (no migration) — M13 builds them. Purchases already have status `ordered` and parties a
+manual `rating`; sales hold `transporter_id`/`vehicle_no` inline; incidents have `kind=weather`; meters have
+`electricity`/`solar`/`cold_store`. M13 extends these instead of duplicating them.
+- **B1 double-entry ledger core**: chart of accounts (IN template seeded per org, editable, system accounts locked),
+  journal entries/lines (balanced, immutable, reversal-only), `internal/ledger.Post` called in the same tx by every
+  money write (purchase received/paid, sale confirmed/paid/returned, payment, expense, worker ledger, stock
+  damage/adjust at cost, asset buy + depreciation job), manual journals with approval kind `journal`, fiscal periods
+  with lock, backfill command for existing orgs (idempotent by source ref), trial balance / P&L / balance sheet /
+  account ledger / cash & bank book, CSV + Tally-style export. Check: every existing e2e money flow leaves the trial
+  balance at zero difference; backfill twice = same entries; locked period rejects a back-dated write (`period_locked`).
+- **B2 loans & finance records**: `finance_records` (insurance/subsidy/scheme/tax, due reminders), `loans` (lender
+  party, principal, rate, flat/reducing/EMI, tenure, moratorium) → generated `loan_installments`; disbursement and
+  repayment are payments allocated to installments, split principal/interest in the ledger; prepayment re-schedules;
+  overdue alert. Check: 1,00,000 at 12% reducing 12 months → schedule sums match; part-payment then prepayment
+  re-schedules; interest posts to expense, principal to liability.
+- **B3 procurement**: purchase requests → RFQ to several suppliers → quotes (lines, price, tax, delivery days,
+  terms) → comparison grid (landed cost per unit, best per line) → award → purchase order (`po_no`, printable PDF,
+  expected_on) → partial goods receipts (GRN, qty accepted/rejected) → invoice → payment; vendor reviews per receipt
+  (on-time, quality, price, 1–5) auto-filled from delivery date and rejects, party score = weighted rolling average
+  (replaces the manual-only rating; manual stays as an override note). Check: 3 quotes → award lowest landed →
+  PO → two partial GRNs → late delivery lowers on-time score.
+- **B4 trips & cold chain**: `trips` (vehicle asset or hired transporter party, driver person, route from/to,
+  planned/departed/arrived, odometer, fuel, freight cost, status) + `trip_loads` (sale lines, lots, purchases, animals,
+  inputs between farms) — the sale's transporter/vehicle move onto the trip (back-filled, old columns kept read-only);
+  freight posts to the ledger; cold chain: required temp range per lot product (catalogue default), a trip links a
+  logger device or takes manual readings (meters target `trip`), excursion = out of range > N minutes → alert + lot
+  flag + on the trace/recall view; delivery proof (signed name, photo of goods, condition). Check: simulator logger
+  goes 9 °C for 40 min on a 2–8 °C load → excursion alert and lot flagged; trip closes with freight in P&L.
+- **B5 nursery & weather damage**: `nursery_batches` (crop/variety, seed lot issued from stock, sown on, trays/cells,
+  sown count, germinated, culled, ready, stage logs, cost roll-up) → transplant into crop batches/plots (count moved,
+  cost carried as planting material) or sale as seedlings (lot product `seedling`); weather damage: incident kind
+  weather gains `event` (frost/hail/heat/cold/flood/drought/wind/cyclone/lightning/heavy_rain), start/end, links to the
+  weather_daily days, and `incident_impacts` (field/batch/plot/animal group/asset, area %, qty lost, est. loss) feeding
+  yield/cost reasons and insurance claims (finance_records). Check: 500 sown → 430 germinated → 400 transplanted →
+  germination/survival % and seedling cost per plant; hail incident on 2 fields shows in their batch loss.
+- **B6 energy bills, solar ROI, market prices**: `utility_bills` (meter, provider party, consumer no, period, units
+  billed vs metered, fixed + energy + tax, export credit, due, paid via payment) with mismatch flag; solar economics
+  from the solar asset cost + install subsidy: savings = self-used kWh × billed tariff + exported kWh × export rate,
+  minus O&M → monthly savings, simple payback, ROI %, lifetime kWh (insights, missing-data reasons); `market_prices`
+  (product cat:, market/mandi, date, min/max/modal, unit, source manual/import) with CSV import and an optional
+  data.gov.in (Agmarknet) fetch job behind a key; sale form shows today's modal price and the gap. Check: 12 bills →
+  payback matches hand calc; price import → sale hint.
+- **B7 visitor register**: `visits` (farm, name, phone, organisation, purpose lk:, host member/person, vehicle no,
+  people count, in/out time, items/material in-out, biosecurity checklist for livestock farms, signed ack of safety
+  rules); gate screen with quick check-in/out and "on site now"; offline; retention 1 year then purged by a job
+  (DATA_CATALOG). Check: offline check-in syncs once; overstay past closing time → alert; purge job removes old rows.
+- **B8 battle test**: Android e2e + screen matrix for every new screen, API e2e for every new endpoint, demo org gets
+  a season of ledger/loan/trip/nursery/bill/price/visit data, Hindi strings, full regression ×3.
+Defaults (until the owner says otherwise): chart of accounts = Indian small-business template (cash basis off,
+accrual on); ledger amounts need `see_money`; new modules: `ledger`, `loans`, `procurement`, `transport`, `nursery`,
+`market`, `visitors` (existing roles: owner gets all; accountant gets ledger/loans; storekeeper procurement; field
+supervisor transport/nursery/visitors view+create).
 
 ## Progress
 - Phase 1–2 done; spec approved 2026-12-05 with edits (AcreNoble, OpenWeatherMap with village→district,

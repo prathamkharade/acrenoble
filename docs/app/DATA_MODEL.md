@@ -210,6 +210,32 @@ Feed given = `activity_inputs` on an activity targeting a group (cost by FIFO, a
 counts for flocks: `animal_events` kind death/birth/move on the group with `measures.count`. Personal data: none
 expected (tags identify animals, not people); any column that turns out personal follows the CLAUDE.md rule.
 
+## M13 business & site (planned 2026-12-11 — built batch by batch, see APP.md "M13 plan")
+| Table | Fields | Index / filters / offline |
+|---|---|---|
+| accounts | code*, name*, type*(asset/liability/equity/income/expense), parent_id, system_key (cash, bank, ar, ap, stock, input_tax, output_tax, wages_payable, loan:<id>, …), party_id (sub-ledger), active | unique(org,code); system accounts can be renamed, not deleted · B1 |
+| journal_entries | no* (auto `J<yy>-NNNNN`), date*, narration, source*(entity, id, event) unique, status posted/pending, reverses/reversed_by, period_id | immutable once posted; corrections = reversal · filters: date, source, account · B1 |
+| journal_lines | entry_id*, account_id*, debit, credit (one > 0), cost_target (farm/field/batch/asset/animal_group), party_id | DEFERRABLE trigger: Σdebit = Σcredit per entry · views account_balance, trial_balance |
+| fiscal_periods | from*, to*, locked_at, locked_by | writes dated in a locked period → 409 `period_locked` |
+| finance_records | kind*(insurance/subsidy/scheme/tax/other), provider party, ref_no, amount, start/end, due_on, status, docs, claim of incident_id | reminders on due/expiry · B2 |
+| loans | lender party*, kind(term/crop/kcc/gold/equipment/informal), principal*, rate_pct*, method*(flat/reducing/emi/bullet), tenure_months*, start_on*, moratorium_months, purpose, asset_id, status(active/closed/written_off), docs | loan account auto-created · B2 |
+| loan_installments | loan_id*, due_on*, principal*, interest*, paid_principal, paid_interest, status(due/part/paid/overdue) | regenerated after prepayment from the next unpaid · payments allocate to installments |
+| purchase_requests | items lines (item, qty, need_by), requested_by, field/batch target, status | B3 |
+| rfqs / quotes | rfq: request_id, parties[], due_on; quote: rfq_id, party_id*, valid_until, delivery_days, terms, lines(item*, qty, price*, tax, freight), landed_total | comparison view picks lowest landed cost per line |
+| purchases (+) | po_no (auto), quote_id, expected_on, ordered_on | existing table; status `ordered` = PO |
+| purchase_receipts | purchase_id*, date*, lines(purchase_line*, qty_received, qty_rejected, reason), received_by, doc | posts stock purchase_in; partial allowed |
+| vendor_reviews | party_id*, purchase_id, on_time(1–5, auto from expected_on), quality(1–5, auto from reject %), price(1–5, vs quotes), note | party score = weighted 12-month average |
+| trips | code*, vehicle asset_id or transporter party_id, driver person_id, from/to (feature, farm or free text), planned_at, departed_at, arrived_at, odo_start/end, fuel_l, freight, freight_by, status(planned/en_route/delivered/cancelled), temp_min/max, proof (received_by name T1, photo), condition | B4 · offline create/close |
+| trip_loads | trip_id*, ref(entity: sale_line/lot/purchase/animal/stock_move, id)*, qty, unit | lots keep `cold_excursion` flag |
+| nursery_batches | code*, farm/feature (nursery)*, crop cat:*, variety, seed item + stock move, sown_on*, trays, cells, sown*, germinated, culled, ready, transplanted, sold, status, cost (rolled up) | stage_logs target nursery batch · transplant creates/links crop_batch with planting_material · B5 |
+| incidents (+) | event lk:(frost/hail/heat/cold/flood/drought/wind/cyclone/lightning/heavy_rain), start_at, end_at | kind=weather |
+| incident_impacts | incident_id*, target (field/plot/crop_batch/animal_group/asset/feature)*, area_pct, qty_lost, unit, est_loss | feeds yield/cost missing-data reasons |
+| utility_bills | meter_id*, provider party, consumer_no, period_from/to*, units_billed, units_metered (from readings), fixed, energy, tax, export_kwh, export_credit, total*, due_on, payment_id, doc | mismatch flag > 5 % · B6 |
+| market_prices | product cat:*, variety, grade, market*, date*, min, max, modal*, unit*, source(manual/import/api) | unique(org or platform, product, market, date) · offline read |
+| visits | farm_id*, name*, phone, organisation, purpose lk:*, host (member or person), vehicle_no, people_count, in_at*, out_at, material_in/out, checklist jsonb (biosecurity, safety briefing), ack | name T1, phone T2, vehicle_no identifier; retention 1 year · offline yes · B7 |
+Solar ROI has no table: computed from the solar asset (cost, subsidy), solar meter readings, export readings and
+utility_bills tariffs (`internal/insights`).
+
 ## Insights
 | Table | Fields | Notes |
 |---|---|---|
