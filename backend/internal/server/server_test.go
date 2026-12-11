@@ -43,6 +43,9 @@ func setup(t *testing.T) (*fiber.App, *kit.Deps) {
 	cfg, err := config.Load()
 	require.NoError(t, err)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	if os.Getenv("TEST_LOG") != "" {
+		log = slog.New(slog.NewTextHandler(os.Stderr, nil))
+	}
 	ctx := context.Background()
 	pool, err := db.Connect(ctx, cfg.DatabaseURL, 5)
 	require.NoError(t, err)

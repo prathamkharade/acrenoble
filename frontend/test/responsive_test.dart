@@ -55,6 +55,8 @@ import 'package:app/features/money/presentation/payment_form_page.dart';
 import 'package:app/features/money/presentation/worker_page.dart';
 import 'package:app/features/records/data/records_repository.dart';
 import 'package:app/features/records/presentation/documents.dart' show InspectionPage;
+import 'package:app/features/records/presentation/incident_page.dart'
+    show IncidentPage, incidentDamageProvider, incidentProvider;
 import 'package:app/features/records/presentation/records_page.dart';
 import 'package:app/features/settings/alert_settings_page.dart';
 import 'package:app/features/settings/notifications_page.dart';
@@ -78,6 +80,7 @@ import 'package:app/features/team/presentation/role_page.dart';
 import 'package:app/features/team/presentation/team_page.dart';
 import 'package:app/features/work/data/work_repository.dart';
 import 'package:app/features/work/presentation/batch_page.dart';
+import 'package:app/features/work/presentation/nursery_page.dart' show NurseryPage, nurseryBatchProvider;
 import 'package:app/features/work/presentation/observation_page.dart';
 import 'package:app/features/work/presentation/record_sheet.dart';
 import 'package:app/features/work/presentation/schedule_form.dart';
@@ -968,6 +971,13 @@ Future<void> _pump(WidgetTester t, Size size, Widget page, {double scale = 1, St
         orgFormatProvider.overrideWith(_Format.new),
         orgAccessProvider.overrideWith(_Owner.new),
         entityApiProvider.overrideWithValue(_Entity()),
+        // M13-B5 pages read through LocalCache (real file IO never finishes under the test's fake clock)
+        nurseryBatchProvider.overrideWith((ref, id) async => _Entity()._answer('/v1/nursery-batches/$id')),
+        incidentProvider.overrideWith((ref, id) async => _Entity()._answer('/v1/incidents/$id')),
+        incidentDamageProvider.overrideWith((ref, id) async => _Entity()._answer('/v1/incident-impacts')),
+        batchDamageProvider.overrideWith(
+          (ref, id) async => [for (final x in _Entity()._answer('/v1/incident-impacts')['items'] as List) (x as Map).cast<String, dynamic>()],
+        ),
         teamRepositoryProvider.overrideWithValue(_Team()),
         notifyPrefsProvider.overrideWith(_Prefs.new),
         alertSettingsProvider.overrideWith(_AlertSettings.new),
@@ -1081,6 +1091,10 @@ void main() {
     'Observation page': () => const ObservationPage(observationId: 'o1'),
     'Batch page + stage dialog': () => const BatchPage(batchId: 'b1'),
     'Batch form': () => const BatchForm(),
+    // M13-B5: nursery batches and weather damage
+    'Work: nursery': () => const WorkPage(),
+    'Nursery page': () => const NurseryPage(batchId: 'nb1'),
+    'Incident page': () => const IncidentPage(incidentId: 'in1'),
     'Schedule form': () => const ScheduleForm(),
     'Plant page': () => const PlantPage(plantId: 'pl1', code: 'NO-B1-F1-P1-R02-004'),
     'Plot grid: select by variety': () => const PlotGridPage(plotId: 'p1', title: 'North orchard › F1 › P1'),
@@ -1549,6 +1563,8 @@ void main() {
                 'Observation page': 'observation-form',
                 'Batch form': 'batch-form',
                 'Batch page + stage dialog': 'batch-detail',
+                'Nursery page': 'nursery-detail',
+                'Incident page': 'incident-detail',
                 'Schedule form': 'schedule-form',
                 'Plant page': 'plant-list',
                 'Animal page: health form': 'animal-list',
@@ -1613,10 +1629,28 @@ void main() {
                 await reach(k);
               }
             case 'Batch page + stage dialog':
+              await reach('batch-damage');
+              await reach('damage-crop_batch-f2');
               await reach('stage-st1');
               await tapKey('batch-log-stage');
               await reach('stage-stage');
               await reach('stage-save');
+            case 'Work: nursery':
+              await tab(4);
+              await reach('nursery-NUR26-0042');
+              await reach('work-new-nursery');
+            case 'Nursery page':
+              for (final k in ['nursery-stat-alive', 'nursery-unit-cost', 'nursery-log-transplanted-nl3', 'nursery-undo-nl3', 'nursery-record']) {
+                await reach(k);
+              }
+              await tapKey('nursery-record');
+              await reach('nursery-kind-stage');
+            case 'Incident page':
+              for (final k in ['damage-day-2026-12-08', 'damage-claim-fr1', 'damage-field-f1', 'damage-remove-im1', 'damage-add']) {
+                await reach(k);
+              }
+              await tapKey('damage-add');
+              await reach('damage-target-feature');
             case 'Batch form':
               for (final k in ['batch-farm', 'batch-crop', 'batch-season', 'batch-save']) {
                 await reach(k);
@@ -2028,6 +2062,22 @@ class _DialogHost extends StatelessWidget {
   );
 }
 
+// M13-B5: a nursery batch with long names and every kind of log
+Map<String, dynamic> _nurseryRow() => {
+  'id': 'nb1', 'code': 'NUR26-0042', 'status': 'active', 'farm_name': _long, 'feature_name': _long, 'crop_name': 'Tomato',
+  'crop_id': 'c1', 'variety_name': 'Arka Rakshak hybrid (triple disease resistant)', 'sown_on': '2026-10-01', 'trays': 1250,
+  'cells_per_tray': 98, 'sown': 122500, 'germinated': 110250, 'culled': 1234, 'ready': 100000, 'transplanted': 98765, 'sold': 1234,
+  'alive': 9017, 'germination_pct': 90, 'survival_pct': 90.7, 'cost': 98765432.5, 'cost_per_seedling': 987.6543, 'version': 7,
+  'logs': [
+    for (final (i, k) in ['input', 'germinated', 'culled', 'transplanted', 'sold', 'cost', 'stage'].indexed)
+      {'id': 'nl$i', 'kind': k, 'date': '2026-10-0${i + 1}', 'qty': k == 'input' || k == 'cost' || k == 'stage' ? null : 98765,
+        'item_name': k == 'input' ? 'Hybrid tomato seed $_long' : null, 'item_qty': k == 'input' ? 1234.5 : null,
+        'crop_batch_name': k == 'transplanted' ? _long : null, 'lot_code': k == 'sold' ? 'L261003-0042' : null,
+        'amount': k == 'input' || k == 'cost' ? 98765432.5 : null, 'stage': k == 'stage' ? 'Four true leaves, hardening' : '',
+        'notes': _long},
+  ],
+};
+
 class _Entity extends EntityApi {
   _Entity() : super(Dio());
 
@@ -2099,6 +2149,24 @@ class _Entity extends EntityApi {
       '/v1/commands' => _items([
         {'id': 'cmd1', 'command': 'open', 'status': 'acked', 'requested_at': '2026-12-07T05:30:00Z', 'source': 'app', 'interlock_name': _long},
       ]),
+      '/v1/nursery-batches' => _items([_nurseryRow()]),
+      '/v1/nursery-batches/nb1' => _nurseryRow(),
+      '/v1/incidents/in1' => {
+        'id': 'in1', 'date': '2026-12-08', 'kind': 'weather', 'event': 'heavy_rain', 'severity': 'critical', 'start_on': '2026-12-08',
+        'end_on': '2026-12-10', 'description': _long, 'impact_count': 2, 'impact_loss': 98765432.5, 'version': 2,
+      },
+      '/v1/incident-impacts' => {
+        'items': [
+          for (final (i, tt) in [(1, 'field'), (2, 'crop_batch')].indexed.map((e) => e.$2))
+            {'id': 'im$i', 'incident_id': 'in1', 'incident_date': '2026-12-08', 'incident_event': 'heavy_rain', 'target_type': tt,
+              'target_id': 'f$i', 'target_name': _long, 'area_pct': 33.33, 'qty_lost': 12345.5, 'unit': 'quintal',
+              'est_loss': i == 1 ? 98765432.5 : null, 'est_source': i == 1 ? 'sales' : null, 'notes': _long, 'version': 1},
+        ],
+        'weather': [
+          for (var d = 8; d <= 10; d++) {'date': '2026-12-${d.toString().padLeft(2, '0')}', 'tmin': -2.5, 'tmax': 44.5, 'rain_mm': 204.5, 'wind': 27.5},
+        ],
+        'claims': [{'id': 'fr1', 'title': 'PMFBY $_long', 'status': 'claimed', 'kind': 'insurance'}],
+      },
       '/v1/ask/settings' => {'available': true, 'enabled': true, 'used_today': 12, 'daily_limit': 50, 'model': 'claude-opus-5-5'},
       '/v1/vendor-connections' => _items([
         {'id': 'vc1', 'name': _long, 'devices': 12, 'active': false, 'last_status': 'failed', 'last_error': _long, 'version': 1},

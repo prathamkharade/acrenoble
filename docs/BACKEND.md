@@ -128,6 +128,17 @@ same transaction. Sensor model `cold_chain_logger` (metric kind `cargo_temp`, pe
 leaving a trip leaves its meters behind (metric key cleared, fresh meters made). Trip photos are attachments
 (entity `trips`, gated by trips.*).
 
+**Nursery & weather damage** (M13-B5, migration 0037 + `internal/money/nursery.go`, `internal/money/impacts.go`):
+nursery batches keep their history in `nursery_logs`; `nurseryRebuild` recomputes the counts/cost caches from the
+logs in every write transaction and `nurseryCheckCounts` refuses impossible counts. Inputs are stock issues
+(`ref_entity` nursery_logs, so the ledger posts them as inputs used); a transplant rewrites the crop batch's
+`planting_material` (`cropBatchPlanting`); a sale of seedlings is a lot with `nursery_batch_id`. Incidents gain
+`event`/`start_on`/`end_on` (records spec; `incidentAfter` checks the dates); `incident_impacts` checks area-or-qty
+and fills the sales-based estimate in `impactAfter` (same transaction). `costs.BatchImpactCond` is the one SQL
+condition for "impacts of a crop batch", shared by the API list and `insights.BatchMetrics` (metrics
+`planting_cost` — part of `cost` — `weather_loss`, `weather_loss_kg`; an unpriced impact is a missing-data reason).
+Tests: set `TEST_LOG=1` to see the server's error log in the API e2e tests.
+
 **Procurement** (M13-B3, migration 0035 + `internal/stock/procurement.go`, `receipts.go`): requests → RFQs → quotes
 → award → purchase order → goods receipts. The comparison (`landed`, `loadRFQ`) is computed on read in Go; the
 quote's `landed_total` is a cache refreshed on every quote change. Award creates a normal purchase (lines carry the

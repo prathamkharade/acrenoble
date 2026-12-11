@@ -264,8 +264,9 @@ manual `rating`; sales hold `transporter_id`/`vehicle_no` inline; incidents have
   from the solar asset cost + install subsidy: savings = self-used kWh × billed tariff + exported kWh × export rate,
   minus O&M → monthly savings, simple payback, ROI %, lifetime kWh (insights, missing-data reasons); `market_prices`
   (product cat:, market/mandi, date, min/max/modal, unit, source manual/import) with CSV import and an optional
-  data.gov.in (Agmarknet) fetch job behind a key; sale form shows today's modal price and the gap. Check: 12 bills →
-  payback matches hand calc; price import → sale hint.
+  data.gov.in (Agmarknet) fetch job behind a key; sale form shows today's modal price and the gap; weather-damage
+  est. loss (B5: latest sale price) takes the market modal price first. Check: 12 bills → payback matches hand
+  calc; price import → sale hint; an impact's estimate switches to the modal price.
 - **B7 visitor register**: `visits` (farm, name, phone, organisation, purpose lk:, host member/person, vehicle no,
   people count, in/out time, items/material in-out, biosecurity checklist for livestock farms, signed ack of safety
   rules); gate screen with quick check-in/out and "on site now"; offline; retention 1 year then purged by a job
@@ -899,6 +900,31 @@ supervisor transport/nursery/visitors view+create).
   `integration_test/e2e_support.dart`, one e2e file per batch from B4 on (docs/TESTING.md); the long flow is the
   M0–M13-B3 regression, not re-run per fix (its helper move is analyzer-checked only).
   Open TODOs: none. Next: **M13-B5** (nursery & weather damage).
+- **M13-B5 done (2026-12-11)**: nursery & weather damage. Migration 0037: nursery_batches (`NUR<yy>-NNNN`, counts
+  and cost as caches) + nursery_logs (germinated/ready observed, culled/transplanted/sold added, inputs issued from
+  stock, other costs, stage notes), lots.nursery_batch_id (seedling lots), incidents.event/start_on/end_on,
+  incident_impacts (target, area %, qty lost + unit, est. loss typed or from the crop's latest sale price).
+  `internal/money/nursery.go` (create with seed issue, logs with client ids, undo returns stock / removes an
+  untouched seedling lot, transplant → crop batch planting material, close), `internal/money/impacts.go` (CRUD,
+  per-incident view with weather days + claims, per-batch view), `costs.BatchImpactCond` shared with
+  `insights.BatchMetrics` (new metrics planting_cost — in cost — weather_loss, weather_loss_kg). Routes under
+  crops.* and risks.* (no new permission module). Export `nursery_notes`, `impact_notes`; DATA_CATALOG row.
+  Flutter: Work → Nursery tab, nursery batch page (counts, rates, cost per seedling, Record sheet through the
+  Outbox, undo, close/reopen), incident page (event + days, weather, claims, damage add/remove; opened from the
+  incident list), report-incident asks the weather event, suggestions carry it, crop batch page shows nursery
+  planting material and weather damage; en + hi.
+  As built vs plan: nursery history is its own nursery_logs (stage_logs belong to crop batches); incident
+  start/end are dates; event is a fixed list, not a lookup; est. loss uses the latest sale price until B6 adds
+  market prices (B6 plan updated).
+  Checks: e2e `TestNurseryB5` (500 sown via 5 × 100 trays with 50 g seed → 430 germinated → 30 culled → 400 ready →
+  400 transplanted: 86 % / 93.02 % / ₹0.40 a seedling, planting material + planting_cost on the crop batch; hail
+  on two fields → weather_loss 8000 (typed + sales-estimated) and 150 kg, unpriced impact = reason; weather days,
+  claim; seedling lot sold + undone; seed back on delete; retries, counts, closed, see_money, tenancy, permissions,
+  export) — Go all green + vet + govulncheck; Flutter suite + analyze clean; screen matrix +3 screens (Work:
+  nursery, Nursery page, Incident page) and the batch page's damage section × 9 sizes × 3 scales; Android e2e
+  `E2E_TEST=m13_b5` (sow → germinate → cull → transplant on the phone; hail damage added on the incident page,
+  shown on the crop batch).
+  Open TODOs: none. Next: **M13-B6** (energy bills, solar ROI, market prices).
 - Before launch (owner): buy the India VPS, follow DEPLOYMENT.md, set
   `DEMO_ENABLED/DEMO_PASSWORD`, make the Play upload key, fill the Play forms from STORE.md.
 - M11 follow-up (2026-12-08): Lighthouse run (results in FRONTEND.md#web-performance): app perf 0 → mobile 58 /

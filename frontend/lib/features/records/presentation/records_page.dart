@@ -11,6 +11,7 @@ import '../../../shared/widgets/adaptive_fab.dart';
 import '../../../shared/widgets/paged_list_view.dart';
 import '../application/records_controllers.dart';
 import '../data/records_repository.dart';
+import 'damage_labels.dart' show eventFromReasons, eventLabel, weatherEvents;
 import 'documents.dart';
 import 'record_specs.dart';
 
@@ -221,7 +222,11 @@ class _RecordsPageState extends ConsumerState<RecordsPage> with TickerProviderSt
                     key: Key('incident-${r.id}'),
                     leading: const Icon(Icons.report_outlined),
                     title: Text(
-                      '${_incidentLabel(l, r.s('kind'))} · ${_severityLabel(l, r.s('severity'))}',
+                      [
+                        _incidentLabel(l, r.s('kind')),
+                        if (r.s('event').isNotEmpty) eventLabel(l, r.s('event')),
+                        _severityLabel(l, r.s('severity')),
+                      ].join(' · '),
                       overflow: TextOverflow.ellipsis,
                     ),
                     subtitle: Text(
@@ -229,7 +234,9 @@ class _RecordsPageState extends ConsumerState<RecordsPage> with TickerProviderSt
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    trailing: r.pending ? const Icon(Icons.cloud_upload_outlined) : null,
+                    trailing: r.pending ? const Icon(Icons.cloud_upload_outlined) : const Icon(Icons.chevron_right),
+                    // M13-B5: the incident page holds its weather days, claims and damage
+                    onTap: r.pending ? null : () => context.push('/settings/records/incident/${r.id}'),
                   ),
                 ),
               ),
@@ -514,7 +521,7 @@ class _RecordsPageState extends ConsumerState<RecordsPage> with TickerProviderSt
   Future<void> _reportIncident() async {
     final l = AppLocalizations.of(context);
     final desc = TextEditingController();
-    var kind = 'accident', severity = 'low';
+    var kind = 'accident', severity = 'low', event = '';
     final ok = await _dialog(
       l.reportIncident,
       (set) => Column(
@@ -523,6 +530,11 @@ class _RecordsPageState extends ConsumerState<RecordsPage> with TickerProviderSt
           _dropdown('incident-kind', l.whatHappened, kind, [
             for (final k in _incidentKinds) (k, _incidentLabel(l, k)),
           ], (v) => set(() => kind = v)),
+          if (kind == 'weather' || kind == 'flood')
+            _dropdown('incident-event', l.dmg_event, event, [
+              ('', '—'),
+              for (final k in weatherEvents) (k, eventLabel(l, k)),
+            ], (v) => set(() => event = v)),
           _dropdown('incident-severity', l.severity, severity, [
             for (final k in _severities) (k, _severityLabel(l, k)),
           ], (v) => set(() => severity = v)),
@@ -543,6 +555,7 @@ class _RecordsPageState extends ConsumerState<RecordsPage> with TickerProviderSt
       'severity': severity,
       'description': desc.text.trim(),
       'date': _ymd(DateTime.now()),
+      if ((kind == 'weather' || kind == 'flood') && event.isNotEmpty) ...{'event': event, 'start_on': _ymd(DateTime.now())},
     });
   }
 
@@ -555,6 +568,8 @@ class _RecordsPageState extends ConsumerState<RecordsPage> with TickerProviderSt
       'kind': x['kind'],
       'severity': x['severity'],
       'description': weatherSummary(l, x),
+      'event': ?eventFromReasons(x['reasons'] as List?),
+      'start_on': x['date'],
     });
     ref.invalidate(_suggestionsProvider);
   }

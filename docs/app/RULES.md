@@ -363,10 +363,21 @@ The code is public, so security must never depend on it being secret.
   alert: people close it); the trip and every lot it carries get `cold_excursion` (the lot keeps it until cleared by
   hand). Typed readings more than 60 min apart show as "gaps". A logger moved to another trip leaves its old meters
   and readings with the old trip. Excursions show on the lot (trace), recall and sale views.
-- **Nursery**: germination % = germinated / sown; survival % = (transplanted + sold + ready) / germinated; cost per
-  seedling = batch cost / (transplanted + sold); carried into the crop batch as planting material.
-- **Weather damage**: an impact needs a target and either area % or qty lost; est. loss defaults to qty lost ×
-  latest market modal price; linked to an insurance claim when one exists.
+- **Nursery** (built M13-B5): germinated and ready are counts observed (the latest log wins); culled, transplanted
+  and sold add up. Germination % = germinated / sown; survival % = (transplanted + sold + ready still in the
+  nursery) / germinated, ready still in the nursery = max(ready − transplanted − sold, 0); cost = seed and inputs
+  issued from stock (FIFO, already in the ledger as inputs used) + other costs typed (not posted: pay them as
+  expenses); cost per seedling = cost / (transplanted + sold). Plants alive = (germinated, else sown) − culled;
+  culled, ready and moved plants never exceed what was raised (422 `too_many`). A transplant carries cost / plants
+  alive at that moment per plant into the crop batch (same crop only) as planting material, counted in its cost
+  (`planting_cost`). Seedlings sold become a lot (pcs) sold through the normal sale flow. Undoing a log returns its
+  stock and removes an untouched seedling lot. A closed batch takes only stage and cost notes.
+- **Weather damage** (built M13-B5): an impact needs a target and either area % or qty lost (a unit with the qty);
+  est. loss is typed, or else qty lost × the crop's latest sale price (confirmed/paid sales of that crop from a
+  year before to 30 days after the incident; same unit kind) — B6 puts the market modal price first; no price →
+  empty, a missing-data reason on the batch's `weather_loss`. A batch's impacts = on the batch, or on its fields and
+  plots while the incident's days overlap its season. The incident page shows the weather days it covered and the
+  insurance claims citing it (finance_records.incident_id).
 - **Energy**: bill mismatch when |billed − metered| > 5 %. Solar savings = self-used kWh × effective tariff (bill
   energy charge / units) + export kWh × export rate − O&M; payback = net cost (cost − subsidy) / avg monthly savings;
   ROI % = (lifetime savings − net cost) / net cost. Missing tariff or readings → missing-data reason, not zero.

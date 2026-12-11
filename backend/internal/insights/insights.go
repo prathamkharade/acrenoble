@@ -256,7 +256,7 @@ func (m *Module) summary(c fiber.Ctx) error {
 	return c.JSON(fiber.Map{"year": year, "items": items})
 }
 
-var moneyKeys = []string{"cost", "revenue", "profit", "cost_per_kg", "revenue_per_kg", "labour_cost", "machine_cost", "resource_cost", "overheads"}
+var moneyKeys = []string{"cost", "revenue", "profit", "cost_per_kg", "revenue_per_kg", "labour_cost", "machine_cost", "resource_cost", "overheads", "planting_cost", "weather_loss"}
 
 // recompute refreshes the org's facts and alerts now (the nightly job does the same).
 func (m *Module) recompute(c fiber.Ctx) error {

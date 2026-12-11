@@ -37,6 +37,7 @@ import '../features/money/presentation/money_page.dart' deferred as money;
 import '../features/money/presentation/payment_form_page.dart' deferred as payment_form;
 import '../features/money/presentation/worker_page.dart' deferred as worker;
 import '../features/records/presentation/documents.dart' deferred as inspection;
+import '../features/records/presentation/incident_page.dart' deferred as incident_page;
 import '../features/records/presentation/records_page.dart' deferred as records;
 import '../features/settings/alert_settings_page.dart' deferred as alert_settings;
 import '../features/settings/notifications_page.dart' deferred as notifications;
@@ -54,6 +55,7 @@ import '../features/stock/presentation/trip_page.dart' deferred as trip_page;
 import '../features/team/presentation/role_page.dart' deferred as role;
 import '../features/team/presentation/team_page.dart' deferred as team;
 import '../features/work/presentation/batch_page.dart' deferred as batch_page;
+import '../features/work/presentation/nursery_page.dart' deferred as nursery_page;
 import '../features/work/presentation/observation_page.dart' deferred as observation_page;
 import '../features/work/presentation/task_page.dart' deferred as task_page;
 import '../features/work/presentation/today_page.dart';
@@ -176,6 +178,13 @@ final routerProvider = Provider<GoRouter>((ref) {
                     path: 'batch/:id',
                     builder: (_, s) =>
                         DeferredPage(batch_page.loadLibrary, () => batch_page.BatchPage(batchId: s.pathParameters['id']!)),
+                  ),
+                  GoRoute(
+                    path: 'nursery/:id',
+                    builder: (_, s) => DeferredPage(
+                      nursery_page.loadLibrary,
+                      () => nursery_page.NurseryPage(batchId: s.pathParameters['id']!),
+                    ),
                   ),
                 ],
               ),
@@ -362,6 +371,13 @@ final routerProvider = Provider<GoRouter>((ref) {
                         builder: (_, s) => DeferredPage(
                           inspection.loadLibrary,
                           () => inspection.InspectionPage(id: s.pathParameters['id']!),
+                        ),
+                      ),
+                      GoRoute(
+                        path: 'incident/:id',
+                        builder: (_, s) => DeferredPage(
+                          incident_page.loadLibrary,
+                          () => incident_page.IncidentPage(incidentId: s.pathParameters['id']!),
                         ),
                       ),
                     ],

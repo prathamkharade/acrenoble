@@ -108,6 +108,19 @@ func Register(group func(prefix string) fiber.Router, d *kit.Deps) {
 	r.Delete("/:id/loads/:lid", perm.Require("trips.edit"), m.deleteTripLoad)
 	r.Get("/:id/readings", perm.Require("trips.view"), m.tripReadings)
 	r.Post("/:id/readings", perm.Require("trips.edit"), m.addTripReading)
+	r = group("/nursery-batches") // M13-B5
+	r.Get("/", perm.Require("crops.view"), m.listNursery)
+	r.Post("/", perm.Require("crops.create"), m.createNursery)
+	r.Get("/:id", perm.Require("crops.view"), m.getNursery)
+	r.Patch("/:id", perm.Require("crops.edit"), m.updateNursery)
+	r.Delete("/:id", perm.Require("crops.delete"), m.deleteNursery)
+	r.Post("/:id/logs", perm.Require("crops.edit"), m.addNurseryLogHandler)
+	r.Delete("/:id/logs/:lid", perm.Require("crops.edit"), m.deleteNurseryLog)
+	r = group("/incident-impacts") // M13-B5 weather damage
+	r.Get("/", perm.Require("risks.view"), m.listImpacts)
+	r.Post("/", perm.Require("risks.create"), m.createImpact)
+	r.Patch("/:id", perm.Require("risks.edit"), m.updateImpact)
+	r.Delete("/:id", perm.Require("risks.delete"), m.deleteImpact)
 
 	r = group("/payables")
 	r.Get("/", perm.Require("payments.view"), m.payables)

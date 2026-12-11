@@ -6,11 +6,13 @@ import '../../../app/theme/app_theme.dart';
 import '../../../core/access/org_access.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../l10n/gen/app_localizations.dart';
+import '../../../shared/data/entity_api.dart';
 import '../../../shared/widgets/adaptive_fab.dart';
 import '../../../shared/widgets/paged_list_view.dart';
 import '../application/work_controllers.dart';
 import '../data/work_repository.dart';
 import 'batch_page.dart';
+import 'nursery_page.dart' show newNurseryBatch;
 import 'record_sheet.dart';
 import 'schedule_form.dart';
 import 'spray.dart';
@@ -20,7 +22,8 @@ import 'work_labels.dart';
 
 enum TaskView { list, board, calendar }
 
-/// Work tab: tasks (list / board / calendar), scouting observations, crop batches and schedules (APP.md Screens).
+/// Work tab: tasks (list / board / calendar), scouting observations, crop batches, schedules and nursery batches
+/// (APP.md Screens; nursery M13-B5).
 class WorkPage extends ConsumerStatefulWidget {
   const WorkPage({super.key});
   @override
@@ -28,7 +31,7 @@ class WorkPage extends ConsumerStatefulWidget {
 }
 
 class _WorkPageState extends ConsumerState<WorkPage> with TickerProviderStateMixin {
-  late final TabController _tc = TabController(length: 4, vsync: this)..addListener(() => setState(() {}));
+  late final TabController _tc = TabController(length: 5, vsync: this)..addListener(() => setState(() {}));
   TaskView _view = TaskView.list;
 
   @override
@@ -49,6 +52,13 @@ class _WorkPageState extends ConsumerState<WorkPage> with TickerProviderStateMix
     ref.invalidate(todayProvider);
   }
 
+  Future<void> _newNursery() async {
+    final id = await newNurseryBatch(context, ref);
+    ref.invalidate(entityListProvider('/v1/nursery-batches'));
+    if (id != null && mounted) await context.push('/work/nursery/$id');
+    if (mounted) ref.invalidate(entityListProvider('/v1/nursery-batches'));
+  }
+
   Widget? _fab(AppLocalizations l) {
     final canRecord = ref.watch(canProvider('activities.create')) || ref.watch(canProvider('observations.create'));
     return switch (_tc.index) {
@@ -63,6 +73,12 @@ class _WorkPageState extends ConsumerState<WorkPage> with TickerProviderStateMix
         onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ScheduleForm(), fullscreenDialog: true)),
         icon: Icons.add,
         label: l.newSchedule,
+      ),
+      4 when ref.watch(canProvider('crops.create')) => AdaptiveFab(
+        key: const Key('work-new-nursery'),
+        onPressed: _newNursery,
+        icon: Icons.add,
+        label: l.nursery_new,
       ),
       0 || 1 when canRecord => AdaptiveFab(
         key: const Key('work-record'),
@@ -93,6 +109,7 @@ class _WorkPageState extends ConsumerState<WorkPage> with TickerProviderStateMix
             Tab(text: l.observations),
             Tab(text: l.cropBatches),
             Tab(key: const Key('tab-schedules'), text: l.schedules),
+            Tab(key: const Key('tab-nursery'), text: l.nursery),
           ],
         ),
       ),
@@ -179,6 +196,30 @@ class _WorkPageState extends ConsumerState<WorkPage> with TickerProviderStateMix
                 onTap: !ref.watch(canProvider('activities.edit'))
                     ? null
                     : () => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => ScheduleForm(row: r), fullscreenDialog: true)),
+              ),
+            ),
+          ),
+          EntityList(
+            path: '/v1/nursery-batches',
+            empty: EmptyState(icon: Icons.spa_outlined, title: l.nursery_none, message: l.nursery_noneBody),
+            item: (c, r) => Card(
+              child: ListTile(
+                key: Key('nursery-${r.s('code')}'),
+                leading: const Icon(Icons.spa_outlined),
+                title: Text('${r.s('code')} · ${r.s('crop_name')}', overflow: TextOverflow.ellipsis),
+                subtitle: Text(
+                  [
+                    r.s('sown_on'),
+                    if (r.json['germination_pct'] is num) l.nursery_germinationPct('${r.json['germination_pct']}'),
+                    '${l.nursery_alive}: ${r.s('alive')}',
+                    if (r.s('status') == 'closed') l.nursery_closed,
+                  ].join(' · '),
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onTap: () async {
+                  await c.push('/work/nursery/${r.id}');
+                  ref.invalidate(entityListProvider('/v1/nursery-batches'));
+                },
               ),
             ),
           ),

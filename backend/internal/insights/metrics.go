@@ -161,7 +161,13 @@ func BatchMetrics(ctx context.Context, q db.Querier, org, batch uuid.UUID) ([]Me
 	if overhead.Value != nil {
 		ovh = *overhead.Value
 	}
-	costTotal := inputCost + expenseCost + labourCost + machineCost + resCost + ovh
+	// ---- planting material raised in the nursery (M13-B5): plants moved in × their cost per plant
+	var plantingCost float64
+	if err := q.QueryRow(ctx, `SELECT coalesce(sum(qty * unit_cost), 0)::float8 FROM nursery_logs
+		WHERE crop_batch_id=$1 AND org_id=$2 AND kind='transplanted' AND deleted_at IS NULL`, batch, org).Scan(&plantingCost); err != nil {
+		return nil, err
+	}
+	costTotal := inputCost + expenseCost + labourCost + machineCost + resCost + ovh + plantingCost
 	cost := Metric{Key: "cost", Unit: "money", Money: true, Value: val(round(costTotal)), Completeness: 1, Missing: []Missing{}}
 	lines, priced := inputs+labourN+machineN+resN, inputs-unissued+labourN-labourUnpriced+machineN-machineUnpriced+resN-resUnpriced
 	if lines > 0 && priced < lines {
@@ -191,6 +197,11 @@ func BatchMetrics(ctx context.Context, q db.Querier, org, batch uuid.UUID) ([]Me
 		return Metric{Key: key, Unit: "money", Money: true, Value: val(round(v)), Completeness: 1, Missing: []Missing{}}
 	}
 	labourM, machineM, resM := part("labour_cost", labourCost), part("machine_cost", machineCost), part("resource_cost", resCost)
+	plantingM := part("planting_cost", plantingCost)
+	lossM, lossKgM, err := weatherLoss(ctx, q, org, batch)
+	if err != nil {
+		return nil, err
+	}
 	hoursM := Metric{Key: "labour_hours", Unit: "h", Missing: []Missing{}}
 	if labourN > 0 {
 		hoursM.Value, hoursM.Completeness = val(round(labourHours)), 1
@@ -232,7 +243,7 @@ func BatchMetrics(ctx context.Context, q db.Querier, org, batch uuid.UUID) ([]Me
 	noArea := Missing{Code: "area_missing", Entity: "crop_batch", ID: batch.String(), Label: "Area not entered"}
 	profit := Metric{Key: "profit", Unit: "money", Money: true, Value: val(round(revenue - costTotal)),
 		Completeness: cost.Completeness, Missing: cost.Missing}
-	out := []Metric{kg, area, cost, rev, profit, water, labourM, machineM, resM, hoursM, kwhM, fuelM,
+	out := []Metric{kg, area, cost, rev, profit, water, labourM, machineM, resM, hoursM, kwhM, fuelM, plantingM, lossM, lossKgM,
 		Ratio("cost_per_kg", "money/kg", cost, kg, 1, noHarvest),
 		Ratio("revenue_per_kg", "money/kg", rev, kg, 1, noHarvest),
 		Ratio("yield_per_acre", "kg/acre", kg, area, 1, noArea),
@@ -393,4 +404,53 @@ func store(ctx context.Context, q db.Querier, org uuid.UUID, level string, id uu
 		}
 	}
 	return nil
+}
+
+// weatherLoss: the estimated loss (money) and weight lost (kg) from incident impacts on the batch, or on its fields
+// and plots while it grew there (M13-B5). An impact without an estimate is a missing-data reason, not zero.
+func weatherLoss(ctx context.Context, q db.Querier, org, batch uuid.UUID) (Metric, Metric, error) {
+	loss := Metric{Key: "weather_loss", Unit: "money", Money: true, Missing: []Missing{}}
+	kg := Metric{Key: "weather_loss_kg", Unit: "kg", Missing: []Missing{}}
+	rows, err := q.Query(ctx, `SELECT t.id::text, i.id::text, i.date::text, coalesce(i.event, i.kind), t.est_loss::float8,
+			CASE WHEN u.kind='weight' THEN (t.qty_lost * u.to_base)::float8 END
+		FROM incident_impacts t JOIN incidents i ON i.id=t.incident_id LEFT JOIN units u ON u.code=t.unit
+		WHERE t.org_id=$1 AND t.deleted_at IS NULL AND i.deleted_at IS NULL AND `+costs.BatchImpactCond+`
+		ORDER BY i.date`, org, batch)
+	if err != nil {
+		return loss, kg, err
+	}
+	defer rows.Close()
+	var n, priced int
+	var sum, kgSum float64
+	var anyKg bool
+	for rows.Next() {
+		var id, inc, date, event string
+		var est, w *float64
+		if err := rows.Scan(&id, &inc, &date, &event, &est, &w); err != nil {
+			return loss, kg, err
+		}
+		n++
+		if est != nil {
+			priced++
+			sum += *est
+		} else {
+			loss.Missing = append(loss.Missing, Missing{Code: "weather_loss_unpriced", Entity: "incident", ID: inc,
+				Label: fmt.Sprintf("%s on %s: loss not estimated", event, date), FixPath: "/settings/records/incident/" + inc})
+		}
+		if w != nil {
+			anyKg = true
+			kgSum += *w
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return loss, kg, err
+	}
+	if n == 0 {
+		return loss, kg, nil
+	}
+	loss.Value, loss.Completeness = val(round(sum)), float64(priced)/float64(n)
+	if anyKg {
+		kg.Value, kg.Completeness = val(round(kgSum)), 1
+	}
+	return loss, kg, nil
 }

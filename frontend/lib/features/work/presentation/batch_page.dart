@@ -10,6 +10,7 @@ import '../../../l10n/gen/app_localizations.dart';
 import '../../../shared/data/entity_api.dart';
 import '../../../shared/widgets/mini_chart.dart';
 import '../../../shared/widgets/paged_list_view.dart' show ContentWidth, EmptyState;
+import '../../records/presentation/damage_labels.dart' show ImpactTile;
 import '../application/work_controllers.dart';
 import '../data/work_repository.dart';
 import 'task_page.dart' show workRowProvider;
@@ -92,6 +93,47 @@ class BatchWeeks extends ConsumerWidget {
   }
 }
 
+/// Weather damage on the batch, or on its fields/plots while it grew there (GET /v1/incident-impacts?crop_batch_id=).
+final batchDamageProvider = FutureProvider.autoDispose.family<List<Map<String, dynamic>>, String>((ref, id) async {
+  final key = 'batch-damage:$id';
+  Map<String, dynamic>? d;
+  try {
+    d = await ref.read(entityApiProvider).get('/v1/incident-impacts', {'crop_batch_id': id});
+    await LocalCache.putJson(key, d);
+  } catch (e) {
+    d = LocalCache.getJson<Map<String, dynamic>>(key);
+    if (d == null || !ApiException.from(e).isOffline) rethrow;
+  }
+  return [for (final x in (d['items'] as List? ?? const [])) (x as Map).cast<String, dynamic>()];
+});
+
+/// The batch's weather damage (M13-B5); nothing shown when there is none. Tapping opens the incident.
+class BatchDamage extends ConsumerWidget {
+  const BatchDamage({super.key, required this.batchId});
+  final String batchId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final rows = ref.watch(batchDamageProvider(batchId)).value;
+    if (rows == null || rows.isEmpty) return const SizedBox.shrink();
+    return Column(
+      key: const Key('batch-damage'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: Tokens.md, bottom: Tokens.sm),
+          child: Text(AppLocalizations.of(context).dmg_title, style: Theme.of(context).textTheme.titleMedium),
+        ),
+        for (final x in rows)
+          InkWell(
+            onTap: () => context.push('/settings/records/incident/${x['incident_id']}'),
+            child: ImpactTile(impact: x, showIncident: true),
+          ),
+      ],
+    );
+  }
+}
+
 /// Crop batch page (TODO 17): the batch's details (editable), its growth-stage log, and "Log stage".
 class BatchPage extends ConsumerWidget {
   const BatchPage({super.key, required this.batchId});
@@ -140,6 +182,7 @@ class BatchPage extends ConsumerWidget {
             onRefresh: () async {
               ref.invalidate(stageLogsProvider(batchId));
               ref.invalidate(batchWeeksProvider(batchId));
+              ref.invalidate(batchDamageProvider(batchId));
               ref.invalidate(workRowProvider(('crop_batches', batchId)));
               await ref.read(workRowProvider(('crop_batches', batchId)).future);
             },
@@ -161,7 +204,22 @@ class BatchPage extends ConsumerWidget {
                     ),
                   ),
                 ),
+                if ((r.json['planting_material'] as Map?)?['source'] == 'nursery')
+                  Card(
+                    child: ListTile(
+                      key: const Key('batch-from-nursery'),
+                      leading: const Icon(Icons.spa_outlined),
+                      title: Text(l.nursery_fromNursery('${(r.json['planting_material'] as Map)['qty']}')),
+                      subtitle: Text(
+                        [
+                          for (final n in ((r.json['planting_material'] as Map)['nursery'] as List? ?? const []))
+                            '${(n as Map)['code']} · ${n['qty']}',
+                        ].join(', '),
+                      ),
+                    ),
+                  ),
                 if (ref.watch(canProvider('reports.view'))) BatchWeeks(batchId: batchId),
+                if (ref.watch(canProvider('risks.view'))) BatchDamage(batchId: batchId),
                 Padding(
                   padding: const EdgeInsets.only(top: Tokens.md, bottom: Tokens.sm),
                   child: Text(l.stageLog, style: Theme.of(context).textTheme.titleMedium),

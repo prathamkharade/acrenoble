@@ -279,6 +279,12 @@ func (m *Module) export(c fiber.Ctx) error {
 			FROM trips t JOIN people p ON p.id=t.driver_id WHERE p.user_id=$1 AND t.deleted_at IS NULL ORDER BY t.planned_at`,
 		"trip_notes": `SELECT t.code, t.notes, t.received_by, t.updated_at FROM trips t WHERE (t.created_by=$1 OR t.updated_by=$1)
 			AND (t.notes <> '' OR t.received_by <> '') AND t.deleted_at IS NULL ORDER BY t.planned_at`,
+		// M13-B5: nursery batch / log notes and weather damage notes written by this member.
+		"nursery_notes": `SELECT n.code, n.notes, n.updated_at FROM nursery_batches n WHERE (n.created_by=$1 OR n.updated_by=$1) AND n.notes <> ''
+			AND n.deleted_at IS NULL UNION ALL SELECT n.code, l.notes, l.created_at FROM nursery_logs l JOIN nursery_batches n ON n.id=l.batch_id
+			WHERE l.created_by=$1 AND l.notes <> '' AND l.deleted_at IS NULL ORDER BY 3`,
+		"impact_notes": `SELECT x.target_type, x.notes, x.updated_at FROM incident_impacts x WHERE (x.created_by=$1 OR x.updated_by=$1) AND x.notes <> ''
+			AND x.deleted_at IS NULL ORDER BY x.updated_at`,
 		"push_devices":    `SELECT platform, created_at, last_seen_at FROM push_devices WHERE user_id=$1 ORDER BY created_at`,
 		"notify_prefs":    `SELECT notify_prefs FROM users WHERE id=$1`,
 		"alerts_assigned": `SELECT al.rule, al.title, al.status, al.opened_at, al.resolved_at FROM alerts al WHERE al.assignee_id=$1 ORDER BY al.opened_at`,

@@ -164,14 +164,20 @@ var entities = []*entity{
 			{name: "kind", k: kEnum, opts: []string{"accident", "theft", "fire", "flood", "weather", "spill", "outbreak", "power", "other"}},
 			{name: "severity", k: kEnum, opts: []string{"low", "medium", "high", "critical"}}, {name: "description", k: kText, max: 4000},
 			{name: "loss", k: kNum}, {name: "actions", k: kText, max: 4000}, {name: "asset_id", k: kRef, table: "assets"},
-			{name: "risk_id", k: kRef, table: "risks"}, {name: "closed", k: kBool}},
+			{name: "risk_id", k: kRef, table: "risks"}, {name: "closed", k: kBool},
+			// M13-B5 weather damage: the event and the days it covered (weather_daily); impacts via /incidents/:id/impacts
+			{name: "event", k: kEnum, opts: []string{"frost", "hail", "heat", "cold", "flood", "drought", "wind", "cyclone", "lightning", "heavy_rain"}},
+			{name: "start_on", k: kDate}, {name: "end_on", k: kDate}},
 		required: []string{"date", "kind"},
 		todayCol: "date",
 		sorts:    map[string]listquery.Field{"date": f("t.date", tTime), "updated_at": updated},
 		defSort:  "-date",
 		filters: map[string]listquery.Field{"kind": f("t.kind", tText), "severity": f("t.severity", tText), "closed": f("t.closed", tBool),
-			"date": f("t.date", tTime), "asset_id": f("t.asset_id", tUUID)},
-		money: []string{"loss"},
+			"date": f("t.date", tTime), "asset_id": f("t.asset_id", tUUID), "event": f("t.event", tText)},
+		money: []string{"loss", "impact_loss"},
+		extra: `jsonb_build_object('impact_count', (SELECT count(*) FROM incident_impacts x WHERE x.incident_id=t.id AND x.deleted_at IS NULL),
+			'impact_loss', (SELECT sum(x.est_loss) FROM incident_impacts x WHERE x.incident_id=t.id AND x.deleted_at IS NULL))`,
+		after: incidentAfter,
 	},
 }
 
