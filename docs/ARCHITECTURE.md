@@ -77,3 +77,4 @@ recover → request id → logger (no PII) → helmet → CORS → global rate l
 | 12 | Caddy over nginx | automatic HTTPS, HTTP/3, tiny config | — |
 | 13 | Hive CE for offline cache/outbox | pure Dart, IndexedDB on web, no sqlite wasm download | need relational offline queries → drift |
 | 14 | RustFS for local S3 | MinIO community images withdrawn (2026) | — |
+| 15 | Ledger posted by deferred DB triggers (`ledger_sync_*` at commit), not by calls in each handler | one place covers every money write (handlers, approvals, jobs, seed); same transaction; idempotent backfill and drift check for free | posting rules need data the DB does not hold → move to Go with an outbox |

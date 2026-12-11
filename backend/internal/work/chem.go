@@ -193,7 +193,8 @@ func checkPHI(ctx context.Context, tx pgx.Tx, org, id uuid.UUID, at time.Time) e
 		map[string]string{"due_at": "phi_active", "safe_from": safe, "product": product, "sprayed_on": sprayed.Format("2006-01-02")})
 }
 
-// checkREI blocks other work on an overlapping place before the spray's re-entry interval ends.
+// checkREI blocks other work on an overlapping place before the spray's re-entry interval ends. A task on an
+// animal group with no field-level place is not in the field (RULES §3).
 func checkREI(ctx context.Context, tx pgx.Tx, org, id uuid.UUID, at time.Time) error {
 	var product string
 	var until time.Time
@@ -201,6 +202,10 @@ func checkREI(ctx context.Context, tx pgx.Tx, org, id uuid.UUID, at time.Time) e
 		FROM activities h, activities s LEFT JOIN catalog_items ci ON ci.id = (s.chem->>'product_id')::uuid
 		WHERE h.id=$1 AND s.org_id=$2 AND s.id<>h.id AND s.deleted_at IS NULL AND s.status='done' AND s.done_at IS NOT NULL
 		  AND s.chem ? 'product_id' AND jsonb_typeof(s.chem->'rei_hours')='number'
+		  -- work on an animal group placed only at farm level happens at the group's shed or pasture, not in the
+		  -- sprayed field (M13-B1 e2e: feeding the herd was refused for 24 h after any spray on the farm)
+		  AND NOT (h.animal_group_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM activity_places hp WHERE hp.activity_id = h.id
+		      AND (hp.block_id IS NOT NULL OR hp.field_id IS NOT NULL OR hp.plot_id IS NOT NULL OR hp.plant_id IS NOT NULL)))
 		  AND s.done_at <= $3 AND $3 < s.done_at + make_interval(hours => (s.chem->>'rei_hours')::numeric::int)
 		  AND `+overlap+` ORDER BY 2 DESC LIMIT 1`, id, org, at).Scan(&product, &until)
 	if errors.Is(err, pgx.ErrNoRows) {

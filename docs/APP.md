@@ -817,6 +817,31 @@ supervisor transport/nursery/visitors view+create).
   a fresh provider container (session_scope_test); (2) floating buttons' default hero tags clashed when leaving the
   shell (debug assertion; fab_hero_test; `heroTag: null` on all 18). The e2e script's limit is now 20 min (runs ~15).
   Checks: Go all + vet; Flutter 3706 + analyze clean; Android e2e green ×3. Open TODOs: none.
+- **M13-B1 done (2026-12-11)**: double-entry ledger. Migration 0033: accounts (IN template seeded on first use,
+  system accounts renamable not deletable, `exp:<category>` accounts on first use), journal_entries/lines (immutable,
+  balanced, reversal-only, `J<yy>-NNNNN`), fiscal_periods with lock, purchases.received_on/paid_direct. Posting is done
+  by deferred DB triggers at commit (`ledger_sync_<table>` → `ledger_post`, one live entry per source: edits reverse
+  and re-post) for purchases, sales, sale returns, payments, expenses, worker ledger, stock moves and assets; nightly
+  depreciation + `ledger_mismatch` alert (`ledger_drift`); locked period → 409 `period_locked`. `internal/ledger`:
+  accounts, manual journals (approval kind `journal`) + reverse, periods, trial balance / P&L / balance sheet /
+  account ledger / cash & bank book, CSV + Tally XML export, backfill (`POST /v1/ledger/backfill`, `app
+  ledger-backfill`). Module `ledger` (Partner/Manager/Accountant all, Viewer view; amounts need see_money). Flutter:
+  Money → Books (Reports, Journal + new journal, Accounts, Periods, export, repair) + account ledger page; en + hi.
+  As built vs plan (RULES §17 updated): triggers instead of a Go call per handler (ARCHITECTURE decision 15); purchases
+  go to stock at the total incl. tax (stock reconciles with the stock module; input_tax kept for later); one `workers`
+  account with a per-person sub-ledger. Journal lines carrying worker money are personal data: column comments,
+  `users.export` (journal_lines_worker, journals_written), DATA_CATALOG row.
+  Checks: `TestLedgerB1` (every money flow posts balanced entries, reports agree, rebuild + backfill twice = same
+  books, locked period refuses back-dated writes, approval, access, drift alert + repair); every API e2e test now
+  ends with `checkLedger` (trial balance 0, no drift, for every org) — all green. Go all + vet; govulncheck clean
+  after `golang.org/x/net` v0.64.0 + `toolchain go1.27.5` (new stdlib/x/net advisories). Flutter 4035 + analyze
+  clean; screen matrix +12 Books screens/dialogs × 9 sizes × 3 text scales (found and fixed: report picker and
+  account-type picker overflowing, long amounts eating the row on 320 px at ×1.5, period buttons beside the dates).
+  Android e2e green with 3 new Books steps (trial balance balanced, manual journal through the UI, close the year →
+  back-dated expense 409 → reopen). The e2e found a pre-existing bug, fixed: a spray's re-entry interval blocked any
+  farm-level task, so the herd could not be fed for 24 h after a spray anywhere on the farm; group tasks without a
+  field-level place are now not blocked (field work still is; regression in TestLivestockFeedB4; RULES §3).
+  Open TODOs: none. Next: **M13-B2** (loans & finance records).
 - Before launch (owner): buy the India VPS, follow DEPLOYMENT.md, set
   `DEMO_ENABLED/DEMO_PASSWORD`, make the Play upload key, fill the Play forms from STORE.md.
 - M11 follow-up (2026-12-08): Lighthouse run (results in FRONTEND.md#web-performance): app perf 0 → mobile 58 /

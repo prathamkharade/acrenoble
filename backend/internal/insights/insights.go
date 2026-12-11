@@ -271,6 +271,10 @@ func (m *Module) recompute(c fiber.Ctx) error {
 // RunOrg recomputes batch facts (batches of this and last year, and every unclosed one), field facts for this year,
 // then the alert rules.
 func RunOrg(ctx context.Context, q db.Querier, org uuid.UUID) error {
+	// M13: post the straight-line depreciation of every completed month before the alert rules look at the ledger
+	if _, err := q.Exec(ctx, `SELECT ledger_depreciate($1, org_today($1))`, org); err != nil {
+		return err
+	}
 	year := time.Now().Year()
 	type ent struct {
 		id   uuid.UUID

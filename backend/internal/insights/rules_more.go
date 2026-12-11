@@ -3,6 +3,7 @@ package insights
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -218,6 +219,24 @@ func attendanceRule(ctx context.Context, q db.Querier, org uuid.UUID, th Thresho
 			return found{Rule: "attendance_missing", Key: d, Severity: "low", Entity: "attendance", Module: "attendance",
 				Title: "No attendance recorded for " + d, Params: map[string]any{"date": d, "workers": n}}, nil
 		})
+}
+
+// ledgerRule (RULES §17): the books must reconcile with the records they are posted from. ledger_drift counts
+// source events whose live journal entry differs from what the record says (posting nothing); the trial
+// balance must be zero. Either opens ledger_mismatch; "Backfill" in Accounts repairs drift.
+func ledgerRule(ctx context.Context, q db.Querier, org uuid.UUID, _ Thresholds) ([]found, error) {
+	var drift int
+	var diff float64
+	if err := q.QueryRow(ctx, `SELECT ledger_drift($1), (SELECT coalesce(sum(l.debit - l.credit), 0)::float8 FROM journal_lines l
+		JOIN journal_entries e ON e.id = l.entry_id WHERE l.org_id = $1 AND e.status = 'posted')`, org).Scan(&drift, &diff); err != nil {
+		return nil, err
+	}
+	if drift == 0 && math.Abs(diff) < 0.005 {
+		return nil, nil
+	}
+	return []found{{Rule: "ledger_mismatch", Key: "books", Severity: "high", Module: "ledger",
+		Title:  fmt.Sprintf("Books out of step with records (%d records, difference %s)", drift, num(round(diff))),
+		Params: map[string]any{"records": drift, "difference": round(diff)}}}, nil
 }
 
 // workerBalanceRule: the farm owes an active worker more than WorkerOwedDays days' wage.

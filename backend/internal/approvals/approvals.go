@@ -27,7 +27,7 @@ import (
 )
 
 // Kinds an approval rule can cover.
-var Kinds = []string{"purchase", "asset_purchase", "payment", "expense", "worker_advance", "chemical_application", "sale_discount"}
+var Kinds = []string{"purchase", "asset_purchase", "payment", "expense", "worker_advance", "chemical_application", "sale_discount", "journal"}
 
 // Applier posts (approved) or releases (rejected) the effect of a decided request.
 type Applier func(ctx context.Context, tx pgx.Tx, org, entityID, by uuid.UUID, approved bool) error

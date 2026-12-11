@@ -24,6 +24,8 @@ import '../features/harvest/presentation/lot_trace_page.dart' deferred as lot_tr
 import '../features/harvest/presentation/recall_page.dart' deferred as recall;
 import '../features/insights/presentation/ask_page.dart' deferred as ask;
 import '../features/insights/presentation/insights_page.dart' deferred as insights;
+import '../features/ledger/presentation/account_ledger_page.dart' deferred as account_ledger;
+import '../features/ledger/presentation/books_page.dart' deferred as books;
 import '../features/livestock/presentation/animal_page.dart' deferred as animal_page;
 import '../features/livestock/presentation/group_page.dart' deferred as group_page;
 import '../features/livestock/presentation/livestock_page.dart' deferred as livestock;
@@ -184,6 +186,24 @@ final routerProvider = Provider<GoRouter>((ref) {
                       payment_form.loadLibrary,
                       () => payment_form.PaymentFormPage(paymentId: s.uri.queryParameters['id']),
                     ),
+                  ),
+                  GoRoute(
+                    path: 'books',
+                    builder: (_, _) => DeferredPage(books.loadLibrary, () => books.BooksPage()),
+                    routes: [
+                      GoRoute(
+                        path: 'account/:id',
+                        builder: (_, s) => DeferredPage(
+                          account_ledger.loadLibrary,
+                          () => account_ledger.AccountLedgerPage(
+                            accountId: s.pathParameters['id']!,
+                            name: s.uri.queryParameters['name'],
+                            from: s.uri.queryParameters['from'],
+                            to: s.uri.queryParameters['to'],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   GoRoute(
                     path: 'worker/:id',

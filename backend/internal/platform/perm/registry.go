@@ -45,6 +45,7 @@ var Registry = []Module{
 	{"payments", "money", crudApp, true},
 	{"budgets", "money", crud, true},
 	{"finance_records", "money", crud, true},
+	{"ledger", "money", []string{View, Create, Edit, Approve, Export}, true}, // M13: accounts, journals, periods, reports
 	{"people", "people", crud, false},
 	{"attendance", "people", crud, false},
 	{"worker_money", "people", crudApp, true},
@@ -133,7 +134,7 @@ func except(codes []string, drop ...string) []string {
 
 var (
 	fieldMods = []string{"catalog", "structure", "plants", "crops", "observations", "activities", "harvest", "attendance", "weather", "tests", "waste", "ecology", "risks"}
-	moneyMods = []string{"purchases", "sales", "expenses", "payments", "budgets", "finance_records", "worker_money", "parties"}
+	moneyMods = []string{"purchases", "sales", "expenses", "payments", "budgets", "finance_records", "worker_money", "parties", "ledger"}
 	allMods   = func() []string {
 		var k []string
 		for _, m := range Registry {

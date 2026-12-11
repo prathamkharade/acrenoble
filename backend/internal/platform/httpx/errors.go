@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-playground/validator/v10"
 	"github.com/gofiber/fiber/v3"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type APIError struct {
@@ -47,12 +48,30 @@ func ErrorHandler(log *slog.Logger) fiber.ErrorHandler {
 		case errors.As(err, &ae):
 		case errors.As(err, &fe):
 			ae = Err(fe.Code, codeFor(fe.Code), fe.Message)
+		case ledgerErr(err) != nil:
+			ae = ledgerErr(err)
 		default:
 			log.Error("unhandled error", "err", err, "path", c.Path(), "request_id", c.RequestID())
 			ae = Err(500, "internal", "Something went wrong")
 		}
 		return c.Status(ae.Status).JSON(fiber.Map{"error": ae})
 	}
+}
+
+// ledgerErr maps the ledger's database errors (migration 0033), which can surface at COMMIT from any money
+// write, to API errors.
+func ledgerErr(err error) *APIError {
+	var pe *pgconn.PgError
+	if !errors.As(err, &pe) {
+		return nil
+	}
+	switch pe.Code {
+	case "AN001":
+		return Err(409, "period_locked", "That date is in a closed accounting period")
+	case "AN002", "AN004":
+		return Err(409, "journal_immutable", "Posted journal entries cannot be changed; post a reversal")
+	}
+	return nil
 }
 
 func codeFor(status int) string {

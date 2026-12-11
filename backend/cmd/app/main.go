@@ -26,8 +26,10 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"app/internal/config"
+	"app/internal/ledger"
 	"app/internal/platform/audit"
 	"app/internal/platform/db"
 	"app/internal/platform/kit"
@@ -119,6 +121,23 @@ func run(cmd string) error {
 			return fmt.Errorf("set DEMO_PASSWORD (12+ characters) first")
 		}
 		return server.DemoReset(ctx, d)
+	case "ledger-backfill": // M13-B1: post every org's missing or stale journal entries (idempotent)
+		rows, err := d.DB.Query(ctx, `SELECT id FROM orgs ORDER BY created_at`)
+		if err != nil {
+			return err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			n, err := ledger.Backfill(ctx, d.DB, id)
+			if err != nil {
+				return fmt.Errorf("org %s: %w", id, err)
+			}
+			log.Info("ledger backfill", "org", id, "changed", n)
+		}
+		return nil
 	case "worker":
 		w, err := buildWorker(d)
 		if err != nil {

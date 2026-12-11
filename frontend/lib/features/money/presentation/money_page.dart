@@ -85,6 +85,15 @@ class _MoneyPageState extends ConsumerState<MoneyPage> with TickerProviderStateM
     return Scaffold(
       appBar: AppBar(
         title: Text(l.money),
+        actions: [
+          if (ref.watch(canProvider('ledger.view')) && ref.watch(seeMoneyProvider))
+            IconButton(
+              key: const Key('money-books'),
+              tooltip: l.bk_books,
+              icon: const Icon(Icons.menu_book_outlined),
+              onPressed: () => context.push('/money/books'),
+            ),
+        ],
         bottom: tabs.isEmpty
             ? null
             : TabBar(

@@ -17,6 +17,7 @@ const ruleKinds = [
   'worker_advance',
   'chemical_application',
   'sale_discount',
+  'journal',
 ];
 
 String ruleKindLabel(AppLocalizations l, String k) => switch (k) {
@@ -27,6 +28,7 @@ String ruleKindLabel(AppLocalizations l, String k) => switch (k) {
   'worker_advance' => l.ruleKind_worker_advance,
   'chemical_application' => l.ruleKind_chemical_application,
   'sale_discount' => l.ruleKind_sale_discount,
+  'journal' => l.ruleKind_journal,
   _ => k,
 };
 

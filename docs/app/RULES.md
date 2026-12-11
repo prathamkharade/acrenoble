@@ -60,7 +60,9 @@ Core formulas (per batch/field/plot/plant, season or year; units normalised via 
 - Plant yield ≥ 40 % below its own 3-season average (needs ≥ 2 seasons), or below the plot's 10th percentile.
 - Plot/field yield per plant or per acre ≥ 25 % below last year or below peers of the same crop and variety.
 - Input use per acre > 150 % of the batch median or the catalogue maximum dose; repeated disease on the same plant (≥ 3 seasons).
-- Harvest scheduled inside the PHI window after a spray; re-entry before REI.
+- Harvest scheduled inside the PHI window after a spray; re-entry before REI. A task on an animal group placed only
+  at farm level (feeding, milking, vaccinating in the shed) is not in the sprayed field and is not blocked by its REI
+  (since M13-B1); the same task with a field, block, plot or plant on that place is.
 - Stock below minimum, expiry within 30 days, negative stock; budget > 90 % / > 100 %.
 - Task overdue; no attendance recorded by 6 pm; worker balance owed > N days' wage.
 - Maintenance due (hours/days); warranty/insurance/certificate/document expiry within 30 days; soil/water test due.
@@ -295,13 +297,29 @@ The code is public, so security must never depend on it being secret.
 
 
 ## 17. Business & site (M13, planned 2026-12-11)
-- **Ledger is derived, never typed twice**: every money write calls `ledger.Post(tx, source, lines)` in the same
-  transaction; source (entity, id, event) is unique so retries and the backfill are idempotent. Edits to a source
+- **Ledger is derived, never typed twice** (built M13-B1): every money write is posted in its own transaction by
+  deferred triggers (`ledger_sync_<table>` → `ledger_post`, BACKEND.md "Ledger"); one live entry per source (entity,
+  id, event), so retries and the backfill are idempotent. Edits to a source
   post a reversal + new entry. Users only type manual journals (approval kind `journal`). Totals shown elsewhere
   (cash book, receivables, budgets) must reconcile with the ledger; a nightly check raises `ledger_mismatch`.
-- Accrual basis: purchase received → Dr stock/expense, Dr input tax, Cr AP; paid → Dr AP, Cr cash/bank. Sale
-  confirmed → Dr AR, Cr income, Cr output tax; returns reverse. Wages earned → Dr wages, Cr wages payable; advances →
-  Dr worker advance (party sub-ledger). Depreciation monthly job (straight line from assets.useful_life_y).
+- Accrual basis (as built): purchase received → Dr stock (Dr fixed assets for an asset purchase) / Cr payables at the
+  purchase total **incl. tax** (the stock module values stock at cost incl. tax, so issues credit stock at the same
+  cost and the stock account reconciles; `input_tax` stays for GST-registered farms later); paid on the purchase →
+  Dr payables / Cr cash. Sale confirmed/paid → Dr receivables / Cr sales at subtotal − discount; freight paid by the
+  farm → Dr freight / Cr the transporter's payables (cash when none); a return → Dr sales returns / Cr receivables at
+  its credit; a cancelled sale reverses its entries and its returns'. Payment → cash (method cash or none) or bank
+  (bank/upi/cheque); allocations to purchases hit payables, to sales receivables; the unallocated rest goes to
+  receivables for a buyer or a refund, payables for everyone else. Expense → its category account (`exp:<id>`, cost
+  target kept) / Cr cash, bank or payables (method credit). Worker money → one `workers` account with a per-person
+  sub-ledger, moved by `effect`: the other side is wages (earned, bonus), cash/bank (paid, advance, loan,
+  repayment) or worker adjustments (deduction, adjustment). Stock at move cost: issue Dr inputs used / Cr stock
+  (return the reverse), damage/adjust-out → stock loss, adjust-in → stock gain, a manual purchase_in → opening
+  balances; produce (lots, sales) and transfers are not valued. An asset entered with a cost outside a purchase →
+  Dr fixed assets / Cr opening balances. Depreciation: straight line `cost / (useful_life_y × 12)` per completed
+  month from the purchase month, capped at cost, stopped when sold/scrapped, posted by the nightly insights job;
+  locked months are left alone; deleting the asset reverses it. Pending/rejected records post nothing.
+- Periods: a posting (or a reversal) dated in a locked fiscal period is refused (409 `period_locked`); periods do not
+  overlap; reports read posted entries; the balance sheet shows profit not yet closed as equity.
 - **Loans**: EMI reducing = standard annuity, rounded to the currency's minor unit with the last installment
   absorbing rounding; a payment pays overdue interest first, then principal, oldest first; prepayment reduces
   tenure by default (option: reduce EMI). Overdue alert after 1 day; reminder 7 days before due.

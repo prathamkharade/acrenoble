@@ -219,4 +219,20 @@ func TestLivestockFeedB4(t *testing.T) {
 	// ---- delete
 	req(a, "DELETE", "/v1/grazing-moves/"+g2["id"].(string), nil, 204)
 	req(a, "GET", "/v1/grazing-moves/"+g2["id"].(string), nil, 404)
+
+	// ---- a spray's re-entry interval keeps people out of the sprayed field, not away from the herd in its shed
+	// (M13-B1 Android e2e: feeding was refused with rei_active for 24 h after any spray on the farm)
+	var product string
+	require.NoError(t, d.DB.QueryRow(ctx, `INSERT INTO catalog_items(kind, name, attrs, reg_status, status)
+		VALUES ('pesticide','Shedsafe 5% EC','{"phi_days":7,"rei_hours":24}','registered','approved') RETURNING id::text`).Scan(&product))
+	sp := req(a, "POST", "/v1/activities", map[string]any{"field_id": field["id"], "type": lookup("activity_type", "spray"), "title": "Spray",
+		"chem": map[string]any{"product_id": product, "dose": 1}}, 201)
+	req(a, "PATCH", "/v1/activities/"+sp["id"].(string), map[string]any{"status": "done", "version": sp["version"],
+		"chem": map[string]any{"product_id": product, "dose": 1, "ppe_confirmed": true, "phi_days": 7, "rei_hours": 24}}, 200)
+	req(a, "POST", "/v1/activities", map[string]any{"animal_group_id": herd["id"], "status": "done",
+		"inputs": []any{map[string]any{"item_id": conc["id"], "qty": 1}}}, 201)
+	out = req(a, "POST", "/v1/activities", map[string]any{"field_id": field["id"], "type": feeding, "title": "Cut fodder", "status": "done"}, 422)
+	require.Equal(t, "rei_active", fields(out)["status"], "work in the sprayed field is still refused")
+	out = req(a, "POST", "/v1/activities", map[string]any{"field_id": field["id"], "animal_group_id": herd["id"], "status": "done"}, 422)
+	require.Equal(t, "rei_active", fields(out)["status"], "the herd taken into the sprayed field is refused too")
 }

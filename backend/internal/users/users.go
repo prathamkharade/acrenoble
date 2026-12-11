@@ -258,6 +258,11 @@ func (m *Module) export(c fiber.Ctx) error {
 		// M12-B2: reasons this member gave for selling / culling an animal inside its meat withdrawal.
 		"animal_withdrawal_overrides": `SELECT a.tag, a.status, a.exit_on, a.withdrawal_override, a.updated_at FROM animals a
 			WHERE a.updated_by=$1 AND a.withdrawal_override<>'' AND a.deleted_at IS NULL ORDER BY a.exit_on`,
+		// M13-B1: this person's lines in the books (worker sub-ledger) and the manual journals this member wrote.
+		"journal_lines_worker": `SELECT e.date, e.no, e.narration, l.debit, l.credit FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id
+			JOIN people p ON p.id=l.person_id WHERE p.user_id=$1 AND e.status='posted' ORDER BY e.date, e.no`,
+		"journals_written": `SELECT e.date, e.no, e.narration, e.status, e.created_at FROM journal_entries e
+			WHERE e.created_by=$1 AND e.source_entity='journal' ORDER BY e.date, e.no`,
 		"push_devices":    `SELECT platform, created_at, last_seen_at FROM push_devices WHERE user_id=$1 ORDER BY created_at`,
 		"notify_prefs":    `SELECT notify_prefs FROM users WHERE id=$1`,
 		"alerts_assigned": `SELECT al.rule, al.title, al.status, al.opened_at, al.resolved_at FROM alerts al WHERE al.assignee_id=$1 ORDER BY al.opened_at`,

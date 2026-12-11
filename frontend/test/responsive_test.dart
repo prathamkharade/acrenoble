@@ -37,6 +37,9 @@ import 'package:app/features/harvest/presentation/sale_page.dart';
 import 'package:app/features/insights/data/insights_repository.dart';
 import 'package:app/features/insights/presentation/ask_page.dart';
 import 'package:app/features/insights/presentation/insights_page.dart';
+import 'package:app/features/ledger/data/ledger_repository.dart';
+import 'package:app/features/ledger/presentation/account_ledger_page.dart';
+import 'package:app/features/ledger/presentation/books_page.dart';
 import 'package:app/features/livestock/presentation/animal_page.dart';
 import 'package:app/features/livestock/presentation/group_page.dart';
 import 'package:app/features/livestock/presentation/livestock_page.dart';
@@ -691,6 +694,74 @@ const _sizes = <String, Size>{
   'desktop 1920×1080': Size(1920, 1080),
 };
 
+// M13-B1: the books, with long account names and large amounts
+const _acctLong = 'Workers: advances less wages due (seasonal pickers, contract gang)';
+Map<String, dynamic> _acct(String id, String code, String name, String type, num bal, {String? key}) => {
+  'id': id, 'account_id': id, 'code': code, 'name': name, 'type': type, 'system_key': key, 'active': true, 'version': 1,
+  'balance': bal, 'debit': bal > 0 ? bal : 0, 'credit': bal < 0 ? -bal : 0,
+};
+final _accts = [
+  _acct('a1', '1100', 'Cash in hand', 'asset', 125000.5, key: 'cash'),
+  _acct('a2', '1400', _acctLong, 'asset', 98765432.25, key: 'workers'),
+  _acct('a3', '2100', 'Payables (suppliers)', 'liability', 1234567.0, key: 'ap'),
+  _acct('a4', '3100', "Owner's capital", 'equity', 500000, key: 'capital'),
+  _acct('a5', '4100', 'Sales of produce', 'income', 2750000, key: 'sales'),
+  _acct('a6', '6001', 'Diesel and lubricants for the tractor and pump sets', 'expense', 84000),
+];
+List<Map<String, dynamic>> _lines(int n) => [
+  for (var i = 0; i < n; i++)
+    {'entry_id': 'e$i', 'no': 'J26-0000$i', 'date': '2026-11-${(i % 28 + 1).toString().padLeft(2, '0')}',
+     'narration': 'Purchase received INV-2026-11-$i from a supplier with a long name', 'source_entity': 'purchases',
+     'source_id': 'p$i', 'debit': i.isEven ? 123456.78 : 0, 'credit': i.isOdd ? 98765.43 : 0, 'balance': 1234567.89 - i,
+     'party_name': 'Shri Ganesh Agro Kendra and Fertiliser Depot', 'person_name': null},
+];
+Map<String, dynamic> _book(String id) =>
+    {'account': _accts.first, 'opening': 1000, 'closing': 1234567.89, 'lines': _lines(6), 'total_debit': 1, 'total_credit': 2};
+
+class _Ledger extends LedgerRepository {
+  _Ledger() : super(Dio());
+  @override
+  Future<List<Json>> accounts() async => _accts;
+  @override
+  Future<List<Json>> periods() async => [
+    {'id': 'fp1', 'name': 'FY 2026-27', 'from_on': '2026-04-01', 'to_on': '2027-03-31', 'locked_at': null, 'version': 1},
+    {'id': 'fp2', 'name': 'FY 2025-26', 'from_on': '2025-04-01', 'to_on': '2026-03-31', 'locked_at': '2026-05-10T10:00:00Z', 'version': 2},
+  ];
+  @override
+  Future<PageData<Json>> journals(ListQuery q, String? cursor) async => PageData([
+    for (var i = 0; i < 6; i++)
+      {'id': 'j$i', 'no': 'J26-0000$i', 'date': '2026-11-0${i + 1}', 'narration': 'Owner puts money in for the new borewell and pump',
+       'source_entity': i == 0 ? 'journal' : 'sales', 'status': i == 1 ? 'pending' : 'posted', 'amount': 1234567.5,
+       'reverses': null, 'reversed_by': null},
+  ]);
+  @override
+  Future<Json> journal(String id) async => {
+    'id': id, 'no': 'J26-00000', 'date': '2026-11-01', 'narration': 'Owner puts money in for the new borewell and pump',
+    'source_entity': 'journal', 'status': 'posted', 'reverses': null, 'reversed_by': null,
+    'lines': [
+      {'account_code': '1110', 'account_name': 'Bank and UPI', 'debit': 1234567.5, 'credit': 0, 'party_name': null, 'memo': ''},
+      {'account_code': '3100', 'account_name': _acctLong, 'debit': 0, 'credit': 1234567.5,
+       'party_name': 'Shri Ganesh Agro Kendra and Fertiliser Depot', 'memo': 'capital'},
+    ],
+  };
+  @override
+  Future<Json> report(String name, {String? from, String? to}) async => switch (name) {
+    'trial-balance' => {
+      'rows': [for (final a in _accts) {...a, 'closing_debit': a['debit'], 'closing_credit': a['credit']}],
+      'total_debit': 99999999.75, 'total_credit': 99999999.75, 'difference': 0,
+    },
+    'profit-loss' => {
+      'income': [_accts[4]], 'expenses': [_accts[5]], 'total_income': 2750000, 'total_expenses': 84000, 'net_profit': -2666000,
+    },
+    'balance-sheet' => {
+      'assets': _accts.sublist(0, 2), 'liabilities': [_accts[2]], 'equity': [_accts[3]], 'profit_to_date': 2666000,
+      'total_assets': 98890432.75, 'total_liabilities': 1234567, 'total_equity': 3166000, 'difference': 12.5,
+    },
+    'cash-book' => {'books': [_book('a1'), _book('a2')]},
+    _ => _book('a1'),
+  };
+}
+
 Future<void> _pump(WidgetTester t, Size size, Widget page, {double scale = 1, String lang = 'en'}) async {
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
@@ -702,6 +773,7 @@ Future<void> _pump(WidgetTester t, Size size, Widget page, {double scale = 1, St
         farmRepositoryProvider.overrideWithValue(_Farm()),
         stockRepositoryProvider.overrideWithValue(_Stock()),
         moneyRepositoryProvider.overrideWithValue(_Money()),
+        ledgerRepositoryProvider.overrideWithValue(_Ledger()),
         harvestRepositoryProvider.overrideWithValue(_Harvest()),
         assetsRepositoryProvider.overrideWithValue(_Assets()),
         recordsRepositoryProvider.overrideWithValue(_Records()),
@@ -868,6 +940,19 @@ void main() {
     // M12-B6: every livestock form and dialog
     for (final f in _livestockForms.entries) f.key: f.value.page,
     'Withdrawal reason dialog': () => const _DialogHost(),
+    // M13-B1: books — every tab, report, dialog and the account ledger
+    'Books: trial balance': () => const BooksPage(),
+    'Books: profit and loss': () => const BooksPage(),
+    'Books: balance sheet': () => const BooksPage(),
+    'Books: cash book': () => const BooksPage(),
+    'Books: journal': () => const BooksPage(),
+    'Books: journal entry': () => const BooksPage(),
+    'Books: new journal': () => const BooksPage(),
+    'Books: accounts': () => const BooksPage(),
+    'Books: account dialog': () => const BooksPage(),
+    'Books: periods': () => const BooksPage(),
+    'Books: add period': () => const BooksPage(),
+    'Account ledger': () => const AccountLedgerPage(accountId: 'a2', name: '1400 $_acctLong'),
     // M10c-B9: the last two pages outside the matrix
     'Settings': () => const SettingsPage(),
     'Files': () => const MediaPage(),
@@ -877,6 +962,7 @@ void main() {
       for (final (scale, lang) in [(1.0, 'en'), (1.5, 'en'), (1.3, 'hi')]) {
         testWidgets('${p.key} · ${s.key} · text ×$scale · $lang', (t) async {
           await _pump(t, s.value, p.value(), scale: scale, lang: lang);
+          if (p.key.startsWith('Books')) await _books(t, p.key.substring(7));
           if (p.key == 'Record') {
             // choose Spray: product, dose and PPE appear
             await t.tap(find.byKey(const Key('record-type')));
@@ -1824,4 +1910,81 @@ class _Entity extends EntityApi {
   Future<rf.FieldOptions> lookups(String list, String lang) async => const [('l1', _long)];
   @override
   Future<rf.FieldOptions> members() async => const [('u1', _long)];
+}
+
+// Drives the Books page to the state named in the matrix and checks its main control can be reached.
+Future<void> _books(WidgetTester t, String what) async {
+  Future<void> tap(Finder f) async {
+    await t.ensureVisible(f);
+    await t.pumpAndSettle();
+    await t.tap(f);
+    await t.pumpAndSettle();
+  }
+
+  // lazy lists: scroll the innermost scrollable until the widget is built and on screen
+  Future<void> reach(Finder f) async {
+    if (f.evaluate().isEmpty) {
+      final lists = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).hitTestable();
+      await t.scrollUntilVisible(f, 150, scrollable: lists.last);
+    }
+    await t.ensureVisible(f);
+    await t.pumpAndSettle();
+  }
+
+  Future<void> tab(String key) => tap(find.byKey(Key('books-tab-$key')));
+  Future<void> report(String key) async {
+    await tap(find.byKey(const Key('books-report')));
+    await t.tap(find.byKey(Key('report-$key')).last);
+    await t.pumpAndSettle();
+  }
+
+  switch (what) {
+    case 'trial balance':
+      expect(find.byKey(const Key('tb-1400')), findsOneWidget);
+      await t.ensureVisible(find.byKey(const Key('books-difference')));
+    case 'profit and loss':
+      await report('pl');
+      await t.ensureVisible(find.byKey(const Key('books-net')));
+    case 'balance sheet':
+      await report('bs');
+      await t.ensureVisible(find.byKey(const Key('books-difference')));
+    case 'cash book':
+      await report('cash');
+    case 'journal':
+      await tab('journal');
+      expect(find.byKey(const Key('journal-J26-00000')), findsOneWidget);
+      expect(find.byKey(const Key('books-add-journal')).hitTestable(), findsOneWidget);
+    case 'journal entry':
+      await tab('journal');
+      await tap(find.byKey(const Key('journal-J26-00000')));
+      await reach(find.byKey(const Key('journal-reverse')));
+      expect(find.byKey(const Key('journal-reverse')).hitTestable(), findsOneWidget);
+    case 'new journal':
+      await tab('journal');
+      await tap(find.byKey(const Key('books-add-journal')));
+      await reach(find.byKey(const Key('journal-add-line')));
+      await tap(find.byKey(const Key('journal-add-line')));
+      await reach(find.byKey(const Key('journal-account-2')));
+      expect(find.byKey(const Key('journal-save')).hitTestable(), findsOneWidget);
+    case 'accounts':
+      await tab('accounts');
+      await reach(find.byKey(const Key('account-1400')));
+    case 'account dialog':
+      await tab('accounts');
+      await reach(find.byKey(const Key('account-6001')));
+      await tap(find.byKey(const Key('account-6001')));
+      await tap(find.byKey(const Key('account-edit')));
+      await t.ensureVisible(find.byKey(const Key('account-save')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('account-save')).hitTestable(), findsOneWidget);
+    case 'periods':
+      await tab('periods');
+      expect(find.byKey(const Key('period-lock-FY 2026-27')).hitTestable(), findsOneWidget);
+    case 'add period':
+      await tab('periods');
+      await tap(find.byKey(const Key('books-add-period')));
+      await t.ensureVisible(find.byKey(const Key('period-save')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('period-save')).hitTestable(), findsOneWidget);
+  }
 }

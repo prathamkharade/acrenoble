@@ -17,6 +17,9 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
 	"app/internal/config"
@@ -49,7 +52,35 @@ func setup(t *testing.T) (*fiber.App, *kit.Deps) {
 	keys, err := secure.NewKeyring(cfg.DataEncKey, cfg.DataIndexKey)
 	require.NoError(t, err)
 	d := &kit.Deps{Cfg: cfg, DB: pool, Log: log, Keys: keys, Tokens: token.NewIssuer(cfg.JWTSecret, cfg.JWTIssuer, cfg.AccessTTL)}
+	t.Cleanup(func() { checkLedger(t, pool) })
 	return New(d), d
+}
+
+// checkLedger runs after every API e2e flow (M13-B1): whatever money the flow moved, each org's ledger must
+// be balanced (trial balance difference 0) and match its sources (no drift: a backfill would change nothing).
+func checkLedger(t *testing.T, pool *pgxpool.Pool) {
+	if t.Failed() {
+		return
+	}
+	ctx := context.Background()
+	rows, err := pool.Query(ctx, `SELECT id FROM orgs`)
+	require.NoError(t, err)
+	orgs, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	require.NoError(t, err)
+	for _, org := range orgs {
+		_, err := pool.Exec(ctx, `SELECT ledger_depreciate($1, org_today($1))`, org)
+		require.NoError(t, err)
+		var diff float64
+		var drift, unbalanced int
+		require.NoError(t, pool.QueryRow(ctx, `SELECT coalesce(sum(l.debit - l.credit), 0)::float8 FROM journal_lines l
+			JOIN journal_entries e ON e.id = l.entry_id WHERE l.org_id = $1 AND e.status = 'posted'`, org).Scan(&diff))
+		require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM (SELECT entry_id FROM journal_lines WHERE org_id = $1
+			GROUP BY entry_id HAVING abs(sum(debit) - sum(credit)) >= 0.005) x`, org).Scan(&unbalanced))
+		require.NoError(t, pool.QueryRow(ctx, `SELECT ledger_drift($1)`, org).Scan(&drift))
+		require.InDelta(t, 0, diff, 0.005, "trial balance difference for org %s", org)
+		require.Zero(t, unbalanced, "unbalanced journal entries for org %s", org)
+		require.Zero(t, drift, "ledger out of step with its sources for org %s", org)
+	}
 }
 
 func call(t *testing.T, app *fiber.App, method, path, bearer string, body any) (int, map[string]any) {

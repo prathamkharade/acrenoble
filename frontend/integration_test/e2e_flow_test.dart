@@ -2205,6 +2205,68 @@ Future<void> _flow(WidgetTester t) async {
     expect(find.byKey(const Key('ask-input')), findsNothing);
     await goTab('Today');
 
+    // ===== M13-B1: the books. Every money record of this run is already posted; the owner reads the trial balance,
+    // writes a manual journal, closes the year and sees a back-dated expense refused, then reopens it.
+    step('books UI: trial balance of everything this run did is balanced');
+    await goTab('Money');
+    await pumpUntil(t, find.byKey(const Key('money-books')));
+    await t.tap(find.byKey(const Key('money-books')));
+    await pumpUntil(t, find.byKey(const Key('books-difference')));
+    expect(find.descendant(of: find.byKey(const Key('books-difference')), matching: find.text('Balanced')), findsOneWidget);
+    final (_, tbApi) = await a.call('GET', '/v1/ledger/reports/trial-balance');
+    expect((tbApi['rows'] as List).length, greaterThan(5), reason: 'purchases, sales, wages, expenses all posted');
+    expect(tbApi['difference'], 0);
+
+    step('books UI: a manual journal (owner puts money in the bank)');
+    await t.tap(find.byKey(const Key('books-tab-journal')));
+    await pumpUntil(t, find.byKey(const Key('books-add-journal')));
+    await t.tap(find.byKey(const Key('books-add-journal')));
+    await pumpUntil(t, find.byKey(const Key('journal-narration')));
+    await t.enterText(find.byKey(const Key('journal-narration')), 'Owner money in $run');
+    Future<void> pickAccount(int i, String label) async {
+      await t.tap(find.byKey(Key('journal-account-$i')));
+      await settle(t);
+      await t.tap(find.text(label).last);
+      await settle(t);
+    }
+    await pickAccount(0, '1110 · Bank and UPI');
+    await t.enterText(find.byKey(const Key('journal-debit-0')), '2500');
+    await pickAccount(1, "3100 · Owner's capital");
+    await t.enterText(find.byKey(const Key('journal-credit-1')), '2500');
+    await settle(t);
+    expect(find.descendant(of: find.byKey(const Key('journal-balance')), matching: find.text('Balanced')), findsOneWidget);
+    await t.tap(find.byKey(const Key('journal-save')));
+    await pollApi('/v1/ledger/journals?filter[source_entity]=journal',
+        (o) => (o['items'] as List).any((j) => j['narration'] == 'Owner money in $run' && j['status'] == 'posted'),
+        'manual journal posted');
+    await pumpUntil(t, find.text('Owner money in $run'));
+
+    step('books UI: close the financial year; a back-dated expense is refused; reopen');
+    await t.tap(find.byKey(const Key('books-tab-periods')));
+    await pumpUntil(t, find.byKey(const Key('books-add-period')));
+    await t.tap(find.byKey(const Key('books-add-period')));
+    await pumpUntil(t, find.byKey(const Key('period-save')));
+    final fyName = (t.widget<TextField>(find.byKey(const Key('period-name'))).controller!.text);
+    await t.tap(find.byKey(const Key('period-save')));
+    await pumpUntil(t, find.byKey(Key('period-lock-$fyName')));
+    await t.tap(find.byKey(Key('period-lock-$fyName')));
+    await pumpUntil(t, find.byKey(const Key('period-lock-confirm')));
+    await t.tap(find.byKey(const Key('period-lock-confirm')));
+    await pumpUntil(t, find.textContaining('Closed '));
+    final dayB = DateTime.now().toIso8601String().substring(0, 10);
+    final (stLocked, locked) =
+        await a.call('POST', '/v1/expenses', {'date': dayB, 'category': fuel, 'amount': 10, 'method': 'cash'});
+    expect(stLocked, 409, reason: '$locked');
+    expect((locked['error'] as Map)['code'], 'period_locked');
+    await t.tap(find.byKey(Key('period-lock-$fyName')));
+    await pumpUntil(t, find.textContaining(' · Open'));
+    final (stOpen, _) =
+        await a.call('POST', '/v1/expenses', {'date': dayB, 'category': fuel, 'amount': 10, 'method': 'cash'});
+    expect(stOpen, 201, reason: 'reopened');
+    await t.pageBack();
+    await settle(t);
+    await goTab('Today');
+
     // ===== Roles on the phone: each signs in through the UI and sees only what the role allows
     // (the server side of every role × module is checked by TestRoleMatrix).
     final (_, orgRoles) = await a.call('GET', '/v1/org/roles');
@@ -2289,6 +2351,9 @@ Future<void> _flow(WidgetTester t) async {
     expect((await acct.call('POST', '/v1/activities', {'field_id': field['id'], 'type': typeId('weeding'), 'title': 'x'})).$1,
         403);
     expect((await acct.call('GET', '/v1/expenses')).$1, 200);
+    await goTab('Money');
+    await pumpUntil(t, find.byKey(const Key('money-books')));
+    expect((await acct.call('GET', '/v1/ledger/reports/trial-balance')).$1, 200, reason: 'accountant reads the books');
 
     step('ALL DONE');
   }

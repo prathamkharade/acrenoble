@@ -525,7 +525,7 @@ func (m *Module) receivePurchase(c fiber.Ctx) error {
 				return nil, err
 			}
 			_, err = tx.Exec(c, `UPDATE purchases SET status=CASE WHEN paid >= total AND total > 0 THEN 'paid' ELSE 'received' END,
-				received_at=now(), version=version+1, updated_by=$2 WHERE id=$1`, id, a.UserID)
+				received_at=now(), received_on=$3, version=version+1, updated_by=$2 WHERE id=$1`, id, a.UserID, date)
 			return map[string]any{"date": date, "assets": n}, err
 		}
 		for _, l := range lines {
@@ -540,7 +540,7 @@ func (m *Module) receivePurchase(c fiber.Ctx) error {
 			}
 		}
 		_, err = tx.Exec(c, `UPDATE purchases SET status=CASE WHEN paid >= total AND total > 0 THEN 'paid' ELSE 'received' END,
-			received_at=now(), version=version+1, updated_by=$2 WHERE id=$1`, id, a.UserID)
+			received_at=now(), received_on=$3, version=version+1, updated_by=$2 WHERE id=$1`, id, a.UserID, date)
 		return map[string]any{"date": date}, err
 	})
 }
@@ -603,7 +603,7 @@ func (m *Module) payPurchase(c fiber.Ctx) error {
 		default:
 			return nil, httpx.Err(409, "not_payable", "This purchase cannot take a payment now")
 		}
-		_, err := tx.Exec(c, `UPDATE purchases SET paid=paid+$2,
+		_, err := tx.Exec(c, `UPDATE purchases SET paid=paid+$2, paid_direct=paid_direct+$2, paid_direct_on=org_today(org_id),
 			status=CASE WHEN status='received' AND paid+$2 >= total THEN 'paid' ELSE status END, version=version+1, updated_by=$3 WHERE id=$1`,
 			id, in.Amount, httpx.UserID(c))
 		return map[string]any{"paid": in.Amount}, err

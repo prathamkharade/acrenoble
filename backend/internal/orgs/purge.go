@@ -29,6 +29,9 @@ func Purge(ctx context.Context, pool *pgxpool.Pool, orgID uuid.UUID) ([]string, 
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
+	if _, err := tx.Exec(ctx, `SELECT set_config('app.purging', 'on', true)`); err != nil { // lets the immutable journal go
+		return nil, err
+	}
 	preds, fks, err := orgPredicates(ctx, tx)
 	if err != nil {
 		return nil, err

@@ -105,7 +105,20 @@ per-IP limits. For SMS also restrict destination countries in your provider cons
 
 ## Commands
 `go run ./cmd/app secrets` (fresh keys) · `migrate` · `worker` · `purge-user <uuid>` (immediate erasure for support) ·
-`demo-reset` (rebuild the demo org now; needs `DEMO_PASSWORD`).
+`demo-reset` (rebuild the demo org now; needs `DEMO_PASSWORD`) · `ledger-backfill` (post every org's missing or stale
+journal entries; idempotent, run once after deploying M13-B1).
+
+**Ledger** (M13-B1, migration 0033 + `internal/ledger`): the books are posted by the database. Deferred constraint
+triggers on purchases, sales, sale_returns, payments, expenses, worker_ledger, stock_moves and assets call
+`ledger_sync_<table>(id)` at COMMIT of the writer's transaction, on the row's final state. A sync builds the entry the
+row should have and calls `ledger_post(org, entity, id, event, date, narration, lines)`, which nets the lines and
+compares them with the live entry for that source: equal → nothing; different → `ledger_reverse` + a new entry. So any
+code path (handlers, approvals, jobs, demo seed, raw SQL) is covered, and `ledger_sync_all(org)` (backfill) is
+idempotent. New money table → add its `ledger_sync_<table>` + trigger + a line in `ledger_sync_all`. Errors at commit:
+AN001 → 409 `period_locked`, AN002/AN004 → 409 `journal_immutable` (`httpx.ErrorHandler`). Journal rows are immutable
+(trigger) except under `app.purging` (org purge). `ledger_drift(org)` dry-runs the sync (nightly `ledger_mismatch`
+rule); the nightly insights job posts depreciation (`ledger_depreciate`). Every API e2e test ends with `checkLedger`
+(server_test.go): trial balance zero and no drift for every org.
 
 **Demo org** (`internal/demo`, M11): with `DEMO_ENABLED=true` the worker's hourly `demo.reset` rebuilds org `demo`
 once a day after 03:00 IST (`demo.Due`). `demo.Reset` purges the old one with `orgs.Purge` and writes three

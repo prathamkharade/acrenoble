@@ -27,6 +27,7 @@ import (
 	"app/internal/catalog"
 	"app/internal/demo"
 	"app/internal/insights"
+	"app/internal/ledger"
 	"app/internal/legal"
 	"app/internal/media"
 	"app/internal/money"
@@ -151,6 +152,7 @@ func New(d *kit.Deps) *fiber.App {
 	stock.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	approvals.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	money.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
+	ledger.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	assets.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	weather.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
 	insights.Register(func(p string) fiber.Router { return v1.Group(p, requireAuth, member, idem) }, d)
