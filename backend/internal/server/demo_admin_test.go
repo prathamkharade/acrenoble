@@ -66,6 +66,31 @@ func TestDemoAdminReset(t *testing.T) {
 	require.Equal(t, 1, n)
 	require.NoError(t, d.DB.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action='demo.reset'`).Scan(&n))
 	require.Equal(t, 2, n)
+
+	// M13-B8: the demo season has every business and site module in it, and the books balance
+	var org string
+	require.NoError(t, d.DB.QueryRow(ctx, `SELECT id::text FROM orgs WHERE is_demo`).Scan(&org))
+	for q, want := range map[string]int{
+		`SELECT count(*) FROM journal_entries WHERE org_id=$1 AND source_entity='journal'`:          1,
+		`SELECT count(*) FROM loans WHERE org_id=$1`:                                                1,
+		`SELECT count(*) FROM finance_records WHERE org_id=$1`:                                      2,
+		`SELECT count(*) FROM purchases WHERE org_id=$1 AND po_no IS NOT NULL AND status='ordered'`: 1,
+		`SELECT count(*) FROM trips WHERE org_id=$1 AND status='delivered'`:                         1,
+		`SELECT count(*) FROM nursery_batches WHERE org_id=$1`:                                      1,
+		`SELECT count(*) FROM incident_impacts WHERE org_id=$1`:                                     2,
+		`SELECT count(*) FROM utility_bills WHERE org_id=$1`:                                        12,
+		`SELECT count(*) FROM visits WHERE org_id=$1 AND out_at IS NULL`:                            1,
+		`SELECT count(*) FROM (SELECT 1 FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id
+			WHERE e.org_id=$1 GROUP BY e.id HAVING sum(l.debit)<>sum(l.credit)) x`: 0,
+	} {
+		require.NoError(t, d.DB.QueryRow(ctx, q, org).Scan(&n), q)
+		require.Equal(t, want, n, q)
+	}
+	require.NoError(t, d.DB.QueryRow(ctx, `SELECT count(*) FROM market_prices WHERE org_id=$1`, org).Scan(&n))
+	require.Greater(t, n, 40)
+	require.NoError(t, d.DB.QueryRow(ctx, `SELECT count(*) FROM loan_installments i JOIN loans l ON l.id=i.loan_id
+		WHERE l.org_id=$1 AND i.due_on < current_date AND i.paid_principal + i.paid_interest < i.principal + i.interest`, org).Scan(&n))
+	require.Equal(t, 1, n, "the latest EMI is overdue")
 	st, out = call(t, app, "GET", "/v1/admin/demo", support, nil)
 	require.Equal(t, http.StatusOK, st, out)
 	require.Equal(t, true, out["enabled"])

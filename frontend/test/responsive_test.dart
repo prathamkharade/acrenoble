@@ -1096,6 +1096,9 @@ void main() {
     'Work: nursery': () => const WorkPage(),
     'Nursery page': () => const NurseryPage(batchId: 'nb1'),
     'Incident page': () => const IncidentPage(incidentId: 'in1'),
+    // M13-B8: the record forms behind the nursery and damage sheets
+    'Nursery page: transplant form': () => const NurseryPage(batchId: 'nb1'),
+    'Incident page: impact form': () => const IncidentPage(incidentId: 'in1'),
     // M13-B6: electricity bills, solar card (Asset page), market prices, sale hint (Sale form)
     'Assets: bills + bill form': () => const AssetsPage(),
     'Stock: market prices + price form': () => const StockPage(),
@@ -1164,6 +1167,7 @@ void main() {
     // M13-B2: loans and finance records — lists, the loan page and every form
     'Loans: list': () => const LoansPage(),
     'Loans: loan form': () => const LoansPage(),
+    'Loans: new lender': () => const LoansPage(),
     'Loans: finance': () => const LoansPage(),
     'Loans: finance form': () => const LoansPage(),
     'Loans: loan page': () => const LoanPage(loanId: 'ln1'),
@@ -1187,6 +1191,7 @@ void main() {
     'Trips: deliver dialog': () => const TripPage(tripId: 'tr1'),
     'Trips: reading dialog': () => const TripPage(tripId: 'tr1'),
     'Trips: add lot': () => const TripPage(tripId: 'tr1'),
+    'Trips: attach logger': () => const TripPage(tripId: 'tr1'),
     // M10c-B9: the last two pages outside the matrix
     'Settings': () => const SettingsPage(),
     'Files': () => const MediaPage(),
@@ -1573,6 +1578,8 @@ void main() {
                 'Batch page + stage dialog': 'batch-detail',
                 'Nursery page': 'nursery-detail',
                 'Incident page': 'incident-detail',
+                'Nursery page: transplant form': 'nursery-detail',
+                'Incident page: impact form': 'incident-detail',
                 'Gate: on site + check-in form': 'gate-on-site',
                 'Gate: all visits + visit edit': 'gate-all',
                 'Schedule form': 'schedule-form',
@@ -1672,6 +1679,18 @@ void main() {
               }
               await tapKey('damage-add');
               await reach('damage-target-feature');
+            case 'Nursery page: transplant form':
+              await tapKey('nursery-record');
+              await tapKey('nursery-kind-transplanted');
+              for (final k in ['nlog-date', 'nlog-qty', 'nlog-crop_batch_id', 'nlog-notes', 'nlog-save']) {
+                await reachInForm(k);
+              }
+            case 'Incident page: impact form':
+              await tapKey('damage-add');
+              await tapKey('damage-target-field');
+              for (final k in ['damage-target_id', 'damage-area_pct', 'damage-qty_lost', 'damage-unit', 'damage-notes', 'damage-save']) {
+                await reachInForm(k);
+              }
             case 'Batch form':
               for (final k in ['batch-farm', 'batch-crop', 'batch-season', 'batch-save']) {
                 await reach(k);
@@ -2410,6 +2429,11 @@ Future<void> _loans(WidgetTester t, String what) async {
       await reach(find.byKey(const Key('loan-repay')));
       await reach(find.byKey(const Key('loanpay-py2')));
       await reach(find.byKey(const Key('inst-14')));
+    case 'new lender':
+      await tap(find.byKey(const Key('loans-add')));
+      await tapAt(find.byKey(const Key('party-new')));
+      await reach(find.byKey(const Key('party-new-name')));
+      await reach(find.byKey(const Key('party-new-save')));
     case 'repay':
       await tapAt(find.byKey(const Key('loan-repay')));
       await tap(find.byKey(const Key('loanpay-prepay')));
@@ -2534,5 +2558,8 @@ Future<void> _trips(WidgetTester t, String what) async {
     case 'add lot':
       await tapAt(find.byKey(const Key('trip-add-load')));
       await reach(find.byKey(const Key('trip-lot-o2')));
+    case 'attach logger':
+      await tapAt(find.byKey(const Key('trip-attach-logger')));
+      await reach(find.byKey(const Key('trip-device-o2')));
   }
 }

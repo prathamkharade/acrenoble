@@ -391,6 +391,204 @@ func (s *seeder) farm(worker string) {
 	s.post("/v1/budgets", obj{"name": "Mango next season", "period_from": s.day(20), "period_to": s.today.AddDate(0, 0, 300).Format("2006-01-02"),
 		"target_type": "crop_batch", "target_id": id(cur), "amount": 60000})
 	s.livestock(farm)
+	s.business(farm, veg, supplier, exporter, people[2], tomato)
+}
+
+// business (M13-B8): a season of the business and site modules on top of the farm — owner capital journal, a
+// crop loan with its EMIs (the latest one overdue) and an insurance policy, a request → RFQ → three quotes →
+// award → partly received PO, a delivered cold-chain trip, a nursery batch transplanted into a new tomato crop,
+// hail damage on that crop, a rooftop solar plant with 12 power bills, a month of mandi prices and three weeks
+// of visitors (one still on site). All names are fictional.
+func (s *seeder) business(farm, veg, supplier, buyer, driver obj, tomato string) {
+	ymd := func(t time.Time) string { return t.Format("2006-01-02") }
+	ist := zone()
+
+	// books: the owner put money in the bank at the start of the year
+	accts := s.req("GET", "/v1/ledger/accounts?limit=200", nil, 200)
+	acct := func(code string) any {
+		if items, ok := accts["items"].([]any); ok {
+			for _, x := range items {
+				if a := x.(obj); a["code"] == code {
+					return a["id"]
+				}
+			}
+		}
+		return nil
+	}
+	s.post("/v1/ledger/journals", obj{"date": s.day(330), "narration": "Owner's capital for the year", "lines": []any{
+		obj{"account_id": acct("1110"), "debit": 200000, "credit": 0}, obj{"account_id": acct("3100"), "debit": 0, "credit": 200000}}})
+
+	// crop loan: 3,00,000 at 9 % EMI over 24 months; paid every month except the latest
+	lender := s.post("/v1/parties", obj{"kind": "lender", "name": "Village co-operative bank"})
+	loan := s.post("/v1/loans", obj{"lender_id": id(lender), "principal": 300000, "rate_pct": 9, "method": "emi", "tenure_months": 24,
+		"start_on": s.day(300), "purpose": "Drip and packhouse"})
+	s.post("/v1/payments", obj{"party_id": id(lender), "direction": "in", "amount": 300000, "method": "bank", "date": s.day(300),
+		"allocations": []any{obj{"loan_id": id(loan), "amount": 300000}}})
+	if inst, ok := loan["installments"].([]any); ok {
+		var past []obj
+		for _, x := range inst {
+			if it := x.(obj); fmt.Sprint(it["due_on"]) < ymd(s.today) {
+				past = append(past, it)
+			}
+		}
+		for i, it := range past {
+			if i == len(past)-1 {
+				break // the latest EMI is left unpaid: the overdue alert shows
+			}
+			due, _ := time.ParseInLocation("2006-01-02", fmt.Sprint(it["due_on"]), ist)
+			amt := math.Round((it["principal"].(float64)+it["interest"].(float64))*100) / 100
+			s.post("/v1/payments", obj{"party_id": id(lender), "direction": "out", "amount": amt, "method": "bank", "date": ymd(due),
+				"allocations": []any{obj{"loan_id": id(loan), "amount": amt}}})
+		}
+	}
+	insurer := s.post("/v1/parties", obj{"kind": "insurer", "name": "Crop insurance company"})
+	s.post("/v1/finance-records", obj{"kind": "insurance", "title": "Crop insurance, mango and tomato", "provider_id": id(insurer),
+		"ref_no": "DEMO-POL-0001", "amount": 250000, "premium": 5000, "start_on": s.day(200), "end_on": ymd(s.today.AddDate(0, 0, 165)),
+		"due_on": ymd(s.today.AddDate(0, 0, 10)), "status": "active"})
+
+	// procurement: request → RFQ to three suppliers → quotes → award the lowest landed cost → first receipt
+	fert := s.lookup("item_category", "fertilizer")
+	dap := s.post("/v1/items", obj{"name": "DAP", "category": fert, "unit": "kg"})
+	potash := s.post("/v1/items", obj{"name": "Muriate of potash", "category": fert, "unit": "kg"})
+	s2 := s.post("/v1/parties", obj{"kind": "supplier", "name": "Godavari Agro Traders", "credit_days": 15})
+	s3 := s.post("/v1/parties", obj{"kind": "supplier", "name": "Nashik Farm Inputs", "credit_days": 7})
+	pr := s.post("/v1/purchase-requests", obj{"need_by": ymd(s.today.AddDate(0, 0, 7)), "notes": "Basal dose for the new tomato crop",
+		"lines": []any{obj{"item_id": id(dap), "qty": 200}, obj{"item_id": id(potash), "qty": 100}}})
+	rfq := s.post("/v1/rfqs", obj{"request_id": id(pr), "title": "Fertiliser for the tomato crop", "due_on": s.day(1),
+		"party_ids": []any{id(supplier), id(s2), id(s3)}})
+	if lines, ok := rfq["lines"].([]any); ok && len(lines) == 2 {
+		l0, l1 := lines[0].(obj)["id"], lines[1].(obj)["id"]
+		quote := func(p obj, pd, pk, freight float64, days int) obj {
+			return s.post("/v1/quotes", obj{"rfq_id": id(rfq), "party_id": id(p), "valid_until": ymd(s.today.AddDate(0, 0, 20)),
+				"delivery_days": days, "freight": freight, "terms": "15 days credit", "lines": []any{
+					obj{"rfq_line_id": l0, "price": pd, "tax_pct": 5}, obj{"rfq_line_id": l1, "price": pk, "tax_pct": 5}}})
+		}
+		quote(supplier, 29, 36, 600, 3)
+		quote(s2, 28, 35, 300, 2)
+		rfq = quote(s3, 27.5, 37, 900, 5) // returns the RFQ with every quote
+		var best any
+		if qs, ok := rfq["quotes"].([]any); ok {
+			for _, x := range qs {
+				if q := x.(obj); q["party_id"] == id(s2) {
+					best = q["id"]
+				}
+			}
+		}
+		po := s.post(fmt.Sprintf("/v1/rfqs/%v/award", id(rfq)), obj{"quote_id": best})
+		if pl, ok := po["lines"].([]any); ok && len(pl) == 2 {
+			s.req("POST", fmt.Sprintf("/v1/purchases/%v/receipts", id(po)), obj{"lines": []any{
+				obj{"purchase_line_id": pl[0].(obj)["id"], "qty_received": 120, "qty_rejected": 5}}}, 200)
+		}
+	}
+
+	// cold chain: the last mango lot goes to the exporter in the farm pickup, 10–13 °C, read by hand
+	pickup := s.post("/v1/assets", obj{"farm_id": id(farm), "type": s.lookup("asset_type", "vehicle"), "name": "Pickup (1 t)"})
+	org := s.req("GET", "/v1/org", nil, 200)
+	lot := s.one(`SELECT id::text FROM lots WHERE org_id=$1 AND qty_left>0 AND crop_batch_id IS NOT NULL ORDER BY date DESC LIMIT 1`, org["id"])
+	trip := s.post("/v1/trips", obj{"vehicle_id": id(pickup), "driver_id": id(driver), "to_type": "party", "to_id": id(buyer),
+		"to_text": "Packhouse, Nashik", "temp_min": 10, "temp_max": 13, "freight": 1200, "freight_by": "farm",
+		"loads": []any{obj{"ref_type": "lot", "ref_id": lot}}})
+	left := time.Date(s.today.Year(), s.today.Month(), s.today.Day(), 5, 0, 0, 0, ist).AddDate(0, 0, -3)
+	s.req("POST", fmt.Sprintf("/v1/trips/%v/depart", id(trip)), obj{"at": left.Format(time.RFC3339), "odo_start": 15200}, 200)
+	for m := 0; m <= 300; m += 30 {
+		s.post(fmt.Sprintf("/v1/trips/%v/readings", id(trip)), obj{"ts": left.Add(time.Duration(m) * time.Minute).Format(time.RFC3339),
+			"value": s.vary(11.5, 0.06, 0.1)})
+	}
+	s.req("POST", fmt.Sprintf("/v1/trips/%v/deliver", id(trip)), obj{"at": left.Add(6 * time.Hour).Format(time.RFC3339),
+		"odo_end": 15342, "fuel_l": 14, "received_by": "Packhouse supervisor", "condition": "good"}, 200)
+
+	// nursery: 500 tomato seedlings sown 45 days ago → 430 up, 20 culled, 400 transplanted into a new crop
+	seed := s.post("/v1/items", obj{"name": "Tomato seed (hybrid)", "category": s.lookup("item_category", "seed"), "unit": "kg"})
+	s.post("/v1/stock-moves", obj{"item_id": id(seed), "kind": "purchase_in", "qty": 0.1, "unit": "kg", "unit_cost": 40000})
+	house := s.post("/v1/features", obj{"farm_id": id(farm), "type": s.lookup("feature_type", "shed"), "name": "Nursery shade net"})
+	nb := s.post("/v1/nursery-batches", obj{"farm_id": id(farm), "feature_id": id(house), "crop_id": tomato, "sown_on": s.day(45),
+		"trays": 5, "cells_per_tray": 100, "seed_item_id": id(seed), "seed_qty": 25, "seed_unit": "g"})
+	nlog := func(body obj) { s.post(fmt.Sprintf("/v1/nursery-batches/%v/logs", id(nb)), body) }
+	nlog(obj{"kind": "germinated", "qty": 430, "date": s.day(38)})
+	nlog(obj{"kind": "cost", "amount": 900, "date": s.day(35), "notes": "Cocopeat and labour"})
+	nlog(obj{"kind": "culled", "qty": 20, "date": s.day(30)})
+	crop := s.post("/v1/crop-batches", obj{"farm_id": id(farm), "crop_id": tomato, "season": s.lookup("season", "rabi"),
+		"year": s.today.Year(), "name": fmt.Sprintf("Tomato %d rabi", s.today.Year()), "start_date": s.day(21)})
+	s.post("/v1/batch-areas", obj{"batch_id": id(crop), "field_id": id(veg)})
+	nlog(obj{"kind": "transplanted", "qty": 400, "crop_batch_id": id(crop), "date": s.day(20)})
+
+	// hail 9 days ago: a third of the vegetable field hit, the young tomato crop lost plants
+	hail := s.post("/v1/incidents", obj{"farm_id": id(farm), "date": s.day(9), "kind": "weather", "event": "hail",
+		"start_on": s.day(9), "end_on": s.day(9), "severity": "high", "title": "Hailstorm"})
+	s.post("/v1/incident-impacts", obj{"incident_id": id(hail), "target_type": "field", "target_id": id(veg), "area_pct": 30})
+	s.post("/v1/incident-impacts", obj{"incident_id": id(hail), "target_type": "crop_batch", "target_id": id(crop),
+		"area_pct": 30, "est_loss": 6000, "notes": "Leaves torn, 40 plants broken"})
+
+	// rooftop solar on the packhouse: 12 months of meter readings and power bills, a capital subsidy
+	plant := s.post("/v1/assets", obj{"farm_id": id(farm), "type": s.lookup("asset_type", "other"), "name": "Rooftop solar 5 kW",
+		"cost": 250000, "useful_life_y": 25})
+	solar := s.post("/v1/meters", obj{"kind": "solar", "name": "Solar generation", "unit": "kwh", "target_type": "asset", "target_id": id(plant)})
+	export := s.post("/v1/meters", obj{"kind": "grid_export", "name": "Solar export", "unit": "kwh", "target_type": "asset", "target_id": id(plant)})
+	grid := s.post("/v1/meters", obj{"kind": "electricity", "name": "Packhouse grid meter", "unit": "kwh", "target_type": "feature", "target_id": id(house)})
+	board := s.post("/v1/parties", obj{"kind": "supplier", "name": "State electricity board"})
+	s.post("/v1/finance-records", obj{"kind": "subsidy", "title": "Rooftop solar subsidy", "amount": 78000, "asset_id": id(plant), "status": "received"})
+	month0 := time.Date(s.today.Year(), s.today.Month(), 1, 0, 0, 0, 0, ist)
+	gen, exp, imp := 0.0, 0.0, 0.0
+	for i := 12; i >= 0; i-- {
+		ts := month0.AddDate(0, -i, 0).Format(time.RFC3339)
+		s.post("/v1/readings", obj{"meter_id": id(solar), "value": math.Round(gen), "ts": ts})
+		s.post("/v1/readings", obj{"meter_id": id(export), "value": math.Round(exp), "ts": ts})
+		s.post("/v1/readings", obj{"meter_id": id(grid), "value": math.Round(imp), "ts": ts})
+		if i == 0 {
+			break
+		}
+		g, e, u := s.vary(600, 0.12, 1), s.vary(150, 0.2, 1), s.vary(260, 0.15, 1)
+		gen, exp, imp = gen+g, exp+e, imp+u
+		from := month0.AddDate(0, -i, 0)
+		to := from.AddDate(0, 1, -1)
+		energy := math.Round(u * 8)
+		credit := math.Round(e * 3)
+		s.post("/v1/utility-bills", obj{"meter_id": id(grid), "provider_id": id(board), "consumer_no": "DEMO-000123",
+			"period_from": ymd(from), "period_to": ymd(to), "units_billed": u, "fixed": 120, "energy": energy,
+			"tax": math.Round(energy * 0.16), "export_kwh": e, "export_credit": credit,
+			"total": 120 + energy + math.Round(energy*0.16) - credit, "due_on": ymd(to.AddDate(0, 0, 15))})
+	}
+
+	// mandi prices: a month of tomato and mango modal prices (₹ per quintal) at two markets
+	mango := s.catalog("crop", "Mango")
+	for n := 30; n >= 0; n-- {
+		if s.today.AddDate(0, 0, -n).Weekday() == time.Sunday {
+			continue
+		}
+		t := s.vary(1800+20*float64(30-n), 0.1, 10)
+		s.post("/v1/market-prices", obj{"crop_id": tomato, "market": "Nashik APMC", "date": s.day(n),
+			"min": math.Round(t * 0.8), "max": math.Round(t * 1.2), "modal": t})
+		s.post("/v1/market-prices", obj{"crop_id": tomato, "market": "Pune APMC", "date": s.day(n), "modal": s.vary(t*1.08, 0.05, 10)})
+		if n%3 == 0 {
+			s.post("/v1/market-prices", obj{"crop_id": mango, "market": "Nashik APMC", "date": s.day(n), "modal": s.vary(6500, 0.08, 50)})
+		}
+	}
+
+	// visitors: three weeks at the gate; the input dealer is on site now
+	purpose := func(code string) string { return s.lookup("visit_purpose", code) }
+	at := func(daysAgo, hour, minute int) time.Time {
+		d := s.today.AddDate(0, 0, -daysAgo)
+		return time.Date(d.Year(), d.Month(), d.Day(), hour, minute, 0, 0, ist)
+	}
+	visits := []struct {
+		name, org, purpose string
+		day, hour, stay    int
+	}{
+		{"Mango buyer", "Fresh Export Co.", "buyer", 20, 10, 90}, {"Agri officer", "Taluka agriculture office", "advisor", 17, 11, 60},
+		{"Vet doctor", "Veterinary dispensary", "vet", 15, 9, 45}, {"Drip technician", "Drip service", "contractor", 12, 10, 180},
+		{"Tomato trader", "Nashik APMC trader", "buyer", 9, 16, 40}, {"Insurance surveyor", "Crop insurance company", "inspector", 7, 11, 120},
+		{"Relatives", "", "guest", 5, 17, 150}, {"Fertiliser delivery", "Godavari Agro Traders", "supplier", 2, 14, 30},
+		{"Vet doctor", "Veterinary dispensary", "vet", 1, 8, 30},
+	}
+	for _, v := range visits {
+		in := at(v.day, v.hour, 15)
+		s.post("/v1/visits", obj{"farm_id": id(farm), "name": v.name, "organisation": v.org, "purpose": purpose(v.purpose),
+			"people_count": 1 + v.stay%3, "in_at": in.Format(time.RFC3339), "out_at": in.Add(time.Duration(v.stay) * time.Minute).Format(time.RFC3339),
+			"ack": true})
+	}
+	now := time.Now().In(ist)
+	s.post("/v1/visits", obj{"farm_id": id(farm), "name": "Seed company rep", "organisation": "Hybrid seeds", "purpose": purpose("supplier"),
+		"in_at": now.Add(-40 * time.Minute).Format(time.RFC3339), "vehicle_no": "MH 15 AB 0000", "ack": true})
 }
 
 // livestock (M12-B5): the livestock module on, a small dairy (five cows, a month of milking, feed, sales to the milk

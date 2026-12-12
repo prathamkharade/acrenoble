@@ -676,7 +676,10 @@ supervisor transport/nursery/visitors view+create).
   (`orgs.is_demo`, `orgs.deletion_requested_at`). **Demo org** (`internal/demo`): org `demo`, fictional "Sahyadri
   Farm" (Nashik), three seasons of mango + tomato written through the real API in-process (`server.InProcess`;
   fixed seed, dates relative to today; ≈ 100 tasks, 27 lots, sales/payments, purchases, 4 workers + 4 weeks of
-  attendance, tractor + meters, open tasks/alerts), insights recomputed; rebuilt nightly after 03:00 IST by the
+  attendance, tractor + meters, open tasks/alerts; since M13-B8 also an owner-capital journal, a crop loan with its EMIs
+  (latest overdue) + insurance + solar subsidy, request → RFQ → 3 quotes → PO partly received, a delivered cold-chain
+  trip, a nursery batch transplanted into a rabi tomato crop, hail damage, rooftop solar with 12 bills, a month of
+  mandi prices, three weeks of visitors with one on site), insights recomputed; rebuilt nightly after 03:00 IST by the
   worker (`DEMO_ENABLED`, `DEMO_PASSWORD` + prod guard) or `app demo-reset`; seed ≈ 6 s. Reviewer accounts
   `demo.reviewer` (owner) / `demo.worker` (field worker): no forced change, password change → 403 `demo_account`;
   code `demo` reserved for admins. **Org purge** (`orgs.Purge`, catalogue-driven, breaks FK cycles) and **farm
@@ -969,6 +972,14 @@ supervisor transport/nursery/visitors view+create).
   all visits + visit edit) × 9 sizes × 3 scales; Android e2e `E2E_TEST=m13_b7` (overstay shown, check-in on the
   phone stored once with checklist and ack, both checked out → nobody on site).
   Open TODOs: none. Next: **M13-B8** (battle test).
+- **M13-B8 done (2026-12-12)**: battle test, no app code changed. API e2e: route coverage meter green (522 of 522
+  routes called). Screen matrix +4 cases (nursery transplant form, damage impact form, trip logger picker, new-lender
+  dialog) × 9 sizes × 3 scales. Hindi: all 1,794 keys translated, no hard-coded English in M13 screens. Android e2e
+  `E2E_TEST=m13_b8` (P&L, balance sheet, cash book, account ledger, journal reversal, market price typed by hand).
+  Demo org gets a season of M13 data (`demo.business`; `TestDemoAdminReset` checks every module, balanced entries and
+  one overdue EMI). Full regression ×2 (owner stopped at 2 of the planned 3): Go all + vet + govulncheck, Flutter
+  4992 + analyze clean, Android e2e all (flow + m13_b4–b8) green twice (27 min each).
+  Open TODOs: none. **M13 complete.**
 - Before launch (owner): buy the India VPS, follow DEPLOYMENT.md, set
   `DEMO_ENABLED/DEMO_PASSWORD`, make the Play upload key, fill the Play forms from STORE.md.
 - M11 follow-up (2026-12-08): Lighthouse run (results in FRONTEND.md#web-performance): app perf 0 → mobile 58 /
