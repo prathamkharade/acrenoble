@@ -27,7 +27,7 @@ systemctl restart docker
 
 # Deploy user (SSH key only)
 id "$DEPLOY_USER" >/dev/null 2>&1 || adduser --disabled-password --gecos "" "$DEPLOY_USER"
-usermod -aG docker "$DEPLOY_USER"
+usermod -aG docker,sudo "$DEPLOY_USER"   # sudo needs a password: set it with "passwd deploy" (SSH stays key-only)
 mkdir -p /home/$DEPLOY_USER/.ssh
 [ -f /root/.ssh/authorized_keys ] && cp /root/.ssh/authorized_keys /home/$DEPLOY_USER/.ssh/
 chown -R $DEPLOY_USER:$DEPLOY_USER /home/$DEPLOY_USER/.ssh && chmod 700 /home/$DEPLOY_USER/.ssh
@@ -60,4 +60,4 @@ if ! swapon --show | grep -q swap; then
   sysctl -w vm.swappiness=10 && echo 'vm.swappiness=10' > /etc/sysctl.d/99-swappiness.conf
 fi
 
-echo "Done. Next: ssh $DEPLOY_USER@<server>, git clone <repo> ~/app, create ~/app/infra/.env.prod, run infra/scripts/deploy.sh"
+echo "Done. Now run: passwd $DEPLOY_USER   (the sudo password; SSH stays key-only). Next: ssh $DEPLOY_USER@<server>, git clone <repo> ~/app, create ~/app/infra/.env.prod, run infra/scripts/deploy.sh"

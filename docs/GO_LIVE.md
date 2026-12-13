@@ -49,11 +49,12 @@ Every one goes there and nowhere else. Never put them in git, WhatsApp or email.
    ssh root@<VPS_IP>
    ```
 4. Run the hardening script. It installs Docker, the firewall (only 22/80/443 open), fail2ban, automatic security
-   updates and 2 GB swap. It also creates the `deploy` user and turns off password and root SSH login:
+   updates and 2 GB swap. It also creates the `deploy` user (in the `docker` and `sudo` groups) and turns off password and root SSH login:
    ```bash
    curl -fsSL https://raw.githubusercontent.com/prathamkharade/zenoagri/main/infra/scripts/server-setup.sh -o setup.sh
    less setup.sh        # read it
    bash setup.sh
+   passwd deploy        # the password `sudo` asks for (save it in the password manager); SSH stays key-only
    timedatectl set-timezone Asia/Kolkata
    hostnamectl set-hostname zenoagri-prod
    ```
