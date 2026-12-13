@@ -65,7 +65,7 @@ Every one goes there and nowhere else. Never put them in git, WhatsApp or email.
 6. In hPanel there's also a **Firewall** section. Either leave it disabled (ufw already does the job) or allow
    exactly TCP 22, 80, 443 and UDP 443. If both firewalls are on and they disagree, the site won't load.
 
-**Check:** `ssh deploy@<VPS_IP>` works, `ssh root@<VPS_IP>` is refused, and `sudo ufw status` shows 22/80/443.
+**Check:** `ssh deploy@<VPS_IP>` works, `ssh root@<VPS_IP>` fails with "Permission denied (publickey)" **without asking for a password**, and `sudo ufw status` shows 22/80/443. On the server, `sudo sshd -T | grep -E "permitrootlogin|passwordauthentication"` must print `no` twice.
 
 ---
 

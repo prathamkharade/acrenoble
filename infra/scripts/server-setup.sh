@@ -33,8 +33,15 @@ mkdir -p /home/$DEPLOY_USER/.ssh
 chown -R $DEPLOY_USER:$DEPLOY_USER /home/$DEPLOY_USER/.ssh && chmod 700 /home/$DEPLOY_USER/.ssh
 
 # SSH: keys only, no root login
+# sshd keeps the FIRST value it reads, and sshd_config includes sshd_config.d/*.conf at the top, where images
+# (cloud-init, Hostinger) often set "PasswordAuthentication yes". A 00- drop-in is read before those.
 sed -i 's/^#\?PasswordAuthentication.*/PasswordAuthentication no/; s/^#\?PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config
+mkdir -p /etc/ssh/sshd_config.d
+printf 'PermitRootLogin no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n' > /etc/ssh/sshd_config.d/00-hardening.conf
+sshd -t
 systemctl reload ssh || systemctl reload sshd
+sshd -T | grep -qx 'permitrootlogin no' && sshd -T | grep -qx 'passwordauthentication no' \
+  || { echo "SSH hardening did not take effect: check /etc/ssh/sshd_config.d/" >&2; exit 1; }
 
 # Firewall: only SSH + HTTP(S). Postgres is never exposed.
 # NOTE: Docker-published ports bypass ufw; compose.prod.yml only publishes 80/443.
