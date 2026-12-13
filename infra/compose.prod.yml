@@ -41,7 +41,7 @@ services:
       WORKER_EMBEDDED: "false"
       TRUST_PROXY: "true"
       TRUSTED_PROXIES: "172.16.0.0/12,10.0.0.0/8"
-    mem_limit: 256m # distroless has no shell for a healthcheck; Caddy probes /readyz instead
+    mem_limit: 512m # distroless has no shell for a healthcheck; Caddy probes /readyz instead
 
   worker:
     <<: *app

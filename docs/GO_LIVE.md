@@ -119,7 +119,7 @@ In the Cloudflare dashboard, open **zenoagri.com**.
 
 ## Part 4: Code changes before the first release (about 15 min, on your laptop)
 
-These are the only places that still say `example.com`. Edit, commit and push to `main`:
+Item 1 is done (commit after `8a51201`); `infra/compose.prod.yml` also gives the API 512 MB. Only item 2 is left, and it's optional:
 
 1. `frontend/env/prod.env`:
    ```
