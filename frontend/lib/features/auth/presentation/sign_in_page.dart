@@ -58,6 +58,14 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                 key: _form,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   const SizedBox(height: Tokens.xxl),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(Tokens.md),
+                      child: Image.asset('assets/brand/logo.png', key: const Key('brand-logo'), width: 72, height: 72, semanticLabel: Env.appName),
+                    ),
+                  ),
+                  const SizedBox(height: Tokens.md),
                   Text(Env.appName, style: t.titleLarge?.copyWith(color: Theme.of(context).colorScheme.primary)),
                   const SizedBox(height: Tokens.sm),
                   Text(l.welcome, style: t.headlineMedium),

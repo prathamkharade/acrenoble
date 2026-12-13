@@ -58,6 +58,7 @@ flutter:
   generate: true                  # l10n (see l10n.yaml)
   assets:
     - env/
+    - assets/brand/logo.png
     - assets/fonts/OFL-NotoSans.txt
     - assets/fonts/OFL-NotoSansDevanagari.txt
   # Bundled, never loaded from Google at runtime (privacy + offline). OFL-1.1, see assets/fonts/OFL-*.txt.

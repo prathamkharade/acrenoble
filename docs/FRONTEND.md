@@ -27,6 +27,12 @@ respected, i18n (en + hi).
 Sign-in is username + password (no self sign-up); the router forces `/change-password` while
 `user.mustChangePassword`; platform admins are asked for a TOTP code when the API answers `totp_required`.
 
+## Logo and app icons
+Master: `docs/brand/logo.png` (1254², dark-green background `#0C2818`). Derived from it, never edited by hand:
+web `favicon.png` + `icons/Icon-*.png` (also maskable, the mark sits inside the safe zone), Android
+`mipmap-*/ic_launcher.png` + `launch_image.png` (splash on `@color/brand_bg`), in-app `assets/brand/logo.png` (256², sign-in).
+After changing the master, regenerate all sizes with Pillow (LANCZOS) at the same paths.
+
 ## Add a feature
 `/add-entity` skill, or copy `lib/features/work`: repository (dio + cache + outbox, client uuidv7 ids) → controller
 (`extends PagedNotifier<T>`, implement `fetch`) → pages. Register routes in `app/router.dart` with

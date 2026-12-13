@@ -3,7 +3,7 @@
   "short_name": "ZenoAgri",
   "start_url": ".",
   "display": "standalone",
-  "background_color": "#FFFFFF",
+  "background_color": "#0C2818",
   "theme_color": "#1E6B3A",
   "description": "Your whole farm, one connected record",
   "orientation": "any",
