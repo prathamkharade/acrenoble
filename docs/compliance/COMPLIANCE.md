@@ -33,7 +33,7 @@ California CCPA/CPRA and similar laws, with the deltas noted below.
 |---|---|
 | Lawful basis per purpose | `consents` (append-only ledger w/ policy version); contract basis for core data; toggles for optional purposes (default OFF) |
 | Data minimisation | IPs as truncated HMAC; OTP destinations hashed; job payloads wiped after send; EXIF/GPS stripped from photos; phone masked in API |
-| Storage limitation | `users.Retention` hourly: OTPs 1 d, sessions 30 d after end, idempotency 24 h, audit `AUDIT_RETENTION`, jobs 7 d, deleted users after grace |
+| Storage limitation | `users.Retention` hourly: OTPs 1 d, sessions 30 d after end, idempotency 24 h, audit `AUDIT_RETENTION`, deleted users after grace; `visitors.purge` hourly: visitor register entries (and their history) 1 y after check-in; `sensors.rollup`: raw sensor readings 90 d (daily rollups kept); `media.sweep_pending`: unfinished uploads 1 d; `jobs.Maintenance`: done/failed jobs 7 d; push devices unseen 270 d; sensor ingest counters 1 h; `orgs.purge`: farms after deletion grace |
 | Security (Art. 32) | see SECURITY.md; field encryption via `secure.Keyring` |
 | Right of access/portability | `GET /v1/me/export` (JSON) |
 | Rectification | `PATCH /v1/me` (+ entity edits) |
