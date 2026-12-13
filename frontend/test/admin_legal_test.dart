@@ -27,7 +27,7 @@ const _keys = [
 
 class _Repo extends AdminRepository {
   _Repo() : super(Dio());
-  Map<String, dynamic> values = {'operator_name': 'Acre Noble LLP', 'jurisdiction_city': 'Pune'};
+  Map<String, dynamic> values = {'operator_name': 'Zeno Agri LLP', 'jurisdiction_city': 'Pune'};
   int version = 3;
   final saves = <(Map<String, String?>, int)>[];
   bool refuseEmail = false;
@@ -83,8 +83,8 @@ void main() {
   testWidgets('shows what is blank, saves only changes, a cleared value as null', (t) async {
     final r = await _pump(t);
     expect(find.text('10 of 12 details still blank (shown as FILL-IN)'), findsOneWidget);
-    expect(t.widget<TextField>(find.byKey(const Key('legal-operator_name'))).controller!.text, 'Acre Noble LLP');
-    await t.enterText(find.byKey(const Key('legal-privacy_email')), ' privacy@acrenoble.in ');
+    expect(t.widget<TextField>(find.byKey(const Key('legal-operator_name'))).controller!.text, 'Zeno Agri LLP');
+    await t.enterText(find.byKey(const Key('legal-privacy_email')), ' privacy@zenoagri.in ');
     await t.scrollUntilVisible(
       find.byKey(const Key('legal-jurisdiction_city')),
       200,
@@ -94,7 +94,7 @@ void main() {
     await t.enterText(find.byKey(const Key('legal-jurisdiction_city')), '');
     await t.tap(find.byKey(const Key('legal-save')));
     await t.pumpAndSettle();
-    expect(r.saves.single.$1, {'privacy_email': 'privacy@acrenoble.in', 'jurisdiction_city': null});
+    expect(r.saves.single.$1, {'privacy_email': 'privacy@zenoagri.in', 'jurisdiction_city': null});
     expect(r.saves.single.$2, 3);
     await t.drag(find.byKey(const Key('legal-list')), const Offset(0, 3000));
     await t.pumpAndSettle();

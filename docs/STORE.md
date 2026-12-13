@@ -21,15 +21,15 @@ their questions change.
 
 ## Android release build
 1. Make an upload key once, outside the repo:
-   `keytool -genkey -v -keystore ~/acrenoble-upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload`
+   `keytool -genkey -v -keystore ~/zenoagri-upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload`
 2. Write `frontend/android/key.properties` (ignored by git):
-   `storePassword=…`, `keyPassword=…`, `keyAlias=upload`, `storeFile=/absolute/path/acrenoble-upload.jks`.
+   `storePassword=…`, `keyPassword=…`, `keyAlias=upload`, `storeFile=/absolute/path/zenoagri-upload.jks`.
    Without it, release builds are signed with the debug key and Play refuses them.
 3. Raise `version:` in `frontend/pubspec.yaml` (`1.0.0+1`: the number after `+` is the versionCode and must grow
    each upload).
 4. `flutter build appbundle --release --dart-define=ENV=prod --obfuscate --split-debug-info=build/symbols`
    (`task build:apk`). Keep `build/symbols` for crash stack traces. Turn on Play App Signing.
-- Application id `com.acrenoble.app`; min/target SDK from Flutter (target follows the Play requirement of the
+- Application id `com.zenoagri.app`; min/target SDK from Flutter (target follows the Play requirement of the
   Flutter release in use).
 - Permissions: `INTERNET`; `CAMERA` (optional hardware feature, asked only when the user opens the lot QR
   scanner); `POST_NOTIFICATIONS` (merged from the push plugin, asked when push is turned on). No location, contacts, storage or

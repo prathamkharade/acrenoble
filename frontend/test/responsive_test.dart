@@ -1015,7 +1015,7 @@ Future<void> _pump(WidgetTester t, Size size, Widget page, {double scale = 1, St
 
 void main() {
   setUpAll(() async {
-    dotenv.loadFromString(envString: 'APP_NAME=AcreNoble\nAPI_BASE_URL=http://localhost:8080');
+    dotenv.loadFromString(envString: 'APP_NAME=ZenoAgri\nAPI_BASE_URL=http://localhost:8080');
     await LocalCache.initAt(Directory.systemTemp.createTempSync('resp').path);
   });
   final pages = <String, Widget Function()>{

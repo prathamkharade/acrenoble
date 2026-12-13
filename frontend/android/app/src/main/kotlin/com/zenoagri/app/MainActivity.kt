@@ -1,4 +1,4 @@
-package com.acrenoble.app
+package com.zenoagri.app
 
 import io.flutter.embedding.android.FlutterActivity
 

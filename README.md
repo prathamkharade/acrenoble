@@ -1,4 +1,4 @@
-# AcreNoble — farm management (built on the App Starter Kit)
+# ZenoAgri — farm management (built on the App Starter Kit)
 
 > **Public, all rights reserved.** This code is published to be read, not reused: see [`LICENSE`](LICENSE).
 > Security issues: report privately as described in [`SECURITY.md`](SECURITY.md). App spec: [`docs/APP.md`](docs/APP.md).

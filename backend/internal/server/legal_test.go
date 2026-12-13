@@ -55,12 +55,12 @@ func TestLegalPages(t *testing.T) {
 	// ---- fill some: they appear on both pages, escaped
 	st, out := call(t, app, "PUT", "/v1/admin/legal", admin, map[string]any{"version": s["version"], "values": map[string]any{
 		"operator_name": "Acre <b>Noble</b> & Co LLP", "operator_address": "12 MG Road, Pune 411001",
-		"privacy_email": "privacy@acrenoble.in", "jurisdiction_city": "Pune"}})
+		"privacy_email": "privacy@zenoagri.in", "jurisdiction_city": "Pune"}})
 	require.Equal(t, http.StatusOK, st, out)
 	require.Len(t, out["missing"], 8)
 	_, _, body = page("/privacy.html")
 	require.Contains(t, body, "Acre &lt;b&gt;Noble&lt;/b&gt; &amp; Co LLP")
-	require.Contains(t, body, "privacy@acrenoble.in")
+	require.Contains(t, body, "privacy@zenoagri.in")
 	require.NotContains(t, body, "FILL-IN: legal name of the operator")
 	require.Contains(t, body, "FILL-IN: provider name", "still blank")
 	_, _, terms = page("/terms.html")

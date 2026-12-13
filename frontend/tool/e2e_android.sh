@@ -81,12 +81,12 @@ say "Waiting for the emulator to boot (max ${BOOT_TIMEOUT}s)"
 timeout "$BOOT_TIMEOUT" "$ADB" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 1; done'
 
 # A run that was cut off leaves the app's data (a session for a database that no longer exists): start clean.
-"$ADB" shell pm clear com.acrenoble.app >/dev/null 2>&1 || true
+"$ADB" shell pm clear com.zenoagri.app >/dev/null 2>&1 || true
 
 # The lot scanner asks for the camera; a system dialog would block the test. Grant it once the test build is
 # installed (flutter test reinstalls the app, so poll until the grant sticks).
 ( for _ in $(seq 1 600); do
-    "$ADB" shell pm grant com.acrenoble.app android.permission.CAMERA >/dev/null 2>&1 && break
+    "$ADB" shell pm grant com.zenoagri.app android.permission.CAMERA >/dev/null 2>&1 && break
     sleep 1
   done ) &
 say "Test (max ${TEST_TIMEOUT}s, full log: $LOG)"

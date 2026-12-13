@@ -159,7 +159,7 @@ func (s *seeder) run(password string) error {
 	state := s.one(`SELECT id::text FROM regions WHERE code='IN-MH'`)
 	district := s.one(`SELECT id::text FROM regions WHERE code='IN-MH-nashik'`)
 	plan := s.one(`SELECT id::text FROM plans WHERE code='large'`)
-	enrolled := s.post("/v1/admin/orgs", obj{"code": Code, "name": "AcreNoble Demo Farm", "country_code": "IN",
+	enrolled := s.post("/v1/admin/orgs", obj{"code": Code, "name": "ZenoAgri Demo Farm", "country_code": "IN",
 		"region_id": state, "district_id": district, "plan_id": plan, "language": "en",
 		"owner": obj{"name": "Demo Reviewer", "login": "reviewer"}, "age_confirmed": true})
 	if s.err != nil {

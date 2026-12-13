@@ -19,7 +19,7 @@ tasks:
     cmds:
       - task: env
       - cd backend && go mod tidy
-      - cd frontend && flutter create --platforms=web,android,ios --org com.acrenoble --project-name app .
+      - cd frontend && flutter create --platforms=web,android,ios --org com.zenoagri --project-name app .
       - task: brand
       - cd frontend && flutter pub get
       - echo "Setup done. Next → task infra:up, then task api (terminal 1) and task web (terminal 2)"

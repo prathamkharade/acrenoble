@@ -1,7 +1,7 @@
-# APP — AcreNoble (farm management system)
+# APP — ZenoAgri (farm management system)
 
 Name is configurable: `brand.yaml` is the single source, and `task brand` writes it into env files, web, Android,
-iOS and backend (see RULES.md §14). Code never hard-codes the name. Package id `com.acrenoble.app` cannot be
+iOS and backend (see RULES.md §14). Code never hard-codes the name. Package id `com.zenoagri.app` cannot be
 changed after store release, but users never see it.
 
 Detail docs (open only the part a milestone needs): `docs/app/DATA_MODEL.md` (every table, field, PII, index,
@@ -124,7 +124,7 @@ Full rules: RULES.md §15. Vulnerability reports: `SECURITY.md` (GitHub private 
 ## Build plan (one milestone per session: implement → check → commit → `/clear`)
 | # | Milestone | Runnable check |
 |---|---|---|
-| M0 | branding (AcreNoble, `brand.yaml` + `task brand`, theme RULES §14, Noto Sans + Devanagari); tenancy core: orgs, username login, memberships, roles + permission registry + scope middleware, platform roles + admin TOTP, provenance + record_history, countries/regions/units/lookups seed (IN), i18n en+hi scaffold; replace `owner_id` rule with `org_id` + `perm.Require`; `app create-admin` CLI; dependency licence check in CI | e2e: admin enrols org → owner forced password change → creates role without `money.view` → member gets 404 on money, other org's ids 404 |
+| M0 | branding (ZenoAgri, `brand.yaml` + `task brand`, theme RULES §14, Noto Sans + Devanagari); tenancy core: orgs, username login, memberships, roles + permission registry + scope middleware, platform roles + admin TOTP, provenance + record_history, countries/regions/units/lookups seed (IN), i18n en+hi scaffold; replace `owner_id` rule with `org_id` + `perm.Require`; `app create-admin` CLI; dependency licence check in CI | e2e: admin enrols org → owner forced password change → creates role without `money.view` → member gets 404 on money, other org's ids 404 |
 | M1 | Admin panel: farms/plans/limits, lookup lists CRUD + merge, shared catalogue with private→pending→approved flow + merge, country settings applied to formatting | e2e: farmer adds a pesticide → visible only to its org → admin approves → second org sees it; renaming a lookup value shows up in old records |
 | M2 | Farm structure: farms/blocks/fields/plots/features API + schematic map editor (auto treemap layout if nothing is drawn) + plot grid generator + plant registry + bulk mark (vacant/blocked/removed/replant) + sync pack | e2e + widget tests; perf test: 50k-plant plot renders and pans at ≥ 50 fps on a mid-range device profile |
 | M3 | Crop batches, activities/tasks (assignee, deadline, priority, status, recurrence), observations, offline outbox for them; drop `notes` module | e2e: offline-created activity syncs once, with Idempotency-Key; task overdue appears in Today |
@@ -279,7 +279,7 @@ accrual on); ledger amounts need `see_money`; new modules: `ledger`, `loans`, `p
 supervisor transport/nursery/visitors view+create).
 
 ## Progress
-- Phase 1–2 done; spec approved 2026-12-05 with edits (AcreNoble, OpenWeatherMap with village→district,
+- Phase 1–2 done; spec approved 2026-12-05 with edits (ZenoAgri, OpenWeatherMap with village→district,
   all sensor kinds, optional modules, India hosting). Update `docs/COST.md`/`DEPLOYMENT.md` for India hosting in M11.
 - **M0 done (2026-12-05)**: `brand.yaml` + `task brand` (backend/cmd/brand); theme per RULES §14 with bundled Noto
   Sans/Devanagari + contrast test; migration 0002 (countries/regions[IN states]/units/lookups seed, orgs, username
