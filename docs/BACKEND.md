@@ -86,6 +86,7 @@ per-IP limits. For SMS also restrict destination countries in your provider cons
   FCM web push too: on the web the app registers only when `FIREBASE_VAPID_KEY` (the project's *public* Web Push
   key) is set, platform `web`; `web/firebase-messaging-sw.js` shows the notification and opens the app on a tap. The
   VAPID private key stays in Firebase, so the server has no new secret (no prod guard needed beyond FCM's).
+- The FlutterFire web plugin loads the Firebase JS SDK from `https://www.gstatic.com`; the Caddyfile CSP `script-src` allows it.
 
 ## Ask your farm (M10c-B8, `internal/ask`)
 - Claude API through the official Go SDK (`anthropic-sdk-go`, MIT), manual tool loop (≤ 8 rounds, 3 min), model

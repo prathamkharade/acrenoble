@@ -15,9 +15,9 @@
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "camera=(), microphone=(), geolocation=(), interest-cohort=()"
 		Cross-Origin-Opener-Policy "same-origin"
-		# Flutter web needs wasm-unsafe-eval (Wasm) and blob: workers. connect-src: add your
+		# Flutter web needs wasm-unsafe-eval (Wasm) and blob: workers; www.gstatic.com serves the Firebase JS SDK (web push). connect-src: add your
 		# object-storage origin (e.g. https://*.r2.cloudflarestorage.com) for direct uploads.
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.gstatic.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 		-Server
 	}
 
