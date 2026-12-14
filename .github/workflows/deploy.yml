@@ -56,4 +56,6 @@ jobs:
           script: |
             cd ~/app && git pull --ff-only
             echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-            TAG=${{ github.sha }} infra/scripts/deploy.sh
+            TAG=${{ github.sha }} infra/scripts/deploy.sh; rc=$?
+            docker logout ghcr.io >/dev/null  # the job token expires: a stale saved login makes later pulls of public images fail
+            exit $rc
