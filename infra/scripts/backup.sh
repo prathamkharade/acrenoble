@@ -8,7 +8,10 @@
 # in your privacy policy; GDPR erasure does not require rewriting backups if they expire on schedule).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-source .env.prod
+# Read only what we need: sourcing .env.prod would run values like "Name <a@b.c>" as shell syntax.
+envval() { { grep -E "^$1=" .env.prod || true; } | tail -1 | cut -d= -f2- | sed -E 's/[[:space:]]+$//; s/^"(.*)"$/\1/; s/^\x27(.*)\x27$/\1/'; }
+BACKUP_AGE_RECIPIENT=$(envval BACKUP_AGE_RECIPIENT)
+BACKUP_REMOTE=$(envval BACKUP_REMOTE)
 
 : "${BACKUP_AGE_RECIPIENT:?set BACKUP_AGE_RECIPIENT (age public key) in infra/.env.prod}"
 REMOTE=${BACKUP_REMOTE:-backup:app-backups}
