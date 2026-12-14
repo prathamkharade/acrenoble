@@ -310,6 +310,70 @@ Then in Cloudflare DNS, switch `app` to **Proxied (orange)**. Certificate renewa
 
 ---
 
+## Part 8b: The apps on every platform
+
+| Platform | How users get it | Where it's built |
+|---|---|---|
+| **Web** (any browser) | `https://app.zenoagri.com` | Done in Part 6: the `web` image *is* the Flutter web app |
+| **Android/iPhone, no store** | Open the web app, then **Add to Home screen** (PWA) | Same as web. Use this for the pilot while the store apps are in review |
+| **Android** | Google Play | Your Windows laptop (below) |
+| **iPhone** | App Store | Needs a Mac (or a macOS CI service) and a paid Apple account. Do it later |
+
+### Android: Google Play (first time about 2 hours, then 1 to 3 weeks of review and testing)
+1. **Play Console account**: https://play.google.com/console, one-time US$25. Choose an **Organization**
+   account if you have a registered entity (it needs a D-U-N-S number, free but takes days). A **Personal**
+   account must run a closed test with **12 testers for 14 days** before it can publish to Production, so start
+   that early or use an Organization account.
+2. **Upload key** (once, on the laptop, never in git), then `frontend/android/key.properties`. See
+   `docs/STORE.md` "Android release build" steps 1 and 2. Save the `.jks` file and both passwords in the
+   password manager. If you lose them, you can still ask Play to reset the upload key, but it takes days.
+3. **Push config**: `frontend/env/prod.env` has the Android app's `FIREBASE_*` values (public by design).
+4. **Build** (after `task test`): raise `version:` in `frontend/pubspec.yaml`, then
+   ```powershell
+   cd frontend
+   flutter build appbundle --release --dart-define=ENV=prod --obfuscate --split-debug-info=build/symbols
+   ```
+   The file to upload is `frontend/build/app/outputs/bundle/release/app-release.aab`. Keep `build/symbols`
+   (zipped, with the version number) to read crash reports.
+5. **Create the app** in Play Console: name "ZenoAgri", app, free, then accept the declarations. Fill in
+   **App content**:
+   - privacy policy URL `https://app.zenoagri.com/privacy.html`
+   - App access: the demo login (`docs/STORE.md` "Reviewer access", needs `DEMO_ENABLED=true`)
+   - Data safety: the answers table in `docs/STORE.md`
+   - Content rating, Target audience (18+, not for children)
+   - Account deletion URL (the in-app Settings deletion, plus the support email)
+6. **Store listing**: short and full description, 512×512 icon, 1024×500 feature graphic, at least 2 phone
+   screenshots (take them from the demo org).
+7. **Testing, then Internal testing**: create a release and upload the `.aab`. Turn on **Play App Signing** when
+   asked. Add your own Gmail as a tester, install it from the opt-in link and check sign-in, offline sync and a
+   push notification.
+8. **Closed testing**, if it's a Personal account: 12 testers for 14 days, e.g. the pilot farm's staff and
+   friends. **Production**: create a release, upload or promote the same `.aab`, then send it for review.
+   The first review takes a few days.
+
+**Every release after this:** raise `version:` (the number after `+` must always go up), build, upload to
+Internal testing, check, then promote to Production. If an old version must stop working, raise `APP_MIN_VERSION`
+in `.env.prod` once most phones have updated.
+
+### iPhone: App Store (later)
+The repo has no `frontend/ios` folder yet. You need:
+- a Mac with Xcode, or a macOS build service such as Codemagic
+- an Apple Developer account (US$99 a year)
+
+Then, on that Mac:
+1. Run `flutter create --platforms=ios .` in `frontend`.
+2. Set the bundle id `com.zenoagri.app`.
+3. Add an iOS app in Firebase and upload an APNs key there (for push).
+4. Archive in Xcode, upload to App Store Connect, and test with TestFlight.
+5. Fill in the privacy label from the same `docs/STORE.md` table, then send it for review.
+
+Until then, iPhone users use the web app from the home screen.
+
+**Check:** the pilot farm's phones have the app, from Play internal testing or as the home-screen web app, and
+can sign in.
+
+---
+
 ## Part 9: The first client, from first call to "they use it daily"
 
 ### Before you meet them
