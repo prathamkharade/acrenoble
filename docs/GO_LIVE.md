@@ -262,7 +262,7 @@ Then in Cloudflare DNS, switch `app` to **Proxied (orange)**. Certificate renewa
 
 **Check:** `https://app.zenoagri.com` shows the sign-in page with a padlock, and
 `https://zenoagri.com` redirects there. Run the k6 smoke test from your laptop if you have k6:
-`k6 run -e BASE=https://app.zenoagri.com infra/k6/smoke.js`.
+`k6 run -e BASE_URL=https://app.zenoagri.com infra/k6/smoke.js`.
 
 ---
 
