@@ -12,7 +12,8 @@ COMPOSE="docker compose --env-file .env.prod -f compose.prod.yml"
 chmod 600 .env.prod
 
 $COMPOSE pull api worker caddy
-$COMPOSE up -d db
+# --wait: block until the db healthcheck passes (first start initialises the cluster for several seconds).
+$COMPOSE up -d --wait --wait-timeout 180 db
 # Migrations run in a one-off container before the new API starts (also safe if run twice).
 $COMPOSE run --rm --no-deps api migrate
 $COMPOSE up -d --remove-orphans

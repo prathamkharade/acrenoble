@@ -65,7 +65,8 @@ services:
                -c log_min_duration_statement=500 -c idle_in_transaction_session_timeout=60000
     volumes: [pgdata:/var/lib/postgresql, ./backups:/backups]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      # -h 127.0.0.1: over TCP, so the first-start init server (socket only) never counts as ready
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app -d app"]
       interval: 10s
       retries: 10
     restart: unless-stopped
