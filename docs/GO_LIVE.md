@@ -342,8 +342,9 @@ Then in Cloudflare DNS, switch `app` to **Proxied (orange)**. Certificate renewa
    - Data safety: the answers table in `docs/STORE.md`
    - Content rating, Target audience (18+, not for children)
    - Account deletion URL (the in-app Settings deletion, plus the support email)
-6. **Store listing**: short and full description, 512×512 icon, 1024×500 feature graphic, at least 2 phone
-   screenshots (take them from the demo org).
+6. **Store listing**: everything is ready in `docs/store/`. Copy the text from `listing.md`, then upload
+   `icon_512.png` (app icon), `feature_graphic_1024x500.png` and the phone screenshots in `screenshots/` (1080×1920,
+   demo farm). To retake them after UI changes: `E2E_TEST=store_screenshots bash frontend/tool/e2e_android.sh`.
 7. **Testing, then Internal testing**: create a release and upload the `.aab`. Turn on **Play App Signing** when
    asked. Add your own Gmail as a tester, install it from the opt-in link and check sign-in, offline sync and a
    push notification.

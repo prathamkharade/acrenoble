@@ -40,6 +40,7 @@ API_PID=""; STARTED_EMU=0
 cleanup() {
   [ -n "$API_PID" ] && kill "$API_PID" 2>/dev/null || true
   "${DOCKER[@]}" stop "$DB" >/dev/null 2>&1 || true
+  if [ "${E2E_TEST:-}" = store_screenshots ]; then "$ADB" shell wm size reset >/dev/null 2>&1; "$ADB" shell wm density reset >/dev/null 2>&1; fi || true
   [ "$STARTED_EMU" = 1 ] && "$ADB" -s emulator-5554 emu kill >/dev/null 2>&1 || true
 }
 trap cleanup EXIT INT TERM
@@ -76,12 +77,38 @@ curl -sf -m 2 localhost:8080/v1/app/config >/dev/null || { echo "API did not sta
 ADMIN_PW=e2e-admin-password-123
 SECRET=$(printf '%s' "$ADMIN_PW" | "$API_BIN" create-admin e2eadmin super_admin | sed -nE 's/.*secret=([A-Z2-7]+).*/\1/p')
 [ -n "$SECRET" ] || { echo "create-admin gave no TOTP secret" >&2; exit 1; }
+EXTRA_DEFINES=()
+if [ "${E2E_TEST:-}" = store_screenshots ]; then
+  say "Demo farm (for store screenshots)"
+  DEMO_PW=e2e-demo-password-123
+  DEMO_PASSWORD="$DEMO_PW" "$API_BIN" demo-reset
+  EXTRA_DEFINES=(--dart-define=E2E_DEMO_PASSWORD="$DEMO_PW")
+fi
 
 say "Waiting for the emulator to boot (max ${BOOT_TIMEOUT}s)"
 timeout "$BOOT_TIMEOUT" "$ADB" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 1; done'
 
 # A run that was cut off leaves the app's data (a session for a database that no longer exists): start clean.
 "$ADB" shell pm clear com.zenoagri.app >/dev/null 2>&1 || true
+
+SHOTS_DIR=$ROOT/docs/store/screenshots
+if [ "${E2E_TEST:-}" = store_screenshots ]; then
+  # Play: 9:16 phone screenshots, 1080 px wide or more (recommended for promotion). Reset in cleanup.
+  "$ADB" shell wm size 1080x1920 && "$ADB" shell wm density 420
+  mkdir -p "$SHOTS_DIR"; : > "$LOG"   # no stale markers from an earlier run
+  # The test prints "E2E SHOT <name>" and holds the screen for 4 s: capture each one once.
+  ( done_list=" "
+    for _ in $(seq 1 3600); do
+      for n in $(grep -ao 'E2E SHOT [0-9a-z_]*' "$LOG" 2>/dev/null | cut -d' ' -f3); do
+        case "$done_list" in *" $n "*) continue ;; esac
+        sleep 1.5   # let the last frame settle
+        "$ADB" exec-out screencap -p > "$SHOTS_DIR/$n.png"
+        done_list="$done_list$n "; echo "== saved $SHOTS_DIR/$n.png"
+      done
+      grep -aq 'E2E SHOTS DONE' "$LOG" 2>/dev/null && break
+      sleep 0.3
+    done ) &
+fi
 
 # The lot scanner asks for the camera; a system dialog would block the test. Grant it once the test build is
 # installed (flutter test reinstalls the app, so poll until the grant sticks).
@@ -95,7 +122,7 @@ set +e
 timeout "$TEST_TIMEOUT" flutter test $TARGET -d emulator-5554 \
   --dart-define=ENV=dev --dart-define=API_BASE_URL=http://10.0.2.2:8080 \
   --dart-define=E2E_ADMIN_USER=e2eadmin --dart-define=E2E_ADMIN_PASSWORD="$ADMIN_PW" \
-  --dart-define=E2E_TOTP_SECRET="$SECRET" "$@" 2>&1 | tee "$LOG" | grep --line-buffered -E "E2E STEP|E2E SCREEN|E2E failed|Built |All tests passed|Some tests failed"
+  --dart-define=E2E_TOTP_SECRET="$SECRET" "${EXTRA_DEFINES[@]}" "$@" 2>&1 | tee "$LOG" | grep --line-buffered -E "E2E STEP|E2E SCREEN|E2E SHOT|E2E failed|Built |All tests passed|Some tests failed"
 rc=${PIPESTATUS[0]}
 set -e
 if [ "$rc" = 124 ]; then echo "TIMED OUT after ${TEST_TIMEOUT}s (last step above). Log: $LOG" >&2
