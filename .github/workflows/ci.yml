@@ -41,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
-        with: { channel: stable, cache: true }
+        with: { channel: stable, flutter-version: 3.50.1, cache: true }  # keep equal to infra/web.Dockerfile FLUTTER_VERSION
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
@@ -79,7 +79,7 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version-file: backend/go.mod, cache-dependency-path: backend/go.sum }
       - uses: subosito/flutter-action@v2
-        with: { channel: stable, cache: true }
+        with: { channel: stable, flutter-version: 3.50.1, cache: true }  # keep equal to infra/web.Dockerfile FLUTTER_VERSION
       - name: Start API and create a super admin
         working-directory: backend
         run: |

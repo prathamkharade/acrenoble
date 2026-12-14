@@ -2,7 +2,17 @@
 # Builds the Flutter web app and bakes it into a Caddy image (one container
 # serves HTTPS + static app + API proxy). Build context: repo root.
 #   docker build -f infra/web.Dockerfile -t app/web .
-FROM ghcr.io/cirruslabs/flutter:stable AS build
+# Official Flutter release, pinned to the version the app is developed with (`flutter --version`). Third-party
+# "stable" images lag behind, and an older Dart SDK fails `pub get`. Raise this when you upgrade Flutter locally.
+FROM debian:bookworm-slim AS build
+ARG FLUTTER_VERSION=3.50.1
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils \
+ && rm -rf /var/lib/apt/lists/* \
+ && curl -fsSL "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz" \
+    | tar -xJ -C /opt \
+ && git config --global --add safe.directory /opt/flutter
+ENV PATH="/opt/flutter/bin:${PATH}" FLUTTER_SUPPRESS_ANALYTICS=true CI=true
+RUN flutter config --no-analytics --enable-web && flutter precache --web
 WORKDIR /app
 COPY frontend/pubspec.yaml frontend/pubspec.lock* ./
 RUN flutter pub get
