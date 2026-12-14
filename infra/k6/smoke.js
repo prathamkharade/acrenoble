@@ -24,7 +24,7 @@ export default function () {
   check(r1, { "health 200": (r) => r.status === 200 });
   const r2 = http.get(`${BASE}/v1/app/config`);
   check(r2, { "config 200": (r) => r.status === 200 });
-  const r3 = http.get(`${BASE}/v1/notes`);
+  const r3 = http.get(`${BASE}/v1/me`) // any signed-in-only route;
   check(r3, { "auth enforced": (r) => r.status === 401 });
   sleep(1);
 }
