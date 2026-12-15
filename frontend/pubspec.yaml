@@ -22,26 +22,26 @@ dependencies:
   go_router: ">=17.0.0 <19.0.0"     # declarative routing, deep links, adaptive shell
   flutter_form_builder: ">=10.2.0 <12.0.0" # forms
   form_builder_validators: ^11.1.0
-  permission_handler: ^12.0.1     # runtime permissions (wrapped by PermissionService)
+  permission_handler: ^13.1.1     # runtime permissions (wrapped by PermissionService)
 
   # chosen additions
-  flutter_secure_storage: ^10.0.0 # refresh token on mobile (Keychain / Keystore)
-  hive_ce: ^2.11.0                # offline cache + outbox (IndexedDB on web, pure Dart = small)
-  hive_ce_flutter: ^2.3.0
-  connectivity_plus: ^7.0.0       # online/offline detection
-  file_picker: ^10.3.0            # any file type, web + mobile
+  flutter_secure_storage: ^11.2.0 # refresh token on mobile (Keychain / Keystore)
+  hive_ce: ^2.25.0                # offline cache + outbox (IndexedDB on web, pure Dart = small)
+  hive_ce_flutter: ^2.6.2
+  connectivity_plus: ^7.3.2       # online/offline detection
+  file_picker: ^13.6.3            # any file type, web + mobile
   url_launcher: ^6.3.0            # privacy policy / terms links
   path_provider: ^2.1.5           # data export on mobile
   web: ^1.1.0                     # data export download on web
-  uuid: ^4.5.1                    # idempotency keys
+  uuid: ^4.7.0                    # idempotency keys
   material_ui: 1.11.1
-  cupertino_ui: 1.1.7
+  cupertino_ui: 1.1.8
   cupertino_icons: ^2.0.0
   firebase_core: ^5.2.0
   firebase_messaging: ^17.1.0
   qr: ^3.0.2
   printing: ^5.15.1
-  mobile_scanner: ^7.5.0
+  mobile_scanner: ^7.5.1
   pdf: ^3.13.1
 
 dev_dependencies:
